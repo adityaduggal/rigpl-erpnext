@@ -43,6 +43,7 @@ fixtures = []
 app_include_js = [
     "/assets/rigpl_erpnext/js/report_formatter.js",
     "/assets/rigpl_erpnext/js/user_guide.js",
+    "/assets/rigpl_erpnext/js/breadcrumbs.js",
 ]
 
 # include js, css files in header of web template
