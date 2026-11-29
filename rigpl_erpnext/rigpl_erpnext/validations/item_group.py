@@ -39,13 +39,14 @@ def validate(doc, method):
     if checks_off() or not doc.parent_item_group or not is_web_group(doc):
         return
 
-    max_length, max_depth = get_route_limits()
+    limits = get_route_limits()
     try:
-        route = build_group_route(get_ancestors(doc.parent_item_group) + [doc.as_dict()], max_depth)
+        route = build_group_route(get_ancestors(doc.parent_item_group) + [doc.as_dict()], limits.max_depth)
     except ValueError as e:
         frappe.throw(str(e), title=_("Item Group Route Too Deep"))
 
-    throw_route_errors("Item Group", route, validate_route(route, max_length) + check_group_budget(route, max_length))
+    errors = validate_route(route, limits.max_length) + check_group_budget(route, limits)
+    throw_route_errors("Item Group", route, errors)
     throw_if_route_taken("Item Group", doc.name, route)
     doc.route = route
 

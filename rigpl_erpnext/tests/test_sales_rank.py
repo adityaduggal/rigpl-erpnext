@@ -4,6 +4,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 
 from rigpl_erpnext.tests.test_variant_table import insert_item, insert_website_item
+from rigpl_erpnext.tests.test_website_settings import clear_settings_cache, set_settings
 from rigpl_erpnext.website_rigpl import sales_rank
 
 TEMPLATE_A = "_Test RIGPL Rank A"
@@ -56,14 +57,15 @@ class TestRankPure(FrappeTestCase):
 
     def test_weightage_is_revenue_over_a_power_of_ten(self):
         weightages, divisor = sales_rank.scale_weightage(
-            {"All": 301017605.7, "HSS": 155883767.8, "Small": 40000, "None": 0, "Returns": -500}
+            {"All": 301017605.7, "HSS": 155883767.8, "Small": 40000, "None": 0, "Returns": -500}, 1000
         )
 
         self.assertEqual(divisor, 1000000)
         self.assertEqual(weightages, {"All": 301, "HSS": 156, "Small": 1, "None": 0, "Returns": 0})
-        self.assertEqual(sales_rank.scale_weightage({"A": 1000000, "B": 999}), ({"A": 1000, "B": 1}, 1000))
-        self.assertEqual(sales_rank.scale_weightage({"A": 750}), ({"A": 750}, 1))
-        self.assertEqual(sales_rank.scale_weightage({}), ({}, 1))
+        self.assertEqual(sales_rank.scale_weightage({"A": 1000000, "B": 999}, 1000), ({"A": 1000, "B": 1}, 1000))
+        self.assertEqual(sales_rank.scale_weightage({"A": 750}, 1000), ({"A": 750}, 1))
+        self.assertEqual(sales_rank.scale_weightage({"A": 750}, 100), ({"A": 75}, 10))
+        self.assertEqual(sales_rank.scale_weightage({}, 1000), ({}, 1))
 
 
 class TestRankData(FrappeTestCase):
@@ -77,6 +79,7 @@ class TestRankData(FrappeTestCase):
 
     def tearDown(self):
         frappe.db.rollback()
+        clear_settings_cache()
 
     def test_revenue_of_variants_counts_for_the_template(self):
         insert_invoice_row(TEMPLATE_A + " V1", 300)
@@ -108,7 +111,15 @@ class TestRankData(FrappeTestCase):
             self.assertEqual(sales_rank.update_sales_rank(), (0, 0))
 
     def test_rank_months_is_the_shortest_rol_period(self):
-        with patch.object(frappe.db, "get_single_value", return_value="18, 12,24"):
-            self.assertEqual(sales_rank.get_rank_months(), 12)
-        with patch.object(frappe.db, "get_single_value", return_value=None):
-            self.assertEqual(sales_rank.get_rank_months(), sales_rank.DEFAULT_MONTHS)
+        set_settings(rol_calculation="18, 12,24", website_sales_rank_months=6)
+        self.assertEqual(sales_rank.get_rank_months(), 12)
+        set_settings(rol_calculation=None)
+        self.assertEqual(sales_rank.get_rank_months(), 6)
+        set_settings(website_sales_rank_months=None)
+        self.assertEqual(sales_rank.get_rank_months(), 12)
+
+    def test_usage_purposes_come_from_the_settings(self):
+        set_settings(website_usage_purposes=None)
+        self.assertIn("Repack", sales_rank.get_usage_purposes())
+        set_settings(website_usage_purposes=" Repack \n\nManufacture")
+        self.assertEqual(sales_rank.get_usage_purposes(), ["Repack", "Manufacture"])

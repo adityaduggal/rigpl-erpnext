@@ -216,6 +216,30 @@ The maximum number of characters in a website route. The system cuts a template 
 
 The maximum number of Item Groups in a category route. **Item Group > Include in URL** selects the groups. Empty means 2.
 
+## Website: Website Route Max Item Code Length
+
+The number of characters of the longest variant item code. A template name in a route is cut, so that the routes of its variants also fit. A change applies on the next save of an Item Group. Empty or `0` means 12.
+
+## Website: Website Route Min Template Slug
+
+A category route must leave at least this number of characters for a template name. A save of an Item Group with a longer route stops. Empty or `0` means 30.
+
+## Website: Website Sales Rank Months
+
+The website sales rank uses the shortest period of **ROL Calculation**. When that field has no number, it uses this number of months. Empty or `0` means 12.
+
+## Website: Website Max Category Weightage
+
+The largest **Weightage** that the sales rank writes on an Item Group. The category with the most revenue shows first. Empty or `0` means 1000.
+
+## Website: Website Usage Purposes
+
+The Stock Entry purposes that count as usage, one on each line. Usage orders the products that have the same revenue. Empty means `Material Issue`, `Repack`, `Manufacture` and `Material Consumption for Manufacture`.
+
+## Website: Variant Sort Order
+
+This is not a field of RIGPL Settings. The variant table of a template product sorts by each column that differs between variants, in the order of the **Variant Attributes** table of the template Item. Move a row up to sort by that attribute first. Numbers sort by value, and empty values are last. A visitor can click a column heading to sort in the other direction.
+
 ## Shipping: Unpublish Days After Delivery
 
 A tracking page is unpublished this number of days after delivery. Empty means 7.

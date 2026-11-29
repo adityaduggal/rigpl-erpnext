@@ -48,6 +48,11 @@
   "website_stock_cap_label",
   "website_zero_stock_label",
   "website_route_max_depth",
+  "website_route_max_item_code_length",
+  "website_route_min_template_slug",
+  "website_sales_rank_months",
+  "website_max_category_weightage",
+  "website_usage_purposes",
   "sb_shipping",
   "unpublish_after_delivery_days",
   "published_ctrack_days",
@@ -337,6 +342,45 @@
    "non_negative": 1
   },
   {
+   "default": "12",
+   "description": "The number of characters of the longest variant item code. A template name in a route is cut, so that the variant routes also fit. Empty: 12.",
+   "fieldname": "website_route_max_item_code_length",
+   "fieldtype": "Int",
+   "label": "Website Route Max Item Code Length",
+   "non_negative": 1
+  },
+  {
+   "default": "30",
+   "description": "A category route must leave at least this number of characters for a template name. Empty: 30.",
+   "fieldname": "website_route_min_template_slug",
+   "fieldtype": "Int",
+   "label": "Website Route Min Template Slug",
+   "non_negative": 1
+  },
+  {
+   "default": "12",
+   "description": "The months of sales for the website rank, when ROL Calculation has no number. Empty: 12.",
+   "fieldname": "website_sales_rank_months",
+   "fieldtype": "Int",
+   "label": "Website Sales Rank Months",
+   "non_negative": 1
+  },
+  {
+   "default": "1000",
+   "description": "The largest Item Group weightage that the sales rank writes. Empty: 1000.",
+   "fieldname": "website_max_category_weightage",
+   "fieldtype": "Int",
+   "label": "Website Max Category Weightage",
+   "non_negative": 1
+  },
+  {
+   "default": "Material Issue\nRepack\nManufacture\nMaterial Consumption for Manufacture",
+   "description": "The Stock Entry purposes that count as usage in the sales rank, one on each line. Empty: Material Issue, Repack, Manufacture, Material Consumption for Manufacture.",
+   "fieldname": "website_usage_purposes",
+   "fieldtype": "Small Text",
+   "label": "Website Usage Purposes"
+  },
+  {
    "collapsible": 1,
    "fieldname": "sb_shipping",
    "fieldtype": "Section Break",
@@ -426,7 +470,7 @@
   }
  ],
  "issingle": 1,
- "modified": "2026-11-27 18:00:00.000000",
+ "modified": "2026-11-29 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "RIGPL ERPNext",
  "name": "RIGPL Settings",

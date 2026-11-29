@@ -1,10 +1,13 @@
 import re
 
+import frappe
 from frappe.tests.utils import FrappeTestCase
 
+from rigpl_erpnext.tests.test_website_settings import clear_settings_cache, set_settings
 from rigpl_erpnext.website_rigpl.legacy_routes import pick_item_target
 from rigpl_erpnext.website_rigpl.routes import (
     Redirect,
+    RouteLimits,
     build_group_route,
     build_item_route,
     check_group_budget,
@@ -16,8 +19,10 @@ from rigpl_erpnext.website_rigpl.routes import (
     slugify,
     validate_route,
 )
+from rigpl_erpnext.website_rigpl.route_sync import get_route_limits
 
 SHARED = "tools/end-mills/330-end-mill"
+LIMITS = RouteLimits(max_length=75, max_depth=2, item_code_length=12, min_template_slug=30)
 
 
 def web_item(name, item_code, route, variant_of=None):
@@ -176,13 +181,27 @@ class TestRouteRules(FrappeTestCase):
         self.assertEqual(build_group_route(chain, 4), "carbide/drills/gp-drills/jobber-drills")
 
     def test_group_budget_leaves_room_for_template_and_item_code(self):
-        self.assertEqual(check_group_budget("carbide/high-performance-drills", 75), [])
-        self.assertEqual(len(check_group_budget("carbide/" + "x" * 30, 75)), 1)
+        self.assertEqual(check_group_budget("carbide/high-performance-drills", LIMITS), [])
+        self.assertEqual(len(check_group_budget("carbide/" + "x" * 30, LIMITS)), 1)
+
+    def test_limits_come_from_the_settings(self):
+        set_settings(website_route_max_item_code_length=None, website_route_min_template_slug=None)
+        self.assertEqual(get_route_limits()[2:], (12, 30))
+        set_settings(website_route_max_item_code_length=20, website_route_min_template_slug=40)
+        self.assertEqual(get_route_limits()[2:], (20, 40))
+
+    def test_longer_item_code_leaves_a_smaller_budget(self):
+        route = "carbide/high-performance-drills"
+        self.assertEqual(len(check_group_budget(route, LIMITS._replace(item_code_length=20))), 1)
+
+    def tearDown(self):
+        frappe.db.rollback()
+        clear_settings_cache()
 
     def test_item_routes(self):
-        template = build_item_route("carbide/jobber-drills", STAINLESS[0], None, True, None, 75)
-        variant = build_item_route("ignored", "CR0AGBE00MD1", None, False, template, 75)
-        custom = build_item_route("carbide/jobber-drills", STAINLESS[0], "SS Flat 3mm", True, None, 75)
+        template = build_item_route("carbide/jobber-drills", STAINLESS[0], None, True, None, LIMITS)
+        variant = build_item_route("ignored", "CR0AGBE00MD1", None, False, template, LIMITS)
+        custom = build_item_route("carbide/jobber-drills", STAINLESS[0], "SS Flat 3mm", True, None, LIMITS)
 
         self.assertLessEqual(len(variant), 75)
         self.assertEqual(variant, template + "/cr0agbe00md1")
@@ -197,7 +216,7 @@ class TestRouteRebuild(FrappeTestCase):
         ]
 
     def test_rebuild_moves_groups_and_items_with_one_prefix_redirect(self):
-        plan = plan_route_rebuild(TREE, self.rows(), 75, 2)
+        plan = plan_route_rebuild(TREE, self.rows(), LIMITS)
 
         self.assertEqual(plan.errors, [])
         self.assertEqual(plan.group_routes["Solid Carbide Jobber Drills"], "carbide/jobber-drills")
@@ -219,29 +238,29 @@ class TestRouteRebuild(FrappeTestCase):
 
     def test_variant_with_other_old_route_gets_exact_redirects_only(self):
         legacy = OLD_TEMPLATE + "/high-speed-steel-description"
-        plan = plan_route_rebuild(TREE, self.rows(legacy), 75, 2)
+        plan = plan_route_rebuild(TREE, self.rows(legacy), LIMITS)
 
         item_redirects = {r.old: r for r in plan.redirects if r.old.startswith(OLD_TEMPLATE)}
         self.assertFalse(item_redirects[OLD_TEMPLATE].prefix)
         self.assertEqual(item_redirects[legacy].new, plan.item_routes["W2"])
 
     def test_second_rebuild_changes_nothing(self):
-        plan = plan_route_rebuild(TREE, self.rows(), 75, 2)
+        plan = plan_route_rebuild(TREE, self.rows(), LIMITS)
         groups = [dict(g, route=plan.group_routes.get(g["name"], g["route"])) for g in TREE]
         items = [dict(w, route=plan.item_routes.get(w["name"], w["route"])) for w in self.rows()]
 
-        again = plan_route_rebuild(groups, items, 75, 2)
+        again = plan_route_rebuild(groups, items, LIMITS)
         self.assertEqual((again.group_routes, again.item_routes, again.redirects, again.errors), ({}, {}, [], []))
 
     def test_duplicate_route_is_an_error_and_keeps_the_old_route(self):
         rows = self.rows() + [item("W3", "X", "Solid Carbide Jobber Drills", "old-x", slug="C0GJ GP Jobber X")]
-        plan = plan_route_rebuild(TREE, rows, 75, 2)
+        plan = plan_route_rebuild(TREE, rows, LIMITS)
 
         self.assertNotIn("W3", plan.item_routes)
         self.assertEqual(len(plan.errors), 1)
 
     def test_too_long_route_is_an_error_and_keeps_the_old_route(self):
-        plan = plan_route_rebuild(TREE, self.rows(), 40, 2)
+        plan = plan_route_rebuild(TREE, self.rows(), LIMITS._replace(max_length=40))
 
         self.assertNotIn("Solid Carbide Jobber Drills", plan.group_routes)
         self.assertTrue(plan.errors)

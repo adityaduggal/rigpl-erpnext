@@ -289,3 +289,12 @@ The `Sitemap:` line of `robots.txt` is in the marked section of SEO Settings.
 At each upgrade, compare `rigpl_erpnext/www/sitemap.*` with Frappe's `www/sitemap.*`.
 
 Code: `website_rigpl/seo/sitemap.py`.
+
+## 18. Website values (#274, user, 2026-11-29)
+
+Variant sort order:
+
+- A (chosen): no new setting. The order of the Variant Attributes table of the template is the setting. This keeps the decision of 2026-10-15 on #90.
+- B: sort priority and direction for each attribute. Rejected.
+
+The other website values are fields of RIGPL Settings. An empty field gives its DocType default (`website_rigpl/settings.py`). ROL Calculation gets no default, because the reorder level code reads it too.

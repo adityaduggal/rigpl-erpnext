@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Tuple
 
 import frappe
-from frappe.utils import cint, flt, fmt_money, nowdate
+from frappe.utils import flt, fmt_money, nowdate
 
 from ..utils.item_attribute_utils import (  # noqa: F401 (pick_sort_attribute: tests use it here)
     get_template_attributes,
@@ -16,10 +16,7 @@ from ..utils.item_attribute_utils import (  # noqa: F401 (pick_sort_attribute: t
     sort_key,
 )
 from .compat import get_ecommerce
-
-DEFAULT_STOCK_CAP = 100
-DEFAULT_CAP_LABEL = "{cap}+"
-DEFAULT_ZERO_LABEL = "On request"
+from .settings import get_int_setting, get_setting
 
 
 def empty_table() -> dict:
@@ -267,11 +264,10 @@ def get_stock_qty(warehouses: Dict[str, Optional[str]]) -> Dict[str, float]:
 
 def get_stock_cap_settings() -> Tuple[int, str, str]:
     """The cap, the cap label and the zero stock label from RIGPL Settings (#92)."""
-    settings = frappe.get_cached_doc("RIGPL Settings", "RIGPL Settings")
     return (
-        cint(settings.get("website_stock_cap")) or DEFAULT_STOCK_CAP,
-        settings.get("website_stock_cap_label") or DEFAULT_CAP_LABEL,
-        settings.get("website_zero_stock_label") or DEFAULT_ZERO_LABEL,
+        get_int_setting("website_stock_cap"),
+        get_setting("website_stock_cap_label"),
+        get_setting("website_zero_stock_label"),
     )
 
 

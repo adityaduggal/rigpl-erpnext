@@ -17,12 +17,15 @@ import re
 from collections import defaultdict
 from typing import Dict, Iterable, List, NamedTuple, Optional, Tuple
 
-DEFAULT_MAX_LENGTH = 75
-DEFAULT_MAX_DEPTH = 2
-# Variant item codes are 11 or 12 characters (dev-rigpl-v12, 2026-10-15).
-MAX_ITEM_CODE_LEN = 12
-# A category route must leave at least this many characters for a template slug.
-MIN_TEMPLATE_SLUG = 30
+
+class RouteLimits(NamedTuple):
+    """The route limits of RIGPL Settings."""
+
+    max_length: int
+    max_depth: int  # category segments
+    item_code_length: int  # characters of the longest variant item code
+    min_template_slug: int  # characters that a category route must leave for a template slug
+
 
 SEGMENT = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 PREFIX_SUFFIX = r"(/.*)?"
@@ -91,18 +94,18 @@ def build_group_route(chain: List[dict], max_depth: int) -> str:
     return "/".join(segments)
 
 
-def template_slug_budget(category_route: str, max_length: int) -> int:
+def template_slug_budget(category_route: str, limits: RouteLimits) -> int:
     """Characters left for a template slug, so that its variant routes also fit."""
-    return max_length - len(category_route) - 2 - MAX_ITEM_CODE_LEN
+    return limits.max_length - len(category_route) - 2 - limits.item_code_length
 
 
-def check_group_budget(route: str, max_length: int) -> List[str]:
-    budget = template_slug_budget(route, max_length)
-    if budget >= MIN_TEMPLATE_SLUG:
+def check_group_budget(route: str, limits: RouteLimits) -> List[str]:
+    budget = template_slug_budget(route, limits)
+    if budget >= limits.min_template_slug:
         return []
     return [
         f"The category route {route} leaves {budget} characters for a template name. "
-        f"The minimum is {MIN_TEMPLATE_SLUG}. Use a shorter Website Slug."
+        f"The minimum is {limits.min_template_slug}. Use a shorter Website Slug."
     ]
 
 
@@ -112,7 +115,7 @@ def build_item_route(
     website_slug: Optional[str],
     has_variants: bool,
     template_route: Optional[str],
-    max_length: int,
+    limits: RouteLimits,
 ) -> str:
     """The route of a Website Item. A variant needs the route of its template Website Item."""
     if template_route:
@@ -120,9 +123,9 @@ def build_item_route(
     if website_slug:
         slug = slugify(website_slug)
     elif has_variants:
-        slug = cut_slug(slugify(item_code), template_slug_budget(category_route, max_length))
+        slug = cut_slug(slugify(item_code), template_slug_budget(category_route, limits))
     else:
-        slug = cut_slug(slugify(item_code), max_length - len(category_route) - 1)
+        slug = cut_slug(slugify(item_code), limits.max_length - len(category_route) - 1)
     return f"{category_route}/{slug}" if category_route else slug
 
 
@@ -147,9 +150,7 @@ class RoutePlan(NamedTuple):
     errors: List[str]  # a document with an error keeps its route
 
 
-def plan_route_rebuild(
-    groups: List[dict], web_items: List[dict], max_length: int, max_depth: int
-) -> RoutePlan:
+def plan_route_rebuild(groups: List[dict], web_items: List[dict], limits: RouteLimits) -> RoutePlan:
     """Calculate the routes of all web groups and Website Items again.
 
     `groups` rows: name, parent_item_group, item_group_name, website_slug, include_in_url,
@@ -166,7 +167,7 @@ def plan_route_rebuild(
         old = group.get("route") or ""
         new = None
         if group.get("web") and group.get("parent_item_group"):
-            new = new_group_route(group, by_name, max_length, max_depth, errors)
+            new = new_group_route(group, by_name, limits, errors)
             new = take_route(new, group["name"], taken, errors)
         if not new:
             take_route(old, group["name"], taken, [])
@@ -185,9 +186,9 @@ def plan_route_rebuild(
             web_item.get("website_slug"),
             bool(web_item.get("has_variants")),
             template_route,
-            max_length,
+            limits,
         )
-        broken = validate_route(new, max_length)
+        broken = validate_route(new, limits.max_length)
         if broken:
             errors.append(f"Website Item {web_item['name']}: {new}: {' '.join(broken)}")
             new = None
@@ -203,13 +204,13 @@ def plan_route_rebuild(
     return RoutePlan(group_routes, item_routes, redirects, errors)
 
 
-def new_group_route(group, by_name, max_length, max_depth, errors) -> Optional[str]:
+def new_group_route(group, by_name, limits, errors) -> Optional[str]:
     try:
-        route = build_group_route(group_chain(group, by_name), max_depth)
+        route = build_group_route(group_chain(group, by_name), limits.max_depth)
     except ValueError as e:
         errors.append(f"Item Group {group['name']}: {e}")
         return None
-    broken = validate_route(route, max_length) + check_group_budget(route, max_length)
+    broken = validate_route(route, limits.max_length) + check_group_budget(route, limits)
     if broken:
         errors.append(f"Item Group {group['name']}: {route}: {' '.join(broken)}")
         return None

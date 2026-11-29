@@ -22,27 +22,27 @@ from frappe.website.render import clear_cache
 
 from rigpl_erpnext.utils.batch_write_utils import bulk_insert_rows, bulk_update_rows
 from rigpl_erpnext.website_rigpl.routes import (
-    DEFAULT_MAX_DEPTH,
-    DEFAULT_MAX_LENGTH,
     Redirect,
+    RouteLimits,
     build_item_route,
     hijacking_redirects,
     plan_route_rebuild,
     retarget_redirects,
     validate_route,
 )
+from rigpl_erpnext.website_rigpl.settings import get_int_setting
 
 REBUILD_JOB = "rigpl_rebuild_routes"
 REDIRECT_FIELDS = ("name", "creation", "modified", "owner", "modified_by", "docstatus",
     "parent", "parenttype", "parentfield", "idx", "source", "target")
 
 
-def get_route_limits() -> Tuple[int, int]:
-    """(max route length, max category segments) from RIGPL Settings. Empty uses the default."""
-    settings = frappe.get_cached_doc("RIGPL Settings", "RIGPL Settings")
-    return (
-        cint(settings.get("website_route_max_length")) or DEFAULT_MAX_LENGTH,
-        cint(settings.get("website_route_max_depth")) or DEFAULT_MAX_DEPTH,
+def get_route_limits() -> RouteLimits:
+    return RouteLimits(
+        max_length=get_int_setting("website_route_max_length"),
+        max_depth=get_int_setting("website_route_max_depth"),
+        item_code_length=get_int_setting("website_route_max_item_code_length"),
+        min_template_slug=get_int_setting("website_route_min_template_slug"),
     )
 
 
@@ -84,15 +84,15 @@ def throw_if_route_taken(doctype: str, name: str, route: str) -> None:
 def website_item_validate(doc, method=None):
     if checks_off():
         return
-    max_length, _depth = get_route_limits()
+    limits = get_route_limits()
     template_route = None
     if doc.variant_of:
         template_route = frappe.db.get_value("Website Item", {"item_code": doc.variant_of}, "route")
     category = "" if template_route else frappe.db.get_value("Item Group", doc.item_group, "route") or ""
     doc.route = build_item_route(
-        category, doc.item_code, doc.get("website_slug"), cint(doc.has_variants), template_route, max_length
+        category, doc.item_code, doc.get("website_slug"), cint(doc.has_variants), template_route, limits
     )
-    throw_route_errors("Website Item", doc.route, validate_route(doc.route, max_length))
+    throw_route_errors("Website Item", doc.route, validate_route(doc.route, limits.max_length))
     throw_if_route_taken("Website Item", doc.name, doc.route)
 
 
@@ -109,7 +109,7 @@ def website_item_on_update(doc, method=None):
 def web_page_validate(doc, method=None):
     if checks_off() or not doc.route:
         return
-    max_length, _depth = get_route_limits()
+    max_length = get_route_limits().max_length
     throw_route_errors("Web Page", doc.route, validate_route(doc.route, max_length))
 
 
@@ -168,13 +168,13 @@ def enqueue_rebuild() -> None:
 def rebuild_routes() -> dict:
     """Make the routes of all web groups and Website Items again, with a 301 redirect from
     each changed route. A second run changes nothing. Return the counts."""
-    max_length, max_depth = get_route_limits()
+    limits = get_route_limits()
     groups = get_groups()
     web_items = frappe.get_all(
         "Website Item",
         fields=["name", "item_code", "item_group", "route", "has_variants", "variant_of", "website_slug"],
     )
-    plan = plan_route_rebuild(groups, web_items, max_length, max_depth)
+    plan = plan_route_rebuild(groups, web_items, limits)
 
     bulk_update_rows("Item Group", {name: {"route": r} for name, r in plan.group_routes.items()})
     bulk_update_rows("Website Item", {name: {"route": r} for name, r in plan.item_routes.items()})
