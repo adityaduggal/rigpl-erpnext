@@ -164,7 +164,7 @@ The values must be the same as in your published warranty and return page.
 
 The default text shows the company email, phone and address. Remove the lines that you do not want.
 
-The save writes the crawler rules into **Website Settings** > Robots.txt, between `# BEGIN RIGPL SEO` and `# END RIGPL SEO`. Do not edit those lines. Your other lines stay.
+The save writes the crawler rules into **Website Settings** > Robots.txt, between `# BEGIN RIGPL SEO` and `# END RIGPL SEO`. Do not edit those lines. Your other lines stay. The same lines hold the `Sitemap:` address (see **Sitemap Help**).
 
 A crawler that has its own lines follows only those lines. A crawler that is not listed follows the `User-agent: *` rules.
 

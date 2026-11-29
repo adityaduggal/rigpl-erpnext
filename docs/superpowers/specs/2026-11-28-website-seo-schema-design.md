@@ -225,7 +225,7 @@ Merchant listing `Offer`: `price`, `priceCurrency`, `availability` (`InStock`, o
 - Seed updates: each seed record has a fixed name. A later release inserts the missing records and properties only. It never changes a record that exists.
 - Precedence step 3 applies only where the document has the field (Web Page, Blog Post, and `website_image_alt` on Website Item). Other pages use Website Route Meta for a per-page override. No new meta custom fields.
 - Web Pages and Blog Posts keep the core `breadcrumbs.html` microdata `BreadcrumbList`. It has the same items as our JSON-LD `BreadcrumbList`, so the two do not conflict.
-- Sitemap: no override of `frappe/www/sitemap.py`. The audit reports a noindex route that the sitemap lists. E14 decides the fix for each page type.
+- Sitemap: see section 17. It replaces the first call, which was no override of `frappe/www/sitemap.py`.
 
 ## 11. Left to the builder
 
@@ -277,3 +277,15 @@ Code: `website_rigpl/seo/images.py`.
 - Opening hours come from the file `working_hours_<address>.csv` on the Address, with an optional `area_served` row.
 - The weekly off day and holidays come from the default Holiday List of the Company.
 - Code: `website_rigpl/seo/locations.py`.
+
+## 17. Sitemap and robots (#273, user, 2026-11-29)
+
+- A (chosen): `rigpl_erpnext/www/sitemap.*` replaces Frappe's page. It starts from Frappe's links, adds the Item Group pages, sets the date of the static pages and removes noindex routes.
+- B: a second sitemap for the categories. No override, but noindex routes and static dates stay in Frappe's sitemap.
+- C: only an audit report (#276). Categories stay missing.
+
+A noindex that only a page controller sets is not detected. Such a page sets `sitemap = 0`.
+The `Sitemap:` line of `robots.txt` is in the marked section of SEO Settings.
+At each upgrade, compare `rigpl_erpnext/www/sitemap.*` with Frappe's `www/sitemap.*`.
+
+Code: `website_rigpl/seo/sitemap.py`.
