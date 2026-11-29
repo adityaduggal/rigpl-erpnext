@@ -80,6 +80,13 @@ def get_settings():
     return frappe.get_cached_doc(SETTINGS_DOCTYPE, SETTINGS_DOCTYPE)
 
 
+def get_theme_color() -> str:
+    """The primary color of the website theme, else an empty text (#275)."""
+    theme = frappe.get_cached_doc("Website Settings", "Website Settings").website_theme
+    color = frappe.get_cached_value("Website Theme", theme, "primary_color") if theme else None
+    return (frappe.get_cached_value("Color", color, "color") or "") if color else ""
+
+
 def get_limit(field: str) -> int:
     return cint(get_settings().get(field + "_limit")) or DEFAULT_LIMITS[field]
 
@@ -118,6 +125,9 @@ class PageMeta:
         site_name = self.rendered(self.settings, "site_name", "site_name")
         if site_name:
             self.tags["og:site_name"] = site_name
+        theme_color = get_theme_color()
+        if theme_color:
+            self.tags["theme-color"] = theme_color
         self.set_route_meta()
         # every image address is absolute and encoded (#267)
         for key in IMAGE_TAGS:

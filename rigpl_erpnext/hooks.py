@@ -141,6 +141,7 @@ doctype_js = {
     "Quotation": "public/js/sales_quantity_guide.js",
     "Sales Order": "public/js/sales_quantity_guide.js",
     "ToDo": "public/js/todo.js",
+    "Website Theme": "public/js/website_theme.js",
 }
 
 override_doctype_class = {

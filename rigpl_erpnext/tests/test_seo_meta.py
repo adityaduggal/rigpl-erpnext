@@ -51,6 +51,7 @@ class SeoTestCase(FrappeTestCase):
         # the rules and settings of the site must not change the results
         frappe.db.sql("update `tabSEO Rule` set enabled = 0")
         set_settings()
+        frappe.db.set_value("Website Settings", None, "website_theme", "")
         self.clear_caches()
 
     def tearDown(self):
@@ -60,6 +61,7 @@ class SeoTestCase(FrappeTestCase):
     def clear_caches(self):
         frappe.local.document_cache.clear()
         frappe.clear_document_cache("SEO Settings", "SEO Settings")
+        frappe.clear_document_cache("Website Settings", "Website Settings")
         builder.clear_template_cache()
         frappe.cache().delete_keys(builder.ERROR_CACHE_KEY)
         meta.clear_caches()
@@ -206,6 +208,36 @@ class TestPrecedence(SeoTestCase):
         make_rule("A", description_template="About {{ page.h1 }}")
         description = build()[0]["metatags"]["description"]
         self.assertEqual(description, "About " + PAGE_TITLE)
+
+
+class TestThemeColor(SeoTestCase):
+    def set_theme(self):
+        """Rows only, because the save of a Website Theme compiles its SCSS."""
+        name = PREFIX + "Theme"
+        frappe.get_doc({"doctype": "Color", "name": name, "color": "#112233"}).db_insert()
+        frappe.get_doc(
+            {"doctype": "Website Theme", "name": name, "theme": name, "primary_color": name}
+        ).db_insert()
+        frappe.db.set_value("Website Settings", None, "website_theme", name)
+        self.clear_caches()
+
+    def test_primary_color_is_the_theme_color(self):
+        self.set_theme()
+        self.assertEqual(build()[0]["metatags"]["theme-color"], "#112233")
+
+    def test_no_theme_gives_no_tag(self):
+        self.assertEqual(build()[0], {})
+
+    def test_route_meta_wins(self):
+        self.set_theme()
+        frappe.get_doc(
+            {
+                "doctype": "Website Route Meta",
+                "name": ROUTE,
+                "meta_tags": [{"key": "theme-color", "value": "#000000"}],
+            }
+        ).insert()
+        self.assertEqual(build()[0]["metatags"]["theme-color"], "#000000")
 
 
 class TestHook(SeoTestCase):

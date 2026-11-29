@@ -304,6 +304,8 @@ The data in the cells sets the width of each column. A heading does not make its
 
 The section also sets the font of the product description. The long description HTML from v12 has its own fonts and colors (`<font>` tags and inline styles). The section makes all text in `.product-description` use the font, size and color of the theme, and shows italic text as normal text. Lists and bold text stay. The stored HTML does not change.
 
+The user guide `docs/user/website_theme.md` lists all variables. Website Theme shows it with the **Help** button.
+
 To change the look:
 
 1. Open Website Theme `rigpl-v12` in Desk.

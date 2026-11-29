@@ -16,6 +16,7 @@ GUIDES = {
     "website_seo_schema": "Schema Template",
     "website_seo_settings": "SEO Settings",
     "website_seo_sitemap": "SEO Settings",
+    "website_theme": "Website Theme",
 }
 
 
