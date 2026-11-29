@@ -9,6 +9,8 @@ frappe.ui.form.on("SEO Settings", {
     },
 
     refresh(frm) {
+        frm.add_custom_button(__("Setup Guide"), () => rigpl_erpnext.show_user_guide(
+            "website_seo_setup", __("Website SEO Setup")));
         frm.add_custom_button(__("Help"), () => rigpl_erpnext.show_user_guide(
             "website_seo_settings", __("SEO Settings")));
         frm.add_custom_button(__("Sitemap Help"), () => rigpl_erpnext.show_user_guide(

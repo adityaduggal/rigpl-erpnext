@@ -4,6 +4,8 @@
 
 Only the role **Website Manager** can open it.
 
+The button **Setup Guide** shows the first setup with filled examples.
+
 Two other guides explain the rest: the **Help** button of an **SEO Rule** (meta tags of one page type) and of a **Schema Template** (JSON-LD markup).
 
 ## First setup
