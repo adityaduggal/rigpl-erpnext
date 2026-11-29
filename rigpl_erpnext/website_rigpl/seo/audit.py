@@ -1,6 +1,6 @@
 """
 The SEO audit (#276). It renders each route of the sitemap as a Guest, checks the page and
-keeps one SEO Audit Log for each route. Each run replaces the logs.
+keeps one SEO Audit Log for each route that has a fault. Each run replaces the logs.
 """
 from __future__ import annotations
 
@@ -42,9 +42,22 @@ def enqueue_audit() -> bool:
 
 @frappe.whitelist()
 def run_audit_now() -> bool:
+    check_permission()
+    return enqueue_audit()
+
+
+@frappe.whitelist()
+def check_again(log: str) -> int:
+    """Audits the page of one log now. The number of faults: with 0, the log is deleted."""
+    check_permission()
+    if not frappe.db.exists(LOG, log):
+        frappe.throw("The SEO Audit Log does not exist", frappe.DoesNotExistError)
+    return SiteAudit().check_log(log, frappe.db.get_value(LOG, log, "route") or "")
+
+
+def check_permission() -> None:
     if not frappe.has_permission("SEO Settings", "write"):
         frappe.throw("No permission to write SEO Settings", frappe.PermissionError)
-    return enqueue_audit()
 
 
 def run_audit() -> None:
@@ -71,6 +84,15 @@ class SiteAudit:
             frappe.clear_messages()
         delete_other_logs([get_log_name(route) for route in self.routes])
         frappe.db.commit()
+
+    def check_log(self, name: str, route: str) -> int:
+        # as a full run, a route that the sitemap does not list has no log
+        if route not in self.routes:
+            delete_logs([name])
+            return 0
+        log = self.make_log(route)
+        write_logs([log])
+        return len(log["faults"])
 
     def make_log(self, route: str) -> dict:
         document = self.documents.get(route) or {}
@@ -104,19 +126,19 @@ def get_documents() -> dict:
 
 
 def write_logs(logs: List[dict]) -> None:
+    """Replaces the logs of these routes. A route with no fault keeps no log."""
     delete_logs([log["name"] for log in logs])
     timestamp, user = now(), frappe.session.user
     standard = (timestamp, timestamp, user, user)
     rows, fault_rows = [], []
-    for log in logs:
+    for log in (log for log in logs if log["faults"]):
         values = (log["route"], log["reference_doctype"], log["reference_name"], timestamp)
         rows.append((log["name"],) + standard + values + (len(log["faults"]),))
         for idx, (fault_type, detail) in enumerate(log["faults"], 1):
             row = (frappe.generate_hash(length=12),) + standard
             fault_rows.append(row + (log["name"], LOG, "faults", idx, fault_type, detail))
     bulk_insert_rows(LOG, LOG_FIELDS, rows)
-    if fault_rows:
-        bulk_insert_rows(FAULT, FAULT_FIELDS, fault_rows)
+    bulk_insert_rows(FAULT, FAULT_FIELDS, fault_rows)
 
 
 def delete_other_logs(names: list) -> None:

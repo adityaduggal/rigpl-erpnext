@@ -322,7 +322,7 @@ Approaches:
 - B: build only the meta tags and the graph. It is fast, but cannot count H1, headings or alt text.
 - C: crawl the site over HTTP. It loads the live site and needs the network.
 
-The job runs weekly and from a button in the report. **SEO Audit Log** keeps one row for each route, and each run replaces it. History was rejected.
+The job runs weekly and from a button in the report. **SEO Audit Log** keeps one row for each route that has a fault, and each run replaces it. History was rejected. **Check Again** on a log audits that route at once (user, 2026-11-29). The heading check ignores the footer (user, 2026-11-29).
 
 ## 23. Setup guide (user, 2026-11-29)
 

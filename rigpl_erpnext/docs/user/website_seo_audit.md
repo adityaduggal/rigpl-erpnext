@@ -7,7 +7,15 @@ The audit opens each page of the sitemap as a visitor who is not logged in, and 
 - The system runs the audit each Saturday at 01:00.
 - The button **Run Audit Now** in the report starts it at once. It needs write permission on **SEO Settings**.
 - The audit runs in the background. About 3,000 pages take more than some minutes. Refresh the report to see the progress.
-- Each run replaces the results of the run before it. **SEO Audit Log** has one record for each page.
+- Each run replaces the results of the run before it. **SEO Audit Log** has one record for each page that has a fault.
+
+## Check one page again
+
+1. Correct the fault.
+2. Open the **SEO Audit Log** of the page and click **Check Again**.
+3. The log shows the faults that remain. If there is no fault, the log is deleted.
+
+**Open Page** shows the page in a new tab. The check needs write permission on **SEO Settings**.
 
 ## Faults and how to correct them
 
@@ -17,7 +25,7 @@ The audit opens each page of the sitemap as a visitor who is not logged in, and 
 | Title | No title, or longer than the title limit (60). | **Meta Title** of the document, or the SEO Rule |
 | Description | No description, or longer than the limit (160). | **Meta Description** of the document, or the SEO Rule |
 | H1 | The page does not have one H1. | The content of the page, or **Heading Level** of its blocks |
-| Heading Order | A heading level is skipped, for example H4 after H2. | The content of the page or the description |
+| Heading Order | A heading level is skipped, for example H4 after H2. The footer is not checked. | The content of the page or the description |
 | Image Alt | An image has no alt text. | A File comment that starts with `Alt:`. See the SEO Rules guide. |
 | JSON-LD | The markup does not parse. | Tell the developer. |
 | Missing Property | A schema.org node does not have a required property. | The Schema Template, or the data that it reads |

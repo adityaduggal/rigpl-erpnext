@@ -50,6 +50,10 @@ class TestPageCheck(FrappeTestCase):
         self.assertEqual(types(page(body="<h1>a</h1><h1>b</h1>")), ["H1"])
         self.assertEqual(types(page(body="<h1>a</h1><h3>b</h3>")), ["Heading Order"])
 
+    def test_footer_headings_are_ignored(self):
+        body = "<h1>Drill</h1><footer><h5>Social</h5></footer>"
+        self.assertEqual(types(page(body=body)), [])
+
     def test_image_without_alt(self):
         body = (
             '<h1>Drill</h1><img src="a.png"><img src="b.png" alt="B">'
@@ -142,6 +146,39 @@ class TestRun(AuditTestCase):
         frappe.set_user("Guest")
         with self.assertRaises(frappe.PermissionError):
             audit.run_audit_now()
+
+
+class TestCheckAgain(AuditTestCase):
+    def setUp(self):
+        super().setUp()
+        self.run_audit([ROUTE], [[("Title", "a"), ("H1", "b")]])
+        self.name = audit.get_log_name(ROUTE)
+
+    def check_again(self, routes, faults):
+        links = [{"loc": frappe.utils.get_url("/") + route} for route in routes]
+        with patch.object(audit, "get_links", return_value=links), patch.object(
+            audit.SiteAudit, "check_route", side_effect=faults
+        ):
+            return audit.check_again(self.name)
+
+    def test_remaining_faults_replace_the_log(self):
+        self.assertEqual(self.check_again([ROUTE], [[("H1", "b")]]), 1)
+        log = frappe.get_doc("SEO Audit Log", self.name)
+        self.assertEqual([row.fault_type for row in log.faults], ["H1"])
+
+    def test_page_with_no_fault_loses_its_log(self):
+        self.assertEqual(self.check_again([ROUTE], [[]]), 0)
+        self.assertFalse(frappe.db.exists("SEO Audit Log", self.name))
+        self.assertEqual(frappe.db.count("SEO Audit Fault"), 0)
+
+    def test_route_that_left_the_sitemap_loses_its_log(self):
+        self.assertEqual(self.check_again([], []), 0)
+        self.assertFalse(frappe.db.exists("SEO Audit Log", self.name))
+
+    def test_needs_write_permission(self):
+        frappe.set_user("Guest")
+        with self.assertRaises(frappe.PermissionError):
+            audit.check_again(self.name)
 
 
 class TestReport(AuditTestCase):

@@ -71,7 +71,8 @@ class PageCheck:
                 yield fault_type, "{} characters, the limit is {}: {}".format(len(text), limit, text)
 
     def check_headings(self) -> Iterator[Fault]:
-        headings = self.soup.find_all(HEADINGS)
+        # the headings of the Frappe footer are not part of the content, and we do not change it
+        headings = [tag for tag in self.soup.find_all(HEADINGS) if not tag.find_parent("footer")]
         count = sum(heading.name == "h1" for heading in headings)
         if count != 1:
             yield "H1", "The page has {} H1 headings".format(count)
