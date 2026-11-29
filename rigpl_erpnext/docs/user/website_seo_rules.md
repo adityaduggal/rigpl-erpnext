@@ -58,7 +58,7 @@ The system creates these rules one time after `migrate`. The button **Create Mis
 
 | Rule | Reference DocType | Title | Schema Template |
 |---|---|---|---|
-| `Product pages` | Website Item | the Website Item name | `Product Group`, `Product` |
+| `Product pages` | Website Item | See **Product titles** | `Product Group`, `Product` |
 | `Item Group pages` | Item Group | the Item Group and the brand | `Collection Page` |
 | `Web Pages` | Web Page | the H1 and the brand | none |
 | `Blog posts` | Blog Post | the H1 | `Blog Posting` |
@@ -67,11 +67,29 @@ The system creates these rules one time after `migrate`. The button **Create Mis
 
 All have Priority `10`. The **Site Name** of SEO Settings becomes `{{ site.brand }}` if it is empty. To change a text, open the rule. To stop a rule, clear **Enabled**.
 
-Many product names are longer than 60 characters. The title stays complete. For a better description of one page, fill its **Meta Description**.
+## Product titles
+
+The name of a variant has all its dimensions, for example `FØ:4.5 FL:24 SØ:6 OAL:62`, so it is much longer than 60 characters. The title of the rule `Product pages` leaves the dimensions out. The H1 and the page keep the full name.
+
+```
+{% set name = item.name if item.is_template else item.category ~ ' ' ~ item.code %}{% set full = name ~ ' | ' ~ site.brand %}{{ full if full | length <= 60 else name }}
+```
+
+| Page | Title |
+|---|---|
+| Variant `CR01GDR016S5` | `Solid Carbide Stub Drills 0X CR01GDR016S5` (no brand, because it does not fit) |
+| Variant with a short category, `HR2XGSE00FD3` | `HSS Flat End Mills HR2XGSE00FD3` |
+| Template product | `M2-HSS Flat End Mills-BSW \| Rohit Cutting Tools` |
+
+- `item.is_template` is true on a template product page.
+- The brand is added only when the whole title has at most 60 characters.
+- A template product whose name is longer than 60 characters keeps its full name, so that two pages do not get the same title. To shorten one, add the key `title` to a **Website Route Meta** of its route.
+
+A rule that exists is never changed by the system. To get this title on a site that has the old rule, paste the text above into **Title Template** of `Product pages`.
 
 ## A rule for a group of routes
 
-To give all HSS product pages another title, make a rule with Reference DocType `Website Item`, Route Pattern `hss/*`, Priority `20` and Title Template `{{ item.name }} \| {{ site.brand }}`.
+To give all HSS product pages another title, make a rule with Reference DocType `Website Item`, Route Pattern `hss/*`, Priority `20` and Title Template `{{ item.name if item.is_template else item.code ~ ' - ' ~ item.category }}`.
 
 ## One page only
 

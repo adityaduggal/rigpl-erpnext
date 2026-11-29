@@ -324,6 +324,10 @@ Approaches:
 
 The job runs weekly and from a button in the report. **SEO Audit Log** keeps one row for each route that has a fault, and each run replaces it. History was rejected. **Check Again** on a log audits that route at once (user, 2026-11-29). The heading check ignores the footer (user, 2026-11-29).
 
+## 22a. Product titles (user, 2026-11-29)
+
+The title of a variant is the category and the item code, because the name has the dimensions. A template product keeps its name. The brand is added only within 60 characters. Rejected: the name cut before the dimensions (long, and many pages get the same title), and a higher title limit.
+
 ## 23. Setup guide (user, 2026-11-29)
 
 The examples and the production steps are in Desk user guides (`docs/user/website_seo_setup.md`). The app creates no example records.

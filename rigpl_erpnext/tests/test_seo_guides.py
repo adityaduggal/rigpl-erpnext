@@ -13,7 +13,7 @@ CARBIDE = {
     "reference_doctype": "Website Item",
     "route_pattern": "carbide-tools/*",
     "priority": 20,
-    "title_template": "{{ item.name }} | {{ site.brand }}",
+    "title_template": "{{ item.name if item.is_template else item.code ~ ' - ' ~ item.category }}",
     "description_template": "Buy {{ item.name }} from {{ site.brand }}. Category: {{ item.category }}.",
     "og_type_template": "product",
     "schema_templates": ["Product Group", "Product"],

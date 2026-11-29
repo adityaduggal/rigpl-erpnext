@@ -5,6 +5,13 @@ expression that reads the database through the SEO context. Managers edit the re
 
 ORGANIZATION_ID = "{{ site.url }}/#organization"
 HTML_TO_TEXT = "replace('><', '> <') | striptags"
+# The name of a variant has all its dimensions, so its title is the category and the item code.
+# The brand is added only when the title stays within 60 characters.
+PRODUCT_TITLE = (
+    "{% set name = item.name if item.is_template else item.category ~ ' ' ~ item.code %}"
+    "{% set full = name ~ ' | ' ~ site.brand %}"
+    "{{ full if full | length <= 60 else name }}"
+)
 
 
 def expression(name, value, **extra):
@@ -540,7 +547,7 @@ SEO_RULES = [
         "Product pages",
         "Website Item",
         ["Product Group", "Product"],
-        title_template="{{ item.name }}",
+        title_template=PRODUCT_TITLE,
         description_template="Buy {{ item.name }} from {{ site.brand }}. Category: {{ item.category }}.",
         og_type_template="product",
     ),

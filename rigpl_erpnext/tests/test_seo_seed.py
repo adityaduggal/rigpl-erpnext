@@ -12,6 +12,7 @@ from rigpl_erpnext.website_rigpl import item_page
 from rigpl_erpnext.website_rigpl.doctype.seo_settings.seo_settings import create_records
 from rigpl_erpnext.website_rigpl.seo import builder, context, images, locations, meta, organization
 from rigpl_erpnext.website_rigpl.doctype.seo_settings import seo_settings
+from rigpl_erpnext.website_rigpl.seo.sandbox import render_text
 from rigpl_erpnext.website_rigpl.website_data.seo import importer, records
 from rigpl_erpnext.website_rigpl.website_data.seo.records import HOME_RULE, SCHEMA_TEMPLATES, SEO_RULES
 from rigpl_erpnext.www import llms
@@ -76,6 +77,18 @@ class TestAdapter(SeedTestCase):
         # JSON escapes the double quotes
         used = {first or second for first, second in DOC_FIELD.findall(text.replace('\\"', '"'))}
         self.assertEqual(used - CORE_FIELDS, set())
+
+    def test_product_title_has_no_dimensions(self):
+        template = [rule for rule in SEO_RULES if rule["rule_name"] == "Product pages"][0]["title_template"]
+
+        def title(brand="RIGPL", **item):
+            return render_text(template, {"item": item, "site": {"brand": brand}})
+
+        variant = dict(is_template=False, name="Drill D:4.5 FL:24", category="Stub Drills", code="CR01")
+        self.assertEqual(title(**variant), "Stub Drills CR01 | RIGPL")
+        self.assertEqual(title(brand="B" * 60, **variant), "Stub Drills CR01")
+        self.assertEqual(title(**dict(variant, is_template=True, name="Stub Drills Metric")),
+            "Stub Drills Metric | RIGPL")
 
     def test_meta_variables_have_item_and_category(self):
         product = frappe._dict(doctype="Website Item", web_item_name="_Test Drill", item_group="Drills")

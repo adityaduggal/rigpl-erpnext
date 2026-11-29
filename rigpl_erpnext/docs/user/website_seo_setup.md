@@ -32,6 +32,13 @@ These records are the source of the company data. The website shows these values
 
 Do not select an Address whose coordinates are `0`. Correct them first (see the **Help** button of SEO Settings).
 
+A tracking image in **Website Settings** > Head HTML is on every page, so it also needs the alt attributes below. Without them, the SEO Audit lists each page.
+
+```html
+<noscript><img height="1" width="1" style="display:none" alt="" role="presentation"
+src="https://www.facebook.com/tr?id=<pixel id>&ev=PageView&noscript=1"/></noscript>
+```
+
 Also agree on the return policy, the handling days and the transit days. They must be the same as on your published warranty and return page.
 
 ## 3. Server steps
@@ -132,7 +139,7 @@ A page uses **one** rule. A new rule with a higher Priority replaces the whole d
 | Reference DocType | `Website Item` |
 | Route Pattern | `carbide-tools/*` |
 | Priority | 20 |
-| Title Template | `{{ item.name }} \| {{ site.brand }}` |
+| Title Template | `{{ item.name if item.is_template else item.code ~ ' - ' ~ item.category }}` |
 | Description Template | `Buy {{ item.name }} from {{ site.brand }}. Category: {{ item.category }}.` |
 | OG Type Template | `product` |
 | Schema Templates | `Product Group`, `Product` |
@@ -155,6 +162,8 @@ A page uses **one** rule. A new rule with a higher Priority replaces the whole d
 | Route Pattern | `campaign/*` |
 | Priority | 30 |
 | Robots Template | `noindex, follow` |
+
+**The default product title** has no dimensions, for example `HSS Flat End Mills HR2XGSE00FD3`. See **Product titles** in the **Help** button of an SEO Rule.
 
 ## 7. Schema Templates
 
