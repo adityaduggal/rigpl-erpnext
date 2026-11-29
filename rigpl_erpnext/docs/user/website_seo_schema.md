@@ -71,36 +71,6 @@ There are two forms:
 
 An `offer` has `price`, `currency`, `availability`, `condition`, `url`, `valid_until` and `shipping`. There is no offer when a visitor who is not logged in sees no price.
 
-## Prices, shipping and returns
-
-| Value | Change it here |
-|---|---|
-| Price and currency | **Item Price** of the price list of **E Commerce Settings** |
-| Show the price | **E Commerce Settings**: **Show Price** and **Hide Price for Guest** |
-| Availability | `InStock` when the website warehouse has stock, else `BackOrder` |
-| Destinations and charges | Enabled **Shipping Rules** of type Selling that have countries. A rule by weight is not used. |
-| Handling and transit days, price valid days, variant limit | **SEO Settings** > Products and Offers |
-| Return policy | **SEO Settings** > Return Policy |
-
-### Block values
-
-A **Web Template** template, and each Component template that it links to, reads `block`:
-
-| Name | Content |
-|---|---|
-| `block.idx` | The row number of the block on the page. Use it in the `@id`. |
-| `block.<fieldname>` | The value of a field of the Web Template. An empty field can be absent: use `block.get("fieldname")`. |
-| `block.products` | The published Website Items that the block links to: `position`, `name`, `item_code`, `title`, `url`, `image`. |
-| `block.slides` | The slides of the linked Website Slideshow: `idx`, `image`, `heading`, `description`, `url`. |
-| `block.cards` | The cards of the linked Homepage Section: `position`, `title`, `description`, `url`, `image`. |
-| `block.posts` | For a Web Template with the field `blog_count`, the latest blog posts: `position`, `title`, `url`, `author`, `description`, `published_on`, `image`. |
-
-An image in a private file is empty.
-
-A name that does not exist is an error. For a field that can be absent, use `doc.get("fieldname")`. For a child table with the name `items`, use `doc.get("items")`.
-
-Expressions cannot read the database and cannot change data.
-
 ## Filters
 
 All standard Jinja filters work. There are two more:
@@ -197,44 +167,8 @@ A **Page Type** template shows on a page only when the **SEO Rule** of the page 
 1. Open the template and click **Preview**. Type a route.
 2. Open the page on the website and view its source. Search for `application/ld+json`.
 
-## AI assistants
+## Settings
 
-| Value | Change it here |
-|---|---|
-| `/llms.txt` on or off | **SEO Settings** > Publish llms.txt |
-| The text of `/llms.txt` | **SEO Settings** > llms.txt Body. It reads `site`, `categories` (`name`, `url`, `description`) and the latest `posts`. |
-| AI crawlers that must not read the website | **SEO Settings** > Denied AI Crawlers, one name on each line, for example `GPTBot` |
-
-The save of SEO Settings writes the crawler rules into **Website Settings** > Robots.txt, between `# BEGIN RIGPL SEO` and `# END RIGPL SEO`. Do not edit those lines. The other lines stay yours.
-
-A crawler that has its own lines follows only those lines. A crawler that is not listed follows the `User-agent: *` rules.
+The values of the company, locations, offers, returns and AI assistants are explained in the **Help** button of **SEO Settings**.
 
 Every page has the same `@id` and `sameAs` for the company. A page that has a document also has `dateModified`.
-
-## Locations
-
-Select each location in **SEO Settings** > **Company Addresses**. Only an enabled company address can be selected. The contact pages output one `LocalBusiness` for each.
-
-| Value | Change it here |
-|---|---|
-| Postal address and phone | **Address** (the first phone number) |
-| Coordinates | **Address** > Latitude and Longitude. `rohit_common` fills them from Google. Check that they are correct. |
-| Opening hours | A file on the Address, see below |
-| Weekly off day and holidays | **Company** > Default Holiday List. Holidays of the next 90 days are output. |
-| Area served | The row `area_served` of the file. Empty: the country of the address. |
-
-### Working hours file
-
-Attach a CSV file to the Address. Its name must be `working_hours_<address name>.csv`, for example `working_hours_BGH-653.csv`. A private file works. The newest file is used.
-
-```csv
-day,opens,closes
-Monday,09:00,17:30
-Saturday,09:00,13:00
-Sunday,,
-area_served,India;Nepal
-```
-
-A day with no times, or with no row, is closed. The weekly off day of the Holiday List is always closed. An upload with a bad row stops with the row number. With no file, the location has no opening hours.
-
-Keep the Holiday List of the next year ready: when the list ends, no holiday is output.

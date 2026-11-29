@@ -10,7 +10,7 @@ frappe.ui.form.on("SEO Settings", {
 
     refresh(frm) {
         frm.add_custom_button(__("Help"), () => rigpl_erpnext.show_user_guide(
-            "website_seo_rules", __("SEO Rules")));
+            "website_seo_settings", __("SEO Settings")));
         frm.add_custom_button(__("Create Missing Records"), () => create_records(frm));
     }
 });

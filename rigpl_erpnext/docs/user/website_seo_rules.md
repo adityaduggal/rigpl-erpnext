@@ -1,6 +1,6 @@
-# SEO Rules and SEO Settings
+# SEO Rules
 
-An **SEO Rule** sets the title, description and other meta tags of one page type. **SEO Settings** gives the values for the whole website. A change needs no code deploy.
+An **SEO Rule** sets the title, description and other meta tags of one page type. The values for the whole website are in **SEO Settings**: see its **Help** button. A change needs no code deploy.
 
 Only the role **Website Manager** can open them.
 

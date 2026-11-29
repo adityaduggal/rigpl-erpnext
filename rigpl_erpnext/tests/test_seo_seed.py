@@ -6,6 +6,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from rohit_common.utils.query_guard import assert_max_queries
 
+from rigpl_erpnext.utils.guide_utils import get_user_guide
 from rigpl_erpnext.website_rigpl import item_page
 from rigpl_erpnext.website_rigpl.doctype.seo_settings.seo_settings import create_records
 from rigpl_erpnext.website_rigpl.seo import builder, context, images, locations, meta, organization
@@ -678,3 +679,22 @@ class TestLocations(SeedTestCase):
         business = [n for n in graph["@graph"] if n["@type"] == "LocalBusiness"]
         self.assertEqual(len(business), 1)
         self.assertTrue(business[0]["name"] and business[0]["address"])
+
+
+class TestSettingsGuide(SeedTestCase):
+    def test_each_setting_is_in_the_guide(self):
+        html = get_user_guide("website_seo_settings")
+        self.assertIn("working_hours_", html)
+        labels = [
+            field.label
+            for field in frappe.get_meta("SEO Settings").fields
+            if field.fieldtype not in ("Section Break", "Column Break")
+        ]
+        # "Handling Days (Min)" and "(Max)" share one row of the guide
+        missing = [label for label in labels if label.split(" (")[0] not in html]
+        self.assertEqual(missing, [])
+
+    def test_guide_needs_read_permission(self):
+        frappe.set_user("Guest")
+        with self.assertRaises(frappe.PermissionError):
+            get_user_guide("website_seo_settings")
