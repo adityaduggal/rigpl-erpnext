@@ -192,7 +192,8 @@ def get_page_catalog(context) -> dict:
         return get_catalog(context.get("doc"))
     except Exception:
         log_seo_failure(context)
-        return {}
+        # no product markup with half of its values
+        return {"item": {}}
 
 
 def log_seo_failure(context) -> None:

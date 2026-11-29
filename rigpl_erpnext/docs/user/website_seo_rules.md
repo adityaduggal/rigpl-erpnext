@@ -28,7 +28,7 @@ An empty field, or a template with an empty result, changes nothing.
 
 ## Templates
 
-Each template is text with Jinja, for example `{{ page.h1 }} | {{ site.brand }}`. Plain text is also correct. The variables are the same as in a Schema Template: `site`, `page` and `doc`. **Site Name** in SEO Settings is also Jinja text. Use `page.h1` for the title of the page without the website title prefix.
+Each template is text with Jinja, for example `{{ page.h1 }} | {{ site.brand }}`. Plain text is also correct. The variables are the same as in a Schema Template: `site`, `page`, `doc`, `item` (product pages: `name`, `code`, `category`, `image`, `description`) and `category` (category pages: `name`, `description`, `image`). **Site Name** in SEO Settings is also Jinja text. Use `page.h1` for the title of the page without the website title prefix.
 
 | Field | Tags |
 |---|---|
@@ -71,7 +71,7 @@ Many product names are longer than 60 characters. The title stays complete. For 
 
 ## A rule for a group of routes
 
-To give all HSS product pages another title, make a rule with Reference DocType `Website Item`, Route Pattern `hss/*`, Priority `20` and Title Template `{{ doc.web_item_name }} \| {{ site.brand }}`.
+To give all HSS product pages another title, make a rule with Reference DocType `Website Item`, Route Pattern `hss/*`, Priority `20` and Title Template `{{ item.name }} \| {{ site.brand }}`.
 
 ## One page only
 

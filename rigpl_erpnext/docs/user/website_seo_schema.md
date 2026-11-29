@@ -55,7 +55,8 @@ There are two forms:
 | `page.route`, `page.url`, `page.title`, `page.h1`, `page.parents` | The page. `page.title` has the title prefix of Website Settings, `page.h1` does not. `page.parents` is the breadcrumb list. |
 | `page.crumbs` | The items of the visible breadcrumb: `position`, `name`, `url`. It is empty on a page that shows no breadcrumb. |
 | `nav.top_bar` | The rows of the top bar that have a link: `position`, `name`, `url`. |
-| `doc` | The fields of the page document. It is empty on a page that has no document. |
+| `doc` | The fields of the page document. It is empty on a page that has no document. For a Website Item or an Item Group, use `item` or `category`, because their field names can change at an ERPNext upgrade. |
+| `category` | On a category page: `name`, `description` (can have HTML) and `image`. |
 | `row` | The element of Iterate Over. |
 
 ### Product values

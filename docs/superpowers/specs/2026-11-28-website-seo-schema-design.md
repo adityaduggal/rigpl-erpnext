@@ -298,3 +298,32 @@ Variant sort order:
 - B: sort priority and direction for each attribute. Rejected.
 
 The other website values are fields of RIGPL Settings. An empty field gives its DocType default (`website_rigpl/settings.py`). ROL Calculation gets no default, because the reorder level code reads it too.
+
+## 19. Desk breadcrumbs (user, 2026-11-29)
+
+- A (chosen): the breadcrumb shows **Website**, and a Workspace that extends `Website` lists the SEO pages.
+- B: only the breadcrumb. The Website workspace does not show the pages that the crumb stands for.
+
+Code: `public/js/breadcrumbs.js`, `website_rigpl/workspace/website_seo/`.
+
+## 20. Context adapter (#277)
+
+The meta variables have `item` for a Website Item and `category` for an Item Group, so no seed reads these two documents through `doc`. Frappe core fields (Web Page, Blog Post) stay in the seeds. There is no patch, because production is not seeded yet.
+
+## 21. Theme meta (#275)
+
+`theme-color` is the color of the primary color of the theme in Website Settings. Website Route Meta wins.
+
+## 22. SEO audit (#276, user, 2026-11-29)
+
+Approaches:
+
+- A (chosen): render each sitemap route in the worker and read the HTML. It sees what a visitor sees. It takes minutes for about 3,000 pages.
+- B: build only the meta tags and the graph. It is fast, but cannot count H1, headings or alt text.
+- C: crawl the site over HTTP. It loads the live site and needs the network.
+
+The job runs weekly and from a button in the report. **SEO Audit Log** keeps one row for each route, and each run replaces it. History was rejected.
+
+## 23. Setup guide (user, 2026-11-29)
+
+The examples and the production steps are in Desk user guides (`docs/user/website_seo_setup.md`). The app creates no example records.

@@ -1,5 +1,6 @@
 """Default SEO records and the company data that they read (#263)."""
 import json
+import re
 from unittest.mock import patch
 
 import frappe
@@ -62,6 +63,28 @@ class SeedTestCase(FrappeTestCase):
             frappe.clear_document_cache(doctype, doctype)
         builder.clear_template_cache()
         meta.clear_caches()
+
+
+# the fields of Frappe core documents, which no ERPNext upgrade moves
+CORE_FIELDS = {"title", "published_on", "modified", "blog_intro"}
+DOC_FIELD = re.compile(r"\bdoc(?:\.get\(\s*['\"](\w+)|\.(?!get\b)(\w+))")
+
+
+class TestAdapter(SeedTestCase):
+    def test_seeds_read_erpnext_fields_through_the_adapter(self):
+        text = json.dumps([SCHEMA_TEMPLATES, SEO_RULES, HOME_RULE])
+        # JSON escapes the double quotes
+        used = {first or second for first, second in DOC_FIELD.findall(text.replace('\\"', '"'))}
+        self.assertEqual(used - CORE_FIELDS, set())
+
+    def test_meta_variables_have_item_and_category(self):
+        product = frappe._dict(doctype="Website Item", web_item_name="_Test Drill", item_group="Drills")
+        category = frappe._dict(doctype="Item Group", name="Drills", image="/private/files/a.png")
+        item = context.build_variables(frappe._dict(path="x", doc=product))["item"]
+        self.assertEqual((item["name"], item["category"]), ("_Test Drill", "Drills"))
+        values = context.build_variables(frappe._dict(path="x", doc=category))
+        self.assertEqual(values["category"], {"name": "Drills", "description": "", "image": ""})
+        self.assertEqual(values["item"], {})
 
 
 class TestOrganization(SeedTestCase):

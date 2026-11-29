@@ -357,12 +357,10 @@ SCHEMA_TEMPLATES = [
         "CollectionPage",
         "Page Type",
         [
-            expression("name", "doc.name"),
+            expression("name", "category.name"),
             expression("url", "page.url"),
-            expression("image", "doc.get('image') | abs_url"),
-            expression(
-                "description", "(doc.get('description') or '') | " + HTML_TO_TEXT + " | truncate(300)"
-            ),
+            expression("image", "category.image"),
+            expression("description", "category.description | " + HTML_TO_TEXT + " | truncate(300)"),
             linked("mainEntity", "Category Listing"),
         ],
         id_expression="{{ page.url }}#collection",
@@ -542,19 +540,19 @@ SEO_RULES = [
         "Product pages",
         "Website Item",
         ["Product Group", "Product"],
-        title_template="{{ doc.web_item_name }}",
-        description_template="Buy {{ doc.web_item_name }} from {{ site.brand }}. Category: {{ doc.item_group }}.",
+        title_template="{{ item.name }}",
+        description_template="Buy {{ item.name }} from {{ site.brand }}. Category: {{ item.category }}.",
         og_type_template="product",
     ),
     rule(
         "Item Group pages",
         "Item Group",
         ["Collection Page"],
-        title_template="{{ doc.name }} | {{ site.brand }}",
-        description_template="{{ ((doc.get('description') or '') | "
+        title_template="{{ category.name }} | {{ site.brand }}",
+        description_template="{{ (category.description | "
         + HTML_TO_TEXT
-        + ") or (doc.name ~ ' from ' ~ site.brand ~ '.') }}",
-        image_template="{{ doc.get('image') or '' }}",
+        + ") or (category.name ~ ' from ' ~ site.brand ~ '.') }}",
+        image_template="{{ category.image }}",
         og_type_template="website",
     ),
     rule(

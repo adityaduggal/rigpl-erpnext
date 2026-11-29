@@ -51,7 +51,9 @@ def build_variables(web_context: dict, shown_title: str = None) -> dict:
             "crumbs": get_crumbs(web_context, shown_title),
         },
         "doc": to_plain(doc) if doc else {},
-        "item": {},
+        # `get_catalog` replaces this `item` with the full one, for the graph only
+        "item": make_item(doc, bool(doc.get("has_variants")), []) if is_a(doc, "Website Item") else {},
+        "category": make_category(doc) if is_a(doc, "Item Group") else {},
         "variants": [],
         "common": [],
         "listing": [],
@@ -59,6 +61,18 @@ def build_variables(web_context: dict, shown_title: str = None) -> dict:
         "locations": [],
         "block": {},
         "nav": {"top_bar": get_top_bar(web_context)},
+    }
+
+
+def is_a(doc, doctype: str) -> bool:
+    return bool(doc) and doc.get("doctype") == doctype
+
+
+def make_category(doc) -> dict:
+    return {
+        "name": doc.get("name"),
+        "description": doc.get("description") or "",
+        "image": get_public_url(doc.get("image")),
     }
 
 
