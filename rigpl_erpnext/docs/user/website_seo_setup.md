@@ -61,8 +61,10 @@ bench --site <site> set-config host_name https://www.rigpl.com
 5. Migrate with Node 14. Read the output. If it says `the SEO records are not created`, correct the reason and migrate again.
 
 ```
-PATH=<folder of Node 14>/bin:$PATH bench --site <site> migrate
+PATH=<folder of Node 14>/bin:$PATH bench --site <site> migrate --skip-search-index
 ```
+
+Use `--skip-search-index` on each migrate that does not need a new website search index. Without it, the migrate opens every website page at the end, which takes a long time with thousands of products. To build the index later, run `bench --site <site> build-search-index`.
 
 6. Clear the caches and restart.
 
