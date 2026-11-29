@@ -110,6 +110,32 @@ Open a saved template and click **Preview**. Type a route. The dialog shows the 
 | name | Expression | `page.h1` |
 | dateModified | Expression | `doc.get("modified")` |
 
+## Example: no Product data for an item without a price
+
+The audit shows this fault for an item that has no price:
+
+`Product <address>#product has no offers or review or aggregateRating`
+
+A `Product` has an `offer` only when the item, or its template, has an **Item Price** in the price list of **E Commerce Settings**. Google reports a `Product` without offers, a review or a rating as an invalid item. The same item can have the fault on its own page and on the page of its template.
+
+If you sell the item, add its **Item Price**. No template changes.
+
+To output no `Product` for an item without a price, set the **Condition** of these two templates:
+
+| Template Name | Condition |
+|---|---|
+| `Product` | `row.offer` |
+| `Variant Product` | `row.offer` |
+
+- The page and its meta tags stay. It has no `Product` data.
+- A template page keeps its `ProductGroup`, without these variants.
+- A variant above the **Variant Limit** has no offer, so the `ProductGroup` does not list it.
+- If visitors who are not logged in see no prices, no page has `Product` data.
+
+Do not add a price of 0, a false review or a false rating.
+
+Then open an **SEO Audit Log** of the item and click **Check Again**.
+
 ## Default templates
 
 The system creates these templates one time after `migrate`. The button **Create Missing Records** in **SEO Settings** creates the ones that do not exist. A template that exists is never changed: delete it and click the button to get the default again.
