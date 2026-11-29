@@ -130,6 +130,34 @@ def add_alt(html: str, alts: Dict[str, str], fallback: str) -> str:
     return TAG.sub(replace, str(html))
 
 
+def has_page_slideshow(context) -> bool:
+    """A Web Page of the type Page Builder shows no slideshow."""
+    if getattr(context.get("doc"), "doctype", None) != "Web Page":
+        return False
+    return bool(context.get("slideshow")) and context.get("content_type") != "Page Builder"
+
+
+def add_slideshow_alt(context, values: dict, fallback: str) -> None:
+    """The core slideshow template writes no alt attribute. So this renders it, adds the alt
+    texts and puts it before the content, where the Web Page template shows it."""
+    slides = context.get("slides") or []
+    alts = get_file_alts([slide.get("image") for slide in slides])
+    # the heading is the alt text set in that place, so it wins over the File
+    headings = {get_file_key(slide.get("image")): slide.get("heading") for slide in slides}
+    alts.update({key: heading for key, heading in headings.items() if key and heading})
+    html = frappe.render_template(
+        "templates/includes/slideshow.html",
+        {
+            "slideshow": context.get("slideshow"),
+            "slideshow_header": context.get("slideshow_header"),
+            "slides": slides,
+        },
+    )
+    content = values.get("main_section", context.get("main_section")) or ""
+    values["main_section"] = add_alt(html, alts, fallback) + str(content)
+    values["slideshow"] = None
+
+
 def fill_page(context, values: dict, fallback: str) -> None:
     """Gives every image of the page an alt text. Nothing is saved."""
     pages = {key: values.get(key, context.get(key)) for key in HTML_KEYS}
@@ -145,6 +173,8 @@ def fill_page(context, values: dict, fallback: str) -> None:
 
     for key, html in pages.items():
         values[key] = add_alt(html, alts, fallback)
+    if has_page_slideshow(context):
+        add_slideshow_alt(context, values, fallback)
     if not item:
         return
     if not item.get("website_image_alt"):

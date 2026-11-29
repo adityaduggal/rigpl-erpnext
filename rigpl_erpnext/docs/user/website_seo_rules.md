@@ -110,6 +110,7 @@ Every image on a page gets an alt text. The first source found wins:
 
 To set an alt text for an image everywhere, open its **File** and add the comment.
 
+- The slides of a Web Page **Slideshow** use the same sources. The slide **Heading** also shows on the slide as a caption.
 - A new, changed or deleted `Alt:` comment shows on the next page load. The system clears the website cache and tells you. You do not need to do more.
 - The **Image Description** of a Website Item wins over the comment of its image. Empty: the comment is used. A Website Item with a **Slideshow** shows the slide images: the slide **Heading** wins over the comment.
 - If a page still shows the old text, save **Website Settings**, or run `bench --site <site> clear-website-cache`.

@@ -446,6 +446,41 @@ class TestImages(SeedTestCase):
         images.fill_page(frappe._dict(doc=doc), {}, "Page")
         self.assertEqual(doc.website_image_alt, "Tool")
 
+    def test_web_page_slideshow_gets_alt_texts(self):
+        self.add_file("/files/_t3.png", "Alt: Lathe")
+        self.add_file("/files/_t4.png", "Alt: Not used")
+        slides = [
+            frappe._dict(idx=1, image="/files/_t3.png"),
+            frappe._dict(idx=2, image="/files/_t4.png", heading="Plant"),
+        ]
+        doc = frappe._dict(doctype="Web Page")
+        page = frappe._dict(
+            doc=doc, slideshow="_Test", slides=slides, content_type="HTML", main_section="<p>Text</p>"
+        )
+        values = {}
+        images.fill_page(page, values, "Page")
+        self.assertIn('<img alt="Lathe" class="d-block w-100" src="/files/_t3.png"', values["main_section"])
+        self.assertIn('<img alt="Plant" class="d-block w-100" src="/files/_t4.png"', values["main_section"])
+        self.assertEqual(values["main_section"].count("<img"), 2)
+        self.assertTrue(values["main_section"].endswith("<p>Text</p>"))
+        # the core template must not show the slides a second time
+        self.assertIsNone(values["slideshow"])
+
+        values = {}
+        images.fill_page(frappe._dict(page, content_type="Page Builder"), values, "Page")
+        self.assertEqual(values, {})
+
+    def test_new_slide_without_alt_stops_the_save(self):
+        def slideshow(image):
+            items = [{"image": image}]
+            return frappe.get_doc(
+                {"doctype": "Website Slideshow", "slideshow_name": "_Test RIGPL", "slideshow_items": items}
+            )
+
+        with self.assertRaises(frappe.ValidationError):
+            images.validate_images(slideshow("/files/_x1.png"))
+        images.validate_images(slideshow("/files/carbide drill.png"))
+
     def comment(self, content, before=None, **values):
         fields = dict(doctype="Comment", comment_type="Comment", reference_doctype="File", content=content)
         doc = frappe.get_doc(dict(fields, **values))
