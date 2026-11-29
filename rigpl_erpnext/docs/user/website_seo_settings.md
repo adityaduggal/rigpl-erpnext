@@ -174,7 +174,7 @@ A crawler that has its own lines follows only those lines. A crawler that is not
 
 1. Save, then open the website page.
 2. View the page source and search for `application/ld+json`.
-3. If the page does not change, run **Clear Website Cache**.
+3. If the page does not change, save **Website Settings**, or run `bench --site <site> clear-website-cache`.
 4. Test the public website with the Google **Rich Results Test**.
 
 Errors appear in the **Error Log**. A markup error has the title `Schema error`.

@@ -446,6 +446,42 @@ class TestImages(SeedTestCase):
         images.fill_page(frappe._dict(doc=doc), {}, "Page")
         self.assertEqual(doc.website_image_alt, "Tool")
 
+    def comment(self, content, before=None, **values):
+        fields = dict(doctype="Comment", comment_type="Comment", reference_doctype="File", content=content)
+        doc = frappe.get_doc(dict(fields, **values))
+        if before:
+            doc._doc_before_save = frappe.get_doc(dict(fields, content=before))
+        return doc
+
+    def cleared(self, doc) -> bool:
+        with patch.object(images, "clear_cache") as clear_cache, patch.object(images.frappe, "msgprint"):
+            images.clear_alt_cache(doc)
+        return clear_cache.called
+
+    def test_alt_comment_clears_the_website_cache(self):
+        for doc in (
+            self.comment("<p>Alt: Drill</p>"),
+            self.comment("alt: Step drill", before="Alt: Drill"),
+            self.comment("Old photo", before="Alt: Drill"),
+        ):
+            self.assertTrue(self.cleared(doc), doc.content)
+
+    def test_other_comments_keep_the_website_cache(self):
+        for doc in (
+            self.comment("Old photo"),
+            self.comment("Alt: Drill", reference_doctype="Web Page"),
+            self.comment("Alt: Drill", comment_type="Info"),
+        ):
+            self.assertFalse(self.cleared(doc), doc.as_dict())
+
+    def test_save_and_delete_of_a_file_comment_clear_the_cache(self):
+        with patch.object(images, "clear_cache") as clear_cache:
+            self.add_file("/files/_t2.png", "Alt: Tool")
+            self.assertEqual(clear_cache.call_count, 1)
+            name = frappe.db.get_value("Comment", {"reference_doctype": "File", "content": "Alt: Tool"})
+            frappe.delete_doc("Comment", name, ignore_permissions=True)
+            self.assertEqual(clear_cache.call_count, 2)
+
     def test_new_image_without_alt_stops_the_save(self):
         with self.assertRaises(frappe.ValidationError):
             images.validate_images(self.page('<img src="/files/_x1.png">'))

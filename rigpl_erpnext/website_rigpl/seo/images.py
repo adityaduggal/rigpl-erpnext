@@ -11,6 +11,7 @@ from urllib.parse import unquote
 
 import frappe
 from frappe.utils import escape_html, get_link_to_form
+from frappe.website.render import clear_cache
 
 from .sandbox import plain_text
 
@@ -159,6 +160,22 @@ def fill_page(context, values: dict, fallback: str) -> None:
             )
             for slide in slides
         ]
+
+
+def clear_alt_cache(doc, method=None) -> None:
+    """Comment hook (#278). A cached page keeps its old alt text, and Frappe clears no page for
+    a comment on a File. Few pages are cached, so all of them are cleared."""
+    if doc.comment_type != "Comment" or doc.reference_doctype != "File":
+        return
+    # the text before an edit counts, because the edit can remove the alt text
+    if not any(is_alt_comment(version) for version in (doc, doc.get_doc_before_save()) if version):
+        return
+    clear_cache()
+    frappe.msgprint("Website cache cleared. The pages show the new alt text.", alert=True)
+
+
+def is_alt_comment(doc) -> bool:
+    return plain_text(doc.content).lower().startswith(ALT_PREFIX)
 
 
 def get_document_images(doc) -> List[Tuple[str, str]]:

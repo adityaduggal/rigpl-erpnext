@@ -258,6 +258,8 @@ The check: a save blocks a new image that has no alt text from the first three s
 
 Code: `website_rigpl/seo/images.py`.
 
+A save or delete of an `Alt:` comment clears the website cache (#278, user, 2026-11-29). Chosen over a button that the editor must press, because few pages are cached.
+
 ## 14. Headings (#268, user, 2026-11-28)
 
 - `templates/rigpl_base.html`, set by the `base_template` hook, extends Frappe's base template and changes only the title tag to `seo_title`. `title` is the H1 and the last breadcrumb.

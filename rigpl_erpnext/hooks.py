@@ -186,6 +186,10 @@ doc_events = {
         "on_update": "rigpl_erpnext.website_rigpl.seo.locations.clear_hours_cache",
         "on_trash": "rigpl_erpnext.website_rigpl.seo.locations.clear_hours_cache",
     },
+    "Comment": {
+        "on_update": "rigpl_erpnext.website_rigpl.seo.images.clear_alt_cache",
+        "on_trash": "rigpl_erpnext.website_rigpl.seo.images.clear_alt_cache",
+    },
     "Blog Post": {
         "validate": "rigpl_erpnext.website_rigpl.seo.images.validate_images",
         "on_update": "rigpl_erpnext.website_rigpl.website_data.importer.clear_cache_on_blog_change",

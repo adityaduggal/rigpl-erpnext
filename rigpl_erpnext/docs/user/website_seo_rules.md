@@ -97,7 +97,7 @@ Use **Website Route Meta**. Its name is the route, for example `news`. Add rows 
 
 ## Check the result
 
-Open the page on the website and view its source. Check `<title>`, `<meta name="description">` and the canonical link. After a change, reload the page. If it does not change, run **Clear Website Cache**.
+Open the page on the website and view its source. Check `<title>`, `<meta name="description">` and the canonical link. After a change, reload the page. If it does not change, save **Website Settings**, or run `bench --site <site> clear-website-cache`.
 
 ## Image alt text
 
@@ -108,7 +108,11 @@ Every image on a page gets an alt text. The first source found wins:
 3. The file name, if it has two or more words.
 4. The **Image Alt Template** of the SEO Rule. Empty: the H1 of the page.
 
-To set an alt text for an image everywhere, open its **File** and add the comment. Then run **Clear Website Cache** or save the page.
+To set an alt text for an image everywhere, open its **File** and add the comment.
+
+- A new, changed or deleted `Alt:` comment shows on the next page load. The system clears the website cache and tells you. You do not need to do more.
+- The **Image Description** of a Website Item wins over the comment of its image. Empty: the comment is used. A Website Item with a **Slideshow** shows the slide images: the slide **Heading** wins over the comment.
+- If a page still shows the old text, save **Website Settings**, or run `bench --site <site> clear-website-cache`.
 
 ## Image check
 
