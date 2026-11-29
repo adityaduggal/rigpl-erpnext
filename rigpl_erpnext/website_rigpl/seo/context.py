@@ -4,6 +4,7 @@ into it, so no object with a write method reaches the sandbox.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from html import unescape
 
 import frappe
@@ -552,6 +553,20 @@ def get_route_context(route: str) -> dict:
     request. An empty route is the home page of Website Settings."""
     route = (route or "").strip().strip("/")
     route = route or frappe.db.get_single_value("Website Settings", "home_page") or "login"
+    try:
+        with as_guest(route, preview=True):
+            return get_context(route)
+    except (frappe.PageDoesNotExistError, frappe.DoesNotExistError, frappe.Redirect):
+        frappe.throw(
+            "{} is not a published page".format(frappe.utils.escape_html(route)),
+            frappe.PageDoesNotExistError,
+        )
+
+
+@contextmanager
+def as_guest(route: str, preview: bool = False):
+    """A website request of a Guest for `route`, outside a request. It restores the session.
+    With `preview`, the website hook adds no SEO tags."""
     saved = {name: getattr(frappe.local, name, MISSING) for name in ("request", "path", "no_cache")}
     preview_flag = frappe.flags.get(PREVIEW_FLAG)
     session = frappe.local.session
@@ -561,14 +576,9 @@ def get_route_context(route: str) -> dict:
         frappe.set_user("Guest")
         set_request(method="GET", path="/" + route)
         frappe.local.path = route
-        frappe.local.no_cache = 1  # a preview must not fill the page cache
-        frappe.flags[PREVIEW_FLAG] = True
-        return get_context(route)
-    except (frappe.PageDoesNotExistError, frappe.DoesNotExistError, frappe.Redirect):
-        frappe.throw(
-            "{} is not a published page".format(frappe.utils.escape_html(route)),
-            frappe.PageDoesNotExistError,
-        )
+        frappe.local.no_cache = 1  # the page cache must not get this page
+        frappe.flags[PREVIEW_FLAG] = preview
+        yield
     finally:
         frappe.set_user(user)
         session.sid, session.data, frappe.local.form_dict = sid, data, form_dict

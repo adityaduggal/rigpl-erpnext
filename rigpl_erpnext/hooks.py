@@ -371,6 +371,10 @@ scheduler_events = {
             "rigpl_erpnext.rigpl_erpnext.scheduled_tasks.check_update_bin_values.enqueue_ex"
             # Runs everyday at 2:10 AM
         ],
+        "0 1 * * 6": [
+            "rigpl_erpnext.website_rigpl.seo.audit.enqueue_audit"
+            # SEO audit of all sitemap pages, weekly on Saturday (#276)
+        ],
         "10 3 * * 0": [
             "rigpl_erpnext.rigpl_erpnext.scheduled_tasks.item_valuation_rate.enqueue_set_valuation_rate"
             # Runs weekly at 3:10 AM on Sunday

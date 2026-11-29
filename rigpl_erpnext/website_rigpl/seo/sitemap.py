@@ -31,6 +31,11 @@ def get_links() -> list:
         return links
 
 
+def get_route(loc: str) -> str:
+    """The route of the address of a sitemap link."""
+    return unquote(loc[len(get_url("/")) :])
+
+
 def as_date(value) -> Optional[str]:
     return get_datetime(value).strftime("%Y-%m-%d") if value else None
 
@@ -47,7 +52,7 @@ class SitemapLinks:
         static_dates = self.get_static_dates(groups)
         links = {}
         for link in self.core_links:
-            route = unquote(link["loc"][len(get_url("/")) :])
+            route = get_route(link["loc"])
             date = link["lastmod"] if route in self.documents else static_dates.get(route)
             links[route] = {"loc": link["loc"], "lastmod": date}
         for group in groups:
