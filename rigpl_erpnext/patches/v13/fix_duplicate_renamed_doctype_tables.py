@@ -17,16 +17,27 @@ def execute():
     Runs before migrate. A partial earlier migrate can leave both the old and the
     new table of a renamed DocType. The ERPNext rename patch then fails with
     "Table ... already exists". Drop the stale table, but only when all its rows
-    are also in the other table.
+    are also in the other table. If both DocTypes exist, both tables are in use,
+    so drop nothing.
     """
+    drop_stale_tables()
+    restore_pos_closing_entry_detail_table()
+
+
+def drop_stale_tables():
     tables = frappe.db.get_tables(cached=False)
     for old, new in RENAMED_DOCTYPES:
         if f"tab{old}" not in tables or f"tab{new}" not in tables:
             continue
 
-        if frappe.db.exists("DocType", old):
+        old_exists = frappe.db.exists("DocType", old)
+        new_exists = frappe.db.exists("DocType", new)
+        if old_exists and new_exists:
+            continue
+
+        if old_exists:
             stale, source = new, old
-        elif frappe.db.exists("DocType", new):
+        elif new_exists:
             stale, source = old, new
         else:
             frappe.throw(
@@ -44,6 +55,22 @@ def execute():
         frappe.db.sql_ddl(f"DROP TABLE `tab{stale}`")
         frappe.cache().delete_value("db_tables")
         print(f"Dropped stale table tab{stale}. tab{source} has all its rows.")
+
+
+def restore_pos_closing_entry_detail_table():
+    """
+    An earlier version of this hook dropped this table and kept the DocType.
+    The schema sync does not create it again, so a Mode of Payment rename fails.
+    """
+    doctype = "POS Closing Entry Detail"
+    if f"tab{doctype}" in frappe.db.get_tables(cached=False):
+        return
+    if not frappe.db.exists("DocType", doctype):
+        return
+
+    frappe.reload_doc("accounts", "doctype", "pos_closing_entry_detail", force=True)
+    frappe.cache().delete_value("db_tables")
+    print(f"Created the missing table tab{doctype}.")
 
 
 def get_names(doctype):
