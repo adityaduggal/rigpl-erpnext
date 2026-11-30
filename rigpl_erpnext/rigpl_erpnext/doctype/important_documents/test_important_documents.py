@@ -179,10 +179,10 @@ class TestImportantDocumentAttachments(NoSiteRulesTestCase):
 
 	def add_rule(self):
 		specs = [dict(label=label, name_pattern=pattern, allowed_extensions=extensions, min_count=1,
-			max_count=1, private_only=1) for label, pattern, extensions in
+			max_count=1, privacy="Private Only") for label, pattern, extensions in
 			(("2D Drawing", "{name}-2D", "pdf"), ("3D Model", "{name}-3D", "sldprt"))]
 		frappe.get_doc(dict(doctype="File Attachment Rule", title="_Test IDoc Drawing", apply_to="DocType",
-			document_type="Important Documents", enabled=1, condition='doc.type == "Drawing"',
+			document_types=[dict(document_type="Important Documents")], enabled=1, condition='doc.type == "Drawing"',
 			specs=specs)).insert()
 
 	def new_drawing(self):
