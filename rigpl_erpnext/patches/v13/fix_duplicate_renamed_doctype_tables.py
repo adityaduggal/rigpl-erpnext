@@ -68,7 +68,8 @@ def restore_pos_closing_entry_detail_table():
     if not frappe.db.exists("DocType", doctype):
         return
 
-    frappe.reload_doc("accounts", "doctype", "pos_closing_entry_detail", force=True)
+    # Not reload_doc: it skips an unchanged JSON file, even with force=True.
+    frappe.db.updatedb(doctype)
     frappe.cache().delete_value("db_tables")
     print(f"Created the missing table tab{doctype}.")
 
