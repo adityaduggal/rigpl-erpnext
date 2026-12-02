@@ -451,7 +451,8 @@ class TestBestRmBypass(FrappeTestCase):
     def test_message_lists_template_rm_and_value_difference(self):
         kept, better = get_best_rm_bypass([self.kept()], [self.cand("RM-Y", 150000, free=500)], 3000, "BT-1")
         html = best_rm_message_html(kept, better)
-        for text in ("RM-Z", "RM-Y", "BT-1", "150000", "10000", "50"):
+        # 10000 less x 500 of 1000 pcs covered (50%) = 5000
+        for text in ("RM-Z", "RM-Y", "BT-1", "150000", "<td>5000.0</td>", "<td>50</td>"):
             self.assertIn(text, html)
 
 
