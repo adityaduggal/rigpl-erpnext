@@ -6,28 +6,31 @@ from __future__ import unicode_literals
 
 from frappe.model.document import Document
 from frappe.query_builder.functions import Sum
-from frappe.utils import flt, nowdate
+from frappe.utils import cint, flt, nowdate
 
 from ....utils.item_attribute_utils import get_size_sort_keys
 from ....utils.sales_utils import get_priority_for_so
 from ....utils.stock_utils import get_quantities_for_item, get_stock_ages
 from ...utils.job_card_utils import delete_job_card
 from ...utils.manufacturing_utils import (
+    best_rm_message_html,
     calculate_batch_size,
     calculate_operation_cost,
     calculate_operation_time,
     calculated_value_from_formula,
     find_item_quantities,
     get_best_rm_bypass,
+    get_free_qty_map,
     get_fg_attribute_rows,
     get_priority_for_stock_prd,
     get_qty_to_manufacture,
+    get_rm_check_settings,
     get_rm_rule_errors,
+    is_rm_available,
     merge_wip_items,
     operation_applies,
     rank_rm_rows,
     round_up_qty,
-    set_rm_row_costs,
     set_wip_row_quantities,
     update_qty_for_prod_rows,
     update_warehouse_from_bt,
@@ -37,10 +40,24 @@ from ...utils.process_sheet_utils import *
 
 class ProcessSheet(Document):
     def onload(self):
-        # The ages change each day, so a draft shows them as on today, not as on the last save
-        if self.docstatus == 0:
+        # The ages change each day, so a draft shows them as on today, not as on the last save.
+        # The costs change with them, so the RM rows are ranked again (#281)
+        if self.docstatus == 0 and self.rm_consumed:
+            # The stock changes too, so the form shows only the kind that the check box asks for
+            qty_rows = find_item_quantities([{"item_code": rm.item_code} for rm in self.rm_consumed])
+            self.set_rm_stock_quantities(self.rm_consumed, qty_rows)
+            free = get_free_qty_map(qty_rows)
+            show_unavailable = cint(self.show_unavailable_rm) == 1
+            self.rm_consumed = [
+                rm for rm in self.rm_consumed
+                if is_rm_available(free.get((rm.item_code, rm.source_warehouse)), rm.calculated_qty)
+                != show_unavailable
+            ]
             self.set_rm_stock_ages()
-            set_rm_row_costs(self.rm_consumed)
+            rank_rm_rows(
+                self.rm_consumed, None,
+                size_keys=get_size_sort_keys([rm.item_code for rm in self.rm_consumed]),
+            )
 
     def set_rm_stock_ages(self, rows=None):
         """Sets the oldest and average FIFO stock age (days) of each RM row in its source warehouse."""
@@ -156,27 +173,24 @@ class ProcessSheet(Document):
 
     def check_best_rm(self):
         """
-        Sets the Best RM Item at submit. An RM that ranks below the best RM is not blocked: the user
-        gets a message and the Process Sheet gets a comment for audit (#184).
+        Sets the Best RM Item at submit. An RM is not the best RM when another RM, of this or of
+        another matching BOM Template, has free stock and costs more than the leeway (Min RM Excess
+        Value) less. That is not blocked: the user gets a message with the better RM and the
+        Process Sheet gets a comment for audit (#184, #281).
         """
         self.best_rm_item, self.best_rm_bypassed = None, 0
         bt_doc = frappe.get_doc("BOM Template RIGPL", self.bom_template)
         if not self.rm_consumed or not any(op.allow_consumption_of_rm == 1 for op in bt_doc.operations):
             return
-        ranked = self.get_ranked_rm_candidates(bt_doc)
-        if not ranked:
-            return
-        self.best_rm_item = ranked[0].item_code
-        bypass = get_best_rm_bypass(self.rm_consumed, ranked)
+        candidates = get_best_rm_candidates(self)
+        self.best_rm_item = candidates[0].item_code if candidates else self.rm_consumed[0].item_code
+        bypass = get_best_rm_bypass(
+            self.rm_consumed, candidates, get_rm_check_settings().min_value, self.bom_template
+        )
         if not bypass:
             return
-        best, kept = bypass
         self.best_rm_bypassed = 1
-        text = (
-            f"Best RM not selected: {kept.item_code} (Adjusted RM Cost {flt(kept.adjusted_rm_cost, 2)}) "
-            f"was submitted, but {best.item_code} (Adjusted RM Cost {flt(best.adjusted_rm_cost, 2)}) "
-            f"is rank 1 for {self.bom_template}."
-        )
+        text = best_rm_message_html(*bypass)
         frappe.msgprint(text, title="Best RM Not Selected", indicator="orange")
         self.add_comment("Comment", text)
 
@@ -280,8 +294,7 @@ class ProcessSheet(Document):
         for row in self.operations:
             if row.planned_qty != self.quantity:
                 row.planned_qty = self.quantity
-        if self.get("__islocal") != 1:
-            self.get_rm_sizes(bt_doc)
+        self.get_rm_sizes(bt_doc)
 
     def get_rm_sizes(self, bt_doc):
         get_rm = 0
@@ -291,15 +304,19 @@ class ProcessSheet(Document):
         if get_rm != 1:
             return
 
+        qty_rows = calc_qty = None
         if not self.rm_consumed:
             rm_item_dict = self.get_rm_items_from_template()
+            qty_rows = find_item_quantities(rm_item_dict)
+            calc_qty = self.get_calculated_qtys(rm_item_dict)
+            rm_item_dict = self.filter_rm_by_stock(rm_item_dict, qty_rows, calc_qty)
         else:
             self.validate_rm_rules(bt_doc)
             rm_item_dict = self.make_rm_item_dict()
         if not rm_item_dict:
             frappe.throw(
                 "NO Raw Material Found. Possible Solutions /n"
-                "1. Check Box for Show Unavailable Raw Material \n"
+                "1. Change the Show Unavailable Raw Material check box (an RM with only part of the qty is under Unavailable) \n"
                 "2. Change Raw Material Warehouse in the Process Sheet \n"
                 "3. Change the BOM Template from {}".format(self.bom_template)
             )
@@ -312,6 +329,7 @@ class ProcessSheet(Document):
                 rm_item=rm.get("name"),
                 allow_zero_rol=self.allow_zero_rol_for_wip,
                 process_sheet_name=self.name,
+                so_detail=self.so_detail_or_blank(),
             )
             if not wip_item_dict:
                 self.item_manufactured = []
@@ -322,7 +340,7 @@ class ProcessSheet(Document):
         if rm_item_dict:
             if not self.rm_consumed:
                 update_item_table(rm_item_dict, "rm_consumed", self)
-            self.fill_rm_rows(self.rm_consumed, rm_item_dict)
+            self.fill_rm_rows(self.rm_consumed, rm_item_dict, qty_rows, calc_qty)
         else:
             frappe.throw("No RM found as per Rules in BOM Template")
         if wip_list:
@@ -358,41 +376,66 @@ class ProcessSheet(Document):
             table_name="rm_restrictions",
             allow_zero_rol=1,
             ps_name=self.name,
+            so_detail=self.so_detail_or_blank(),
         )
 
-    def get_ranked_rm_candidates(self, bt_doc):
-        """Returns all RM sizes that the BOM Template allows, as RM rows in rank order. self is not changed."""
-        rm_item_dict = self.get_rm_items_from_template()
-        rows = [frappe._dict(item_code=d.name, description=d.description) for d in rm_item_dict]
-        if rows:
-            self.fill_rm_rows(rows, rm_item_dict)
-        return rows
+    def so_detail_or_blank(self):
+        # "" tells the helpers not to read the name: a new Process Sheet is not in the database
+        return self.sales_order_item or ""
 
-    def fill_rm_rows(self, rows, rm_item_dict):
+    def get_calculated_qtys(self, rm_item_dict):
+        """Returns {RM item: Calculated Qty} of the template formula for the Qty to Manufacture."""
+        return {
+            calc.rm_item_code: round_up_qty(calc.qty)
+            for calc in calculated_value_from_formula(
+                rm_item_dict,
+                self.production_item,
+                fg_qty=self.quantity,
+                process_sheet_name=self.name,
+                bom_template_name=self.bom_template,
+                so_detail=self.so_detail_or_blank(),
+            )
+        }
+
+    def filter_rm_by_stock(self, rm_item_dict, qty_rows, calc_qty):
         """
-        Sets the source warehouse, stock quantities, Calculated Qty, stock ages and costs of the RM
-        rows, and sorts them by rank (rank_rm_rows).
+        Returns the RM whose free stock in the RM warehouse covers the whole Calculated Qty. With
+        Show Unavailable RM checked it returns the others (no stock, or only a part of the qty).
+        The two lists never mix (#281).
         """
-        rm_warehouse = self.get_rm_warehouse()
-        for d in rows:
-            d.source_warehouse = rm_warehouse
-        for d in find_item_quantities(rm_item_dict):
+        warehouse = self.get_rm_warehouse()
+        free = get_free_qty_map(qty_rows)
+        show_unavailable = cint(self.show_unavailable_rm) == 1
+        return [
+            d for d in rm_item_dict
+            if is_rm_available(free.get((d.name, warehouse)), calc_qty.get(d.name)) != show_unavailable
+        ]
+
+    def set_rm_stock_quantities(self, rows, qty_rows, reset_qty=False):
+        """Sets the stock quantities of the RM rows from find_item_quantities rows."""
+        for d in qty_rows:
             for rm in rows:
                 if d.item_code == rm.item_code and d.warehouse == rm.source_warehouse:
                     rm.target_warehouse = ""
                     rm.uom = d.stock_uom
-                    rm.qty = 0
+                    if reset_qty:
+                        rm.qty = 0
                     rm.qty_available = d.actual_qty
                     rm.current_projected_qty = d.actual_qty - d.prd_qty - d.on_so
                     rm.projected_qty = d.actual_qty - d.prd_qty - d.on_so + d.on_po + d.planned
-        rm_calc_qty_list = calculated_value_from_formula(
-            rm_item_dict,
-            self.production_item,
-            fg_qty=self.quantity,
-            process_sheet_name=self.name,
-            bom_template_name=self.bom_template,
-        )
-        calc_qty = {rm_calc.rm_item_code: round_up_qty(rm_calc.qty) for rm_calc in rm_calc_qty_list}
+
+    def fill_rm_rows(self, rows, rm_item_dict, qty_rows=None, calc_qty=None):
+        """
+        Sets the source warehouse, stock quantities, Calculated Qty, stock ages and costs of the RM
+        rows, and sorts them by rank (rank_rm_rows). `qty_rows` (find_item_quantities) and
+        `calc_qty` (get_calculated_qtys) are read again when not given.
+        """
+        rm_warehouse = self.get_rm_warehouse()
+        for d in rows:
+            d.source_warehouse = rm_warehouse
+        self.set_rm_stock_quantities(rows, qty_rows or find_item_quantities(rm_item_dict), reset_qty=True)
+        if calc_qty is None:
+            calc_qty = self.get_calculated_qtys(rm_item_dict)
         for rm in rows:
             if rm.item_code in calc_qty:
                 rm.calculated_qty = calc_qty[rm.item_code]
@@ -534,20 +577,20 @@ class ProcessSheet(Document):
         )
         if self.routing:
             self.get_routing()
-            if self.get("__islocal") != 1:
-                rm_item_dict = get_req_sizes_from_template(
-                    bom_tmp_name,
-                    item_list,
-                    "rm_restrictions",
-                    allow_zero_rol=1,
-                    ps_name=self.name,
-                )
-                if not rm_item_dict:
-                    frappe.throw("NO RM Found")
-                calculate_batch_size(self, routing_dict, fg_it_doc, rm_item_dict)
-                calculate_operation_time(self, routing_dict, fg_it_doc, rm_item_dict)
-                calculate_operation_cost(self)
-                update_warehouse_from_bt(self)
+            rm_item_dict = get_req_sizes_from_template(
+                bom_tmp_name,
+                item_list,
+                "rm_restrictions",
+                allow_zero_rol=1,
+                ps_name=self.name,
+                so_detail=self.so_detail_or_blank(),
+            )
+            if not rm_item_dict:
+                frappe.throw("NO RM Found")
+            calculate_batch_size(self, routing_dict, fg_it_doc, rm_item_dict)
+            calculate_operation_time(self, routing_dict, fg_it_doc, rm_item_dict)
+            calculate_operation_cost(self)
+            update_warehouse_from_bt(self)
 
     def get_routing(self):
         """Copies the operations of the BOM Template. An operation whose condition fails for the FG is left out (#163)."""
@@ -626,7 +669,9 @@ class ProcessSheet(Document):
 
     def validate_rm_rules(self, bt_doc):
         """Each RM row must pass the RM rules of the BOM Template. There is no override (#183)."""
-        errors = get_rm_rule_errors(bt_doc, self.production_item, self.name, self.rm_consumed)
+        errors = get_rm_rule_errors(
+            bt_doc, self.production_item, self.name, self.rm_consumed, self.so_detail_or_blank()
+        )
         if errors:
             frappe.throw(
                 "The RM rules of {} do not allow:<br>{}".format(

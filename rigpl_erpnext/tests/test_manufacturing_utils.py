@@ -12,13 +12,17 @@ from rigpl_erpnext.manufacturing_rigpl.utils.manufacturing_utils import (
     age_adjusted_rate,
     clear_fg_rules_cache,
     find_item_quantities,
+    best_rm_message_html,
     get_best_rm_bypass,
+    get_free_qty_map,
+    is_rm_available,
     get_candidate_templates,
     get_fg_failures,
     get_fg_restriction_rules,
     group_text_rules,
     get_items_for_rules,
     get_produced_qty_changes,
+    get_ps_so_detail,
     get_qty_for_prod,
     get_qty_for_prod_map,
     get_rm_age_discount_settings,
@@ -264,6 +268,86 @@ class TestRankRmRows(FrappeTestCase):
         self.assertEqual([d.item_code for d in rows], ["RM-A", "RM-B", "RM-C"])
 
 
+class TestProcessSheetRmStock(FrappeTestCase):
+    """The RM table shows only RM that cover the full qty, or only the others with Show Unavailable RM (#281)."""
+
+    PS_MODULE = "rigpl_erpnext.manufacturing_rigpl.doctype.process_sheet.process_sheet"
+
+    def make_sheet(self, show_unavailable=0):
+        ps = frappe.new_doc("Process Sheet")
+        ps.raw_material_source_warehouse = "WH-RM"
+        ps.show_unavailable_rm = show_unavailable
+        return ps
+
+    def qty_row(self, code, actual, reserved=0, warehouse="WH-RM"):
+        return frappe._dict(
+            item_code=code, warehouse=warehouse, actual_qty=actual, reserved_for_prd=reserved,
+            stock_uom="Kg", prd_qty=reserved, on_so=0, on_po=0, planned=0,
+        )
+
+    def qty_rows(self):
+        return [
+            self.qty_row("RM-FULL", 10),
+            self.qty_row("RM-EXACT", 8),
+            self.qty_row("RM-PART", 5),
+            self.qty_row("RM-ZERO", 0),
+            self.qty_row("RM-RESERVED", 10, reserved=7),
+            self.qty_row("RM-OTHER", 9, warehouse="WH-OTHER"),
+        ]
+
+    CALC = {code: 8 for code in ("RM-FULL", "RM-EXACT", "RM-PART", "RM-ZERO", "RM-RESERVED", "RM-OTHER", "RM-NOBIN")}
+
+    def rm_items(self):
+        return [frappe._dict(name=code) for code in self.CALC]
+
+    def test_unchecked_keeps_only_rm_that_covers_the_full_qty(self):
+        kept = self.make_sheet(0).filter_rm_by_stock(self.rm_items(), self.qty_rows(), self.CALC)
+        self.assertEqual([d.name for d in kept], ["RM-FULL", "RM-EXACT"])
+
+    def test_checked_keeps_the_zero_partial_and_reserved_rm(self):
+        kept = self.make_sheet(1).filter_rm_by_stock(self.rm_items(), self.qty_rows(), self.CALC)
+        self.assertEqual(
+            [d.name for d in kept], ["RM-PART", "RM-ZERO", "RM-RESERVED", "RM-OTHER", "RM-NOBIN"]
+        )
+
+    def sheet_with_rows(self, show_unavailable):
+        ps = self.make_sheet(show_unavailable)
+        for code, rate in (("RM-DEAR", 90), ("RM-PART", 1), ("RM-CHEAP", 10)):
+            ps.append("rm_consumed", {
+                "item_code": code, "valuation_rate": rate, "calculated_qty": 8, "source_warehouse": "WH-RM",
+            })
+        ps.docstatus = 0
+        return ps
+
+    def run_onload(self, ps):
+        qty_rows = [self.qty_row("RM-DEAR", 8), self.qty_row("RM-PART", 5), self.qty_row("RM-CHEAP", 20)]
+        with patch(self.PS_MODULE + ".find_item_quantities", return_value=qty_rows), \
+                patch(self.PS_MODULE + ".get_stock_ages", return_value={}), \
+                patch(self.PS_MODULE + ".get_size_sort_keys", return_value={}), \
+                patch("rigpl_erpnext.manufacturing_rigpl.utils.manufacturing_utils.get_rm_age_discount_settings",
+                    return_value=(100, 5)):
+            ps.onload()
+
+    def test_onload_uses_the_current_stock_and_ranks_again(self):
+        ps = self.sheet_with_rows(0)
+        self.run_onload(ps)
+        self.assertEqual([d.item_code for d in ps.rm_consumed], ["RM-CHEAP", "RM-DEAR"])
+        self.assertEqual([d.idx for d in ps.rm_consumed], [1, 2])
+
+    def test_onload_with_unavailable_checked_shows_only_the_partial_rm(self):
+        ps = self.sheet_with_rows(1)
+        self.run_onload(ps)
+        self.assertEqual([d.item_code for d in ps.rm_consumed], ["RM-PART"])
+
+    def test_so_detail_is_not_read_when_given(self):
+        with patch.object(frappe.db, "get_value") as get_value:
+            self.assertEqual(get_ps_so_detail(None, ""), "")
+            self.assertEqual(get_ps_so_detail("PS-X", "SOI-1"), "SOI-1")
+            get_value.assert_not_called()
+            get_value.return_value = "SOI-2"
+            self.assertEqual(get_ps_so_detail("PS-X"), "SOI-2")
+
+
 class TestMergeWipItems(FrappeTestCase):
     def test_duplicate_does_not_skip_later_items(self):
         wip = lambda name: frappe._dict(name=name, description=name)  # noqa: E731
@@ -315,27 +399,70 @@ class TestAgeAdjustedRate(FrappeTestCase):
 
 
 class TestBestRmBypass(FrappeTestCase):
-    def ranked(self):
-        return [
-            frappe._dict(item_code="RM-1", valuation_rate=10, adjusted_rm_cost=100),
-            frappe._dict(item_code="RM-2", valuation_rate=10, adjusted_rm_cost=100),
-            frappe._dict(item_code="RM-3", valuation_rate=10, adjusted_rm_cost=150),
-            frappe._dict(item_code="RM-4", valuation_rate=0, adjusted_rm_cost=0),
+    """The best RM is an RM with free stock of any matching template, and the leeway is 3000 (#281)."""
+
+    def kept(self, cost=160000, item="RM-Z", rate=10):
+        return frappe._dict(item_code=item, valuation_rate=rate, adjusted_rm_cost=cost)
+
+    def cand(self, item, cost, free=1000, calc=1000, template="BT-1"):
+        return frappe._dict(
+            item_code=item, bom_template=template, adjusted_rm_cost=cost, free_qty=free, calculated_qty=calc
+        )
+
+    def test_cheaper_rm_above_the_leeway_is_a_bypass(self):
+        kept, better = get_best_rm_bypass([self.kept()], [self.cand("RM-Y", 150000)], 3000, "BT-1")
+        self.assertEqual(kept.item_code, "RM-Z")
+        self.assertEqual([(d.item_code, d.saving) for d in better], [("RM-Y", 10000)])
+
+    def test_saving_below_the_leeway_is_not_a_bypass(self):
+        self.assertIsNone(get_best_rm_bypass([self.kept()], [self.cand("RM-Y", 157000)], 3000, "BT-1"))
+        self.assertIsNone(get_best_rm_bypass([self.kept()], [self.cand("RM-Y", 150000)], 10000, "BT-1"))
+
+    def test_partial_stock_saves_only_on_the_part_it_covers(self):
+        # 160000 - 100000 = 60000 for the full qty, but 50 of 1000 pcs is 5% = 3000
+        small = self.cand("RM-X", 100000, free=50)
+        self.assertIsNone(get_best_rm_bypass([self.kept()], [small], 3000, "BT-1"))
+        big = self.cand("RM-Y", 100000, free=800)
+        found = get_best_rm_bypass([self.kept()], [small, big], 3000, "BT-1")
+        self.assertEqual([(d.item_code, round(d.saving, 2)) for d in found[1]], [("RM-Y", 48000)])
+
+    def test_other_template_is_listed_but_the_same_rm_of_the_same_template_is_not(self):
+        same = self.cand("RM-Z", 100000, template="BT-1")
+        other = self.cand("RM-Z", 100000, template="BT-2")
+        self.assertIsNone(get_best_rm_bypass([self.kept()], [same], 3000, "BT-1"))
+        found = get_best_rm_bypass([self.kept()], [same, other], 3000, "BT-1")
+        self.assertEqual([d.bom_template for d in found[1]], ["BT-2"])
+
+    def test_reserved_rm_is_not_a_candidate_so_the_last_rm_is_the_best(self):
+        # X and Y have no free stock because submitted sheets reserve it: only Z is left
+        qty_rows = [
+            frappe._dict(item_code="RM-X", warehouse="WH", actual_qty=50, reserved_for_prd=50),
+            frappe._dict(item_code="RM-Y", warehouse="WH", actual_qty=800, reserved_for_prd=800),
+            frappe._dict(item_code="RM-Z", warehouse="WH", actual_qty=1000, reserved_for_prd=0),
         ]
+        free = get_free_qty_map(qty_rows)
+        self.assertEqual(free[("RM-X", "WH")], 0)
+        candidates = [self.cand(code, 150000) for code in ("RM-X", "RM-Y", "RM-Z") if free[(code, "WH")] > 0]
+        self.assertIsNone(get_best_rm_bypass([self.kept(150000)], candidates, 3000, "BT-1"))
 
-    def test_rank_one_or_same_cost_is_not_a_bypass(self):
-        ranked = self.ranked()
-        self.assertIsNone(get_best_rm_bypass([ranked[0]], ranked))
-        self.assertIsNone(get_best_rm_bypass([ranked[1]], ranked))
+    def test_kept_rm_without_a_rate_is_not_checked(self):
+        self.assertIsNone(get_best_rm_bypass([self.kept(0, rate=0)], [self.cand("RM-Y", 1)], 3000, "BT-1"))
 
-    def test_higher_cost_or_no_rate_is_a_bypass(self):
-        ranked = self.ranked()
-        self.assertEqual(get_best_rm_bypass([ranked[2]], ranked), (ranked[0], ranked[2]))
-        self.assertEqual(get_best_rm_bypass([ranked[3]], ranked), (ranked[0], ranked[3]))
+    def test_message_lists_template_rm_and_value_difference(self):
+        kept, better = get_best_rm_bypass([self.kept()], [self.cand("RM-Y", 150000, free=500)], 3000, "BT-1")
+        html = best_rm_message_html(kept, better)
+        for text in ("RM-Z", "RM-Y", "BT-1", "150000", "10000", "50"):
+            self.assertIn(text, html)
 
-    def test_no_rate_for_rank_one_is_not_checked(self):
-        ranked = [frappe._dict(item_code="RM-4", valuation_rate=0, adjusted_rm_cost=0)]
-        self.assertIsNone(get_best_rm_bypass([frappe._dict(item_code="RM-X", valuation_rate=5)], ranked))
+
+class TestRmAvailable(FrappeTestCase):
+    def test_full_cover_is_available_and_zero_or_partial_is_not(self):
+        self.assertTrue(is_rm_available(10, 8))
+        self.assertTrue(is_rm_available(8, 8))
+        self.assertFalse(is_rm_available(5, 8))
+        self.assertFalse(is_rm_available(0, 8))
+        self.assertFalse(is_rm_available(None, 8))
+        self.assertTrue(is_rm_available(3, 0))
 
 
 RM_SETTINGS = frappe._dict(min_value=3000, percent=5, qty_percent=20, max_value=25000)

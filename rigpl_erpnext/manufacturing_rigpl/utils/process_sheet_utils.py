@@ -16,7 +16,7 @@ from pypika.terms import Criterion
 from ...utils.batch_write_utils import bulk_set_values
 from ...utils.item_attribute_utils import chunks
 from ...utils.item_utils import get_item_attributes
-from ...utils.stock_utils import get_quantities_for_item
+from ...utils.stock_utils import get_quantities_for_item, get_stock_ages
 from .job_card_utils import (
     check_existing_job_card,
     create_job_card,
@@ -27,16 +27,21 @@ from .job_card_utils import (
 )
 from .manufacturing_utils import (
     INDEX_ATTRIBUTES,
+    calculated_value_from_formula,
     check_jc_needed_for_ps,
+    find_item_quantities,
     get_bom_template_from_item,
     get_candidate_templates,
     get_fg_attribute_rows,
     get_fg_failures,
     get_fg_restriction_rules,
+    get_free_qty_map,
     get_items_for_rules,
     get_known_item_attributes,
     get_template_usage,
     match_bom_templates,
+    round_up_qty,
+    set_rm_row_costs,
     update_planned_qty,
     update_qty_for_prod_rows,
 )
@@ -344,14 +349,14 @@ def disallow_templates(doc, item_doc):
 
 
 def get_req_sizes_from_template(
-    bom_temp_name, item_type_list, table_name, allow_zero_rol=None, ps_name=None
+    bom_temp_name, item_type_list, table_name, allow_zero_rol=None, ps_name=None, so_detail=None
 ):
     # Item Type List is in Format [{known_item: 'Item Name', 'Item Name': 'fg', unknown_type: 'rm'}]
     bt_doc = frappe.get_doc("BOM Template RIGPL", bom_temp_name)
     known, unknown_type = {}, None
     for item in item_type_list:
         it_name = item.get("known_item")
-        known[item.get(it_name)] = get_known_item_attributes(it_name, ps_name)
+        known[item.get(it_name)] = get_known_item_attributes(it_name, ps_name, so_detail)
         unknown_type = item.get("unknown_type")
     return get_items_for_rules(
         bt_doc.get(table_name), known, unknown_type, allow_zero_rol,
@@ -360,16 +365,76 @@ def get_req_sizes_from_template(
 
 
 def get_req_wip_sizes_from_template(
-    bom_temp_name, fg_item, rm_item, table_name, process_sheet_name, allow_zero_rol=None
+    bom_temp_name, fg_item, rm_item, table_name, process_sheet_name, allow_zero_rol=None, so_detail=None
 ):
     bt_doc = frappe.get_doc("BOM Template RIGPL", bom_temp_name)
     if not bt_doc.get(table_name):
         return {}
     known = {
-        "fg": get_known_item_attributes(fg_item, process_sheet_name),
+        "fg": get_known_item_attributes(fg_item, process_sheet_name, so_detail),
         "rm": get_item_attributes(rm_item),
     }
     return get_items_for_rules(bt_doc.get(table_name), known, "wip", allow_zero_rol)
+
+
+def get_best_rm_candidates(ps_doc):
+    """
+    Returns the RM with free stock of all BOM Templates that match the FG item (and the template
+    of the Process Sheet), cheapest Adjusted RM Cost first. Each row has the template, the free
+    qty, the Calculated Qty of that template and the costs (#281).
+    """
+    fg_doc = frappe.get_doc("Item", ps_doc.production_item)
+    templates = get_bom_template_from_item(fg_doc, ps_doc.sales_order_item, no_error=1) or []
+    templates = list(dict.fromkeys([ps_doc.bom_template] + list(templates)))
+    item_list = ps_doc.get_item_list(ps_doc.production_item, "fg", "rm")
+    candidates = []
+    for bt_name in templates:
+        candidates += get_template_rm_candidates(ps_doc, bt_name, item_list)
+    candidates.sort(key=lambda row: (row.adjusted_rm_cost, row.item_code))
+    return candidates
+
+
+def get_template_rm_candidates(ps_doc, bt_name, item_list):
+    """
+    Returns the RM rows of one template that have free stock in its RM warehouse. The formula runs
+    only for those rows, because most RM have no free stock.
+    """
+    bt_doc = frappe.get_cached_doc("BOM Template RIGPL", bt_name)
+    rm_ops = [op for op in bt_doc.operations if op.allow_consumption_of_rm == 1]
+    if not rm_ops:
+        return []
+    warehouse = ps_doc.raw_material_source_warehouse or rm_ops[-1].rm_warehouse
+    so_detail = ps_doc.so_detail_or_blank()
+    rm_item_dict = get_req_sizes_from_template(
+        bt_name, item_list, "rm_restrictions", allow_zero_rol=1, ps_name=ps_doc.name, so_detail=so_detail
+    )
+    free = get_free_qty_map(find_item_quantities(rm_item_dict))
+    stocked = [d for d in rm_item_dict if free.get((d.name, warehouse), 0) > 0]
+    if not stocked:
+        return []
+    calc_qty = {
+        calc.rm_item_code: round_up_qty(calc.qty)
+        for calc in calculated_value_from_formula(
+            stocked, ps_doc.production_item, bt_name, fg_qty=ps_doc.quantity,
+            process_sheet_name=ps_doc.name, so_detail=so_detail,
+        )
+    }
+    rows = [
+        frappe._dict(
+            item_code=d.name, bom_template=bt_name, source_warehouse=warehouse,
+            free_qty=free[(d.name, warehouse)], calculated_qty=calc_qty.get(d.name, 0),
+        )
+        for d in stocked
+    ]
+    ages = get_stock_ages((row.item_code, warehouse) for row in rows)
+    for row in rows:
+        row.average_stock_age = ages.get((row.item_code, warehouse), (0, 0))[1]
+    rates = dict(frappe.get_all(
+        "Item", filters={"name": ("in", [row.item_code for row in rows])},
+        fields=["name", "valuation_rate"], as_list=True,
+    ))
+    set_rm_row_costs(rows, rates)
+    return rows
 
 
 def update_item_table(item_dict, table_name, document):

@@ -12,7 +12,7 @@ import frappe
 from erpnext.stock.stock_balance import update_bin_qty
 from frappe import _
 from frappe.query_builder.functions import Count, Sum
-from frappe.utils import add_years, cint, flt, nowdate
+from frappe.utils import add_years, cint, escape_html, flt, nowdate
 from pypika.terms import Tuple
 from rohit_common.utils.rohit_common_utils import replace_java_chars
 
@@ -192,8 +192,8 @@ def get_oal_frm_item_code(item_code, qty, oal_field, so_detail=None):
 
 def find_item_quantities(item_dict):
     """
-    Returns a row for each Bin of the items with its actual_qty and the item totals prd_qty,
-    on_so, on_po and planned. on_po adds the subcontracting warehouse stock, because on_po is wrong
+    Returns a row for each Bin of the items with its actual_qty, the Bin qty reserved_for_prd
+    (open submitted Process Sheets) and the item totals prd_qty, on_so, on_po and planned. on_po adds the subcontracting warehouse stock, because on_po is wrong
     for Job Work items.
     """
     items = [d.get("name") or d.get("item_code") for d in item_dict]
@@ -206,12 +206,29 @@ def find_item_quantities(item_dict):
             warehouse=warehouse,
             stock_uom=bin_row.stock_uom,
             actual_qty=bin_row.actual_qty,
+            reserved_for_prd=flt(bin_row.reserved_qty_for_production),
             prd_qty=tot.prd_qty,
             on_so=tot.on_so,
             on_po=tot.on_po + flt(tot.subcon_qty),
             planned=tot.planned,
         ))
     return availability
+
+
+def get_free_qty_map(qty_rows):
+    """
+    Returns {(item, warehouse): free qty} from find_item_quantities rows. Free qty is the actual
+    qty less the qty that submitted, open Process Sheets still have to consume (#281).
+    """
+    return {
+        (d.item_code, d.warehouse): flt(d.actual_qty) - flt(d.get("reserved_for_prd"))
+        for d in qty_rows
+    }
+
+
+def is_rm_available(free_qty, calculated_qty):
+    """True when the free stock covers the whole Calculated Qty. Zero or partial stock is not."""
+    return flt(free_qty) > 0 and flt(free_qty) >= flt(calculated_qty)
 
 
 def set_wip_row_quantities(wip, qty_rows):
@@ -382,20 +399,61 @@ def calculate_scrap_qty(formula, qty, fg_atts, rm_atts, wip_atts, rm_qty=0, wip_
     return max(0, flt(calculate_formula_values(formula, values), 3))
 
 
-def get_best_rm_bypass(kept_rows, ranked_rows):
+def get_rm_saving(kept, candidate):
     """
-    Returns (best row, kept row) when a kept RM row ranks below rank 1 of `ranked_rows` (a higher
-    Adjusted RM Cost, or no valuation rate), else None. The same cost as rank 1 is not a bypass.
+    Returns how much less the candidate RM costs than the kept RM. A candidate with only part of
+    the Calculated Qty in free stock can save only on the part that it covers (#281).
     """
-    if not ranked_rows or flt(ranked_rows[0].valuation_rate) <= 0:
-        return None
-    best = ranked_rows[0]
-    for row in kept_rows:
-        if row.item_code == best.item_code:
+    calculated = flt(candidate.calculated_qty)
+    cover = min(1, flt(candidate.free_qty) / calculated) if calculated > 0 else 1
+    return (flt(kept.adjusted_rm_cost) - flt(candidate.adjusted_rm_cost)) * cover
+
+
+def get_best_rm_bypass(kept_rows, candidates, leeway, kept_template=None):
+    """
+    Returns (kept row, better candidates) for the kept RM row that has the biggest saving, else None.
+    `candidates` are RM with free stock from all matching BOM Templates (get_best_rm_candidates).
+    A candidate is better when its saving (get_rm_saving) is above `leeway`. The better candidates
+    have `saving` set and the best saving is first. A kept RM without a valuation rate is not
+    checked, and the same RM of the same template is not a candidate.
+    """
+    found = None
+    for kept in kept_rows:
+        if flt(kept.valuation_rate) <= 0:
             continue
-        if flt(row.valuation_rate) <= 0 or flt(row.adjusted_rm_cost) > flt(best.adjusted_rm_cost):
-            return best, row
-    return None
+        better = []
+        for cand in candidates:
+            if cand.item_code == kept.item_code and cand.bom_template == kept_template:
+                continue
+            saving = get_rm_saving(kept, cand)
+            if saving > flt(leeway):
+                better.append(frappe._dict(cand, saving=saving))
+        better.sort(key=lambda cand: (-cand.saving, cand.item_code))
+        if better and (found is None or better[0].saving > found[1][0].saving):
+            found = (kept, better)
+    return found
+
+
+def best_rm_message_html(kept, better, limit=5):
+    """The table of the better RM for the Best RM Not Selected message and comment."""
+    head = "".join(
+        f"<th>{label}</th>" for label in (
+            "BOM Template", "RM", "Free Stock", "Qty to Consume", "Adjusted RM Cost", "Covers %", "Value Difference"
+        )
+    )
+    rows = "".join(
+        "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>".format(
+            escape_html(cand.bom_template), escape_html(cand.item_code), flt(cand.free_qty, 2),
+            flt(cand.calculated_qty, 2), flt(cand.adjusted_rm_cost, 2),
+            flt(min(1, flt(cand.free_qty) / flt(cand.calculated_qty)) * 100, 0) if flt(cand.calculated_qty) > 0 else 100,
+            flt(cand.saving, 2),
+        )
+        for cand in better[:limit]
+    )
+    return (
+        "{} (Adjusted RM Cost {}) was selected. These RM have free stock and cost less:"
+        "<table class='table table-bordered'><thead><tr>{}</tr></thead><tbody>{}</tbody></table>"
+    ).format(escape_html(kept.item_code), flt(kept.adjusted_rm_cost, 2), head, rows)
 
 
 # SQL functions that the RM and WIP rules use
@@ -405,15 +463,24 @@ RULE_KEYWORDS = {"and", "or", "not", "True", "False"}
 RULE_NUMBER = re.compile(r"(?<![\w.])(\d+(?:\.\d*)?|\.\d+)(?![\w.])")
 
 
-def get_known_item_attributes(item_name, process_sheet_name=None):
+def get_ps_so_detail(process_sheet_name, so_detail=None):
+    """
+    Returns the Sales Order Item of a Process Sheet. A new Process Sheet is not in the database
+    yet, so its callers pass `so_detail` ("" for no Sales Order Item) and the name is not read.
+    """
+    if so_detail is not None:
+        return so_detail
+    return frappe.db.get_value("Process Sheet", process_sheet_name, "sales_order_item")
+
+
+def get_known_item_attributes(item_name, process_sheet_name=None, so_detail=None):
     """
     Returns the attribute rows of a known item of a rule. A special item (not a variant) uses the
     submitted Made to Order Item Attributes of the Sales Order Item of the Process Sheet.
     """
     if frappe.db.get_value("Item", item_name, "variant_of"):
         return get_item_attributes(item_name)
-    so_detail = frappe.db.get_value("Process Sheet", process_sheet_name, "sales_order_item")
-    return get_special_fg_attribute_rows(item_name, so_detail)
+    return get_special_fg_attribute_rows(item_name, get_ps_so_detail(process_sheet_name, so_detail))
 
 
 def get_fg_attribute_rows(item_name, so_detail=None):
@@ -593,14 +660,14 @@ def get_rule_failures(restrictions, known_values, unknown_prefix, item_attrs, kn
     return failures
 
 
-def get_rm_rule_errors(bt_doc, fg_item, ps_name, rm_rows):
+def get_rm_rule_errors(bt_doc, fg_item, ps_name, rm_rows, so_detail=None):
     """
     Returns [(RM row, [failed rules])] for the RM rows that fail the RM rules of the BOM Template.
     Reads the FG attributes once and the attributes of all RM rows in one query per chunk.
     """
     if not bt_doc.get("rm_restrictions") or not rm_rows:
         return []
-    fg_rows = get_known_item_attributes(fg_item, ps_name)
+    fg_rows = get_known_item_attributes(fg_item, ps_name, so_detail)
     known_values = {f"fg_{att.attribute}": flt(att.attribute_value) for att in fg_rows}
     known_text = get_known_text({"fg": fg_rows})
     att_rows = get_attribute_rows([row.item_code for row in rm_rows])
@@ -990,6 +1057,7 @@ def calculated_value_from_formula(
     fg_qty=0,
     process_sheet_name=None,
     is_wip=0,
+    so_detail=None,
 ):
     qty_dict = frappe._dict({})
     qty_list = []
@@ -998,9 +1066,8 @@ def calculated_value_from_formula(
     formula = replace_java_chars(bom_temp_doc.formula)
     fg_item_doc = frappe.get_doc("Item", fg_item_name)
     if not fg_item_doc.variant_of:
-        ps_doc = frappe.get_doc("Process Sheet", process_sheet_name)
         special_item_attr_doc = get_special_item_attribute_doc(
-            item_name=fg_item_name, so_detail=ps_doc.sales_order_item, docstatus=1
+            item_name=fg_item_name, so_detail=get_ps_so_detail(process_sheet_name, so_detail), docstatus=1
         )
         fg_att_dict = get_special_item_attributes(
             fg_item_name, special_item_attr_doc[0].name
@@ -1030,7 +1097,7 @@ def calculate_formula(rm_att, fg_att, formula, fg_qty, bt_name, is_wip=0):
         table_pref = "wip"
     else:
         table_pref = "fg"
-    bt_doc = frappe.get_doc("BOM Template RIGPL", bt_name)
+    bt_doc = frappe.get_cached_doc("BOM Template RIGPL", bt_name)
     rm_att = change_att_if_needed(rm_att, bt_doc, "rm")
     fg_att = change_att_if_needed(fg_att, bt_doc, table_pref)
     formula_values = frappe._dict({})

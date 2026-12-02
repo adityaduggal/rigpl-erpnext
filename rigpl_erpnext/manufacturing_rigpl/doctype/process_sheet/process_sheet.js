@@ -14,18 +14,8 @@ frappe.ui.form.on("Process Sheet", {
         if (frm.doc.production_item) {
             frm.add_custom_button(__("BOM Template Match"), () => show_bom_template_match(frm), __("Help"));
         }
-        if (frm.doc.show_unavailable_rm !== 1 && frm.doc.rm_consumed) {
-            var rm = frm.doc.rm_consumed;
-            var i = rm.length;
-            while (i--) {
-                if (rm[i].qty_available === 0) {
-                    frm.get_field("rm_consumed").grid.grid_rows[i].remove();
-                }
-            }
-            frm.refresh_fields();
-        }
         if (frm.doc.status === "In Progress") {
-            me.frm.add_custom_button(__("Stop"), function() {
+            frm.add_custom_button(__("Stop"), function() {
                 frappe.call({
                     method: "rigpl_erpnext.manufacturing_rigpl.utils.process_sheet_utils.stop_process_sheet",
                     args: {

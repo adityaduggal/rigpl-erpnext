@@ -45,14 +45,16 @@ The RM table lists all RM items that pass the RM rules of the template.
 - **Adjusted RM Cost** = Calculated Qty × Age Adjusted Rate.
 - The rows are sorted by Adjusted RM Cost. **Rank 1 is at the top.** RM with no valuation rate is at the bottom. Thus old stock moves up, but an old RM that costs much more stays lower.
 - RM rows with the same Adjusted RM Cost are sorted by size, in the same order as on the website. For a Round tool, this is d1_mm, then l1_mm. RM with no valuation rate is also sorted by size.
-- RM with no stock (Qty Available = 0) is hidden. Tick **Show Unavailable RM** to see it.
+- The table shows only the **available** RM: the free stock in the RM warehouse covers the whole Calculated Qty. Free stock is the Qty Available less the qty that submitted Process Sheets still have to consume. Tick **Show Unavailable RM** to see only the other RM: no stock, or stock for only a part of the Calculated Qty. The two lists are never mixed. When you tick or untick the box, the table is cleared and filled again at the next save.
+- The RM table is filled at the first save of a new Process Sheet. The rows are ranked again each time you open a draft, because the stock age and the cost change each day.
 - Click a row to see more: Valuation Rate, Age Adjusted Rate, Projected Qty, Current Projected Qty, **Oldest Stock Age** and **Average Stock Age** (in days) of the RM in the source warehouse.
 - Delete the rows that you will not use. On submit, the number of rows must be the **No of RM Items** of the template (usually 1).
 
 How to select:
 
-1. Use the first row that has enough stock for the Calculated Qty.
-2. You can use an RM lower in the list, for example when the first RM has no stock. The submit is not stopped. But the system shows the message **Best RM Not Selected** and adds a comment with your name, the RM and the cost of rank 1. The section **RM Cost Audit** shows the **Best RM Item**, and **Best RM Bypassed** is ticked. These are kept for audit.
+1. Use the first row. It has enough stock for the Calculated Qty and the lowest Adjusted RM Cost.
+2. You can use an RM lower in the list. The submit is not stopped. The system looks at the RM that have free stock (full or part of the qty) in **all** the BOM Templates that match the item. It shows the message **Best RM Not Selected** only when one of them costs less than your RM by more than **Min RM Excess Value** (RIGPL Settings, 3000 now). A part-stock RM can save only on the part that it covers. The message is a table with the BOM Template, the RM, the free stock, the Qty to Consume, the Adjusted RM Cost, the % of the qty it covers and the value difference. The system adds the same table as a comment. The Process Sheet keeps its template: the message only suggests. The section **RM Cost Audit** shows the **Best RM Item**, and **Best RM Bypassed** is ticked. These are kept for audit.
+3. An RM that submitted Process Sheets already reserve is not a better RM, because its free stock is less.
 
 ## 5. WIP items
 
@@ -99,7 +101,7 @@ After submit:
 | No BOM Template Found | No active template matches the item. Check the item attributes, or ask for a template (BOM Template Guide). |
 | ... seems like a Special Item hence Sales Order is Mandatory | Enter the Sales Order and the Sales Order line. |
 | Special Item Attributes not Submitted | Open the Made to Order Item Attributes in the message, fill them and submit. Then save again. |
-| NO Raw Material Found | Tick Show Unavailable RM, change the RM warehouse, or select another template. |
+| NO Raw Material Found | Change the Show Unavailable RM box, change the RM warehouse, or select another template. |
 | There are N Qty in Dead Stock | Use the dead stock first, or ask for Bypass all Qty Checks. |
 | Max Qty Allowed to Manufacture = N | Reduce the quantity, or ask for Bypass all Qty Checks. |
 | No of Allowed RM Items = N but Selected RM = M | Delete the RM rows that you will not use. Keep N rows. |
