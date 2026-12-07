@@ -320,9 +320,10 @@ class TestConvertPatch(LoanCase):
         module, calls = convert_employee_advance_rigpl, []
         with patch.object(module, "sync_employee_advance_fields", side_effect=lambda: calls.append("sync")), \
                 patch.object(module, "convert", side_effect=lambda names: calls.append("convert")), \
-                patch.object(module, "link_attachments"), patch.object(frappe.db, "commit"):
+                patch.object(module, "link_attachments"), patch.object(frappe.db, "commit"), \
+                patch.object(module, "repair_slip_loan_gl", side_effect=lambda: calls.append("repair")):
             module.execute()
-        self.assertEqual(calls, ["sync", "convert"])
+        self.assertEqual(calls, ["sync", "convert", "repair"])
 
     def test_loan_slip_and_detail_point_to_the_new_advances(self):
         insert_second_employee()
@@ -453,6 +454,65 @@ class TestConvertPatch(LoanCase):
         self.insert_file(doc.name, "_t-stays.pdf")
         convert_employee_advance_rigpl.link_attachments([doc.name])
         self.assertEqual(self.attached_to("_t-stays.pdf"), (DT, doc.name))
+
+
+class TestRepairSlipLoanGL(LoanCase):
+    """A v12 slip with 2 loan rows has 1 merged GL credit against the first loan: the patch splits it"""
+
+    SLIP = "_T-SLIP-MERGED"
+
+    def merged_slip(self, gl_credit=800):
+        for loan, amount in (("_T-EA1", 1000), ("_T-EA2", 600)):
+            insert_loan(loan, amount, 300)
+            insert_loan_gl(loan, amount)
+        insert_paid_slip(self.SLIP, "2026-10-01", [("_T-EA1", 500), ("_T-EA2", 300)])
+        insert_slip_gl(self.SLIP, "_T-EA1", gl_credit, to_advance=True)
+        convert_employee_advance_rigpl.set_paid_return_and_status(["_T-EA1", "_T-EA2"])
+
+    def slip_gl(self):
+        return frappe.get_all("GL Entry", filters={"voucher_no": self.SLIP}, order_by="against_voucher",
+            fields=["name", "account", "against", "against_voucher", "credit", "credit_in_account_currency", "party"])
+
+    def balance(self):
+        return convert_employee_advance_rigpl.party_balances([DEBIT], [EMP]).get(EMP)
+
+    def test_merged_credit_is_split_per_salary_detail_row(self):
+        self.merged_slip()
+        self.assertEqual(frappe.db.get_value("Employee Advance", "_T-EA1", "return_amount"), 800)
+        before = self.balance()
+
+        convert_employee_advance_rigpl.repair_slip_loan_gl([self.SLIP])
+
+        account = frappe.db.get_value("Salary Component", "Loan Deduction", "account") or DEBIT
+        self.assertEqual([(r.against, r.against_voucher, r.credit, r.credit_in_account_currency, r.party, r.account)
+            for r in self.slip_gl()], [("_T-EA1", "_T-EA1", 500, 500, EMP, account),
+            ("_T-EA2", "_T-EA2", 300, 300, EMP, account)])
+        advances = {row.name: row for row in frappe.get_all("Employee Advance", filters={"name": ["in", ["_T-EA1", "_T-EA2"]]},
+            fields=["name", "paid_amount", "return_amount"])}
+        self.assertEqual((advances["_T-EA1"].paid_amount, advances["_T-EA1"].return_amount), (1000, 500))
+        self.assertEqual((advances["_T-EA2"].paid_amount, advances["_T-EA2"].return_amount), (600, 300))
+        self.assertEqual(self.balance(), before)
+
+    def test_second_run_changes_nothing(self):
+        self.merged_slip()
+        convert_employee_advance_rigpl.repair_slip_loan_gl([self.SLIP])
+        first = self.slip_gl()
+        convert_employee_advance_rigpl.repair_slip_loan_gl([self.SLIP])
+        self.assertEqual(self.slip_gl(), first)
+
+    def test_slip_that_matches_is_not_changed(self):
+        insert_loan("_T-EA1", 1000, 300)
+        insert_loan_gl("_T-EA1", 1000)
+        insert_paid_slip(self.SLIP, "2026-10-01", [("_T-EA1", 500)])
+        insert_slip_gl(self.SLIP, "_T-EA1", 500, to_advance=True)
+        before = self.slip_gl()
+        convert_employee_advance_rigpl.repair_slip_loan_gl([self.SLIP])
+        self.assertEqual(self.slip_gl(), before)
+
+    def test_total_difference_throws(self):
+        self.merged_slip(gl_credit=700)
+        with self.assertRaisesRegex(frappe.ValidationError, "loan rows 800.0, GL credits 700.0"):
+            convert_employee_advance_rigpl.repair_slip_loan_gl([self.SLIP])
 
 
 class TestLoanSlipPosting(LoanCase):

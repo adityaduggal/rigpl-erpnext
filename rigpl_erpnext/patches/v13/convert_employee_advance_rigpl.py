@@ -5,6 +5,7 @@ import frappe
 from frappe.modules.utils import sync_customizations_for_doctype
 from frappe.utils import escape_html, flt, now
 
+from rigpl_erpnext.rigpl_erpnext.validations.salary_slip_gl import get_component_accounts
 from rigpl_erpnext.utils.batch_write_utils import bulk_insert_rows
 
 OLD, NEW, JOURNAL = "Employee Advance RIGPL", "Employee Advance", "Journal Entry"
@@ -47,17 +48,20 @@ def execute():
     Submitted and cancelled docs are converted (the cancelled ones with no GL). A draft is not: enter it again.
     Safe to run again: a converted old doc has a Journal Entry with its name, and a moved file is no longer
     attached to the old doc. The files step also runs when there is nothing left to convert.
+    Then the loan GL credits of the Salary Slips are made the same as their Salary Detail rows.
     """
-    if f"tab{OLD}" not in frappe.db.get_tables(cached=False):
-        return
-    names = frappe.db.sql_list(f"""SELECT name FROM `tab{OLD}` p WHERE docstatus IN (1, 2)
-        AND NOT EXISTS (SELECT 1 FROM `tabJournal Entry` j WHERE j.name = p.name) ORDER BY name""")
-    if names:
-        sync_employee_advance_fields()
+    names = []
+    if f"tab{OLD}" in frappe.db.get_tables(cached=False):
+        names = frappe.db.sql_list(f"""SELECT name FROM `tab{OLD}` p WHERE docstatus IN (1, 2)
+            AND NOT EXISTS (SELECT 1 FROM `tabJournal Entry` j WHERE j.name = p.name) ORDER BY name""")
+        if names:
+            sync_employee_advance_fields()
     try:
         if names:
             convert(names)
-        link_attachments(frappe.db.sql_list(f"SELECT name FROM `tab{OLD}` WHERE docstatus IN (1, 2)"))
+        if f"tab{OLD}" in frappe.db.get_tables():
+            link_attachments(frappe.db.sql_list(f"SELECT name FROM `tab{OLD}` WHERE docstatus IN (1, 2)"))
+        repair_slip_loan_gl()
         frappe.db.commit()
     except Exception:
         frappe.db.rollback()
@@ -223,10 +227,15 @@ def expected_balances(names, rows):
 
 def ledger_balances(docs, rows):
     """Per employee: the GL balance of the advance accounts."""
-    return dict(frappe.db.sql("""SELECT party, SUM(debit - credit) FROM `tabGL Entry`
-        WHERE account IN %(accounts)s AND party_type = 'Employee' AND party IN %(employees)s
+    return party_balances({doc.debit_account for doc in docs}, {row.employee for row in rows})
+
+
+def party_balances(accounts, employees):
+    """{employee: GL balance of the accounts}"""
+    return {party: flt(balance, 2) for party, balance in frappe.db.sql("""SELECT party, SUM(debit - credit)
+        FROM `tabGL Entry` WHERE account IN %(accounts)s AND party_type = 'Employee' AND party IN %(employees)s
         AND docstatus = 1 AND is_cancelled = 0 GROUP BY party""",
-        {"accounts": tuple({doc.debit_account for doc in docs}), "employees": tuple({row.employee for row in rows})}))
+        {"accounts": tuple(accounts), "employees": tuple(employees)})}
 
 
 def check_conversion(names, docs, rows, expected, ledger):
@@ -304,3 +313,96 @@ def link_attachments(names):
     print(f"Moved {moved} files to the first Employee Advance, {len(comments)} Comments for the other rows")
     if moved != len(files):
         frappe.throw(f"{moved} files moved, {len(files)} expected", title=ERROR_TITLE)
+
+
+def repair_slip_loan_gl(slips=None):
+    """
+    A v12 Salary Slip with 2 or more loan rows posted 1 merged GL credit against its first loan (ERPNext
+    merge_similar_entries does not use `against`), and convert() moved all of it to that 1 advance. The
+    Salary Detail rows are right. For each such slip this replaces its loan GL credits with 1 row per Salary
+    Detail loan row, then sets the paid and returned amounts again. `slips` limits it (tests): None is all.
+    No commit, throws when a check fails. A second run finds nothing to change.
+    """
+    details, posted = read_slip_loans(slips)
+    wrong = wrong_slips(set(details) | set(posted), details, posted)
+    if not wrong:
+        return
+    accounts = get_component_accounts([row.component for slip in wrong for row in details.get(slip, [])])
+    problems, old_names, new_rows, affected = [], [], [], set()
+    for slip in wrong:
+        loans, gl_rows = details.get(slip, []), posted.get(slip, [])
+        deducted, credit = sum(flt(row.amount) for row in loans), sum(flt(row.credit) for row in gl_rows)
+        if not loans or not gl_rows or round(deducted - credit, 2):
+            problems.append(f"Salary Slip {slip}: loan rows {deducted}, GL credits {credit}")
+            continue
+        template = gl_rows[0]
+        old_names.extend(row.name for row in gl_rows)
+        affected |= {row.against_voucher for row in gl_rows} | {row.advance for row in loans}
+        for idx, loan in enumerate(loans):
+            new_rows.append(dict(template, name=template.name if idx == 0 else frappe.generate_hash(length=10),
+                account=accounts[loan.component].account or template.account, credit=flt(loan.amount),
+                credit_in_account_currency=flt(loan.amount), against=loan.advance, against_voucher=loan.advance))
+    if problems:
+        frappe.throw("<br>".join(problems[:20]), title=ERROR_TITLE)
+
+    gl_accounts = {row.account for slip in wrong for row in posted[slip]} | {row["account"] for row in new_rows}
+    employees = {row.party for slip in wrong for row in posted[slip]}
+    before = party_balances(gl_accounts, employees)
+    frappe.db.sql("DELETE FROM `tabGL Entry` WHERE name IN %(names)s", {"names": tuple(old_names)})
+    fields = list(new_rows[0])
+    bulk_insert_rows("GL Entry", fields, [tuple(row[field] for field in fields) for row in new_rows])
+    set_paid_return_and_status(affected)
+    check_slip_repair(wrong, before, party_balances(gl_accounts, employees))
+    print(f"Salary Slip loan GL: {len(wrong)} slips, {len(old_names)} GL rows replaced by {len(new_rows)}, "
+        f"{len(affected)} Employee Advance recomputed")
+    over = frappe.db.sql(f"""SELECT name, paid_amount, return_amount FROM `tab{NEW}` WHERE name IN %(names)s
+        AND return_amount > paid_amount ORDER BY name""", {"names": tuple(affected)})
+    if over:
+        print(f"{len(over)} Employee Advance return more than paid (Salary Detail deducted more): {over[:20]}")
+
+
+def read_slip_loans(slips=None):
+    """({slip: Salary Detail loan rows}, {slip: loan GL credit rows, all columns}) of the submitted Salary Slips"""
+    in_slips = "AND ss.name IN %(slips)s" if slips else ""
+    values = {"slips": tuple(slips or ())}
+    details = frappe.db.sql(f"""SELECT sd.parent slip, sd.employee_loan advance, sd.salary_component component,
+        sd.amount FROM `tabSalary Detail` sd JOIN `tabSalary Slip` ss ON ss.name = sd.parent
+        WHERE sd.parenttype = 'Salary Slip' AND sd.parentfield = 'deductions' AND ss.docstatus = 1
+        AND IFNULL(sd.employee_loan, '') != '' AND sd.amount > 0 {in_slips} ORDER BY sd.parent, sd.idx""",
+        values, as_dict=True)
+    gl_rows = frappe.db.sql(f"""SELECT g.* FROM `tabGL Entry` g JOIN `tabSalary Slip` ss ON ss.name = g.voucher_no
+        WHERE g.voucher_type = 'Salary Slip' AND g.against_voucher_type = '{NEW}' AND g.is_cancelled = 0
+        AND g.credit > 0 AND ss.docstatus = 1 {in_slips} ORDER BY g.voucher_no, g.creation, g.name""",
+        values, as_dict=True)
+    return group_rows(details, "slip"), group_rows(gl_rows, "voucher_no")
+
+
+def group_rows(rows, key):
+    result = {}
+    for row in rows:
+        result.setdefault(row[key], []).append(row)
+    return result
+
+
+def wrong_slips(slips, details, posted):
+    """The slips whose {advance: GL credit} differs from their {advance: Salary Detail amount}"""
+    return sorted(slip for slip in slips if loan_totals(details.get(slip), "advance", "amount")
+        != loan_totals(posted.get(slip), "against_voucher", "credit"))
+
+
+def loan_totals(rows, name_field, amount_field):
+    totals = {}
+    for row in rows or []:
+        totals[row[name_field]] = flt(totals.get(row[name_field], 0) + flt(row[amount_field]), 2)
+    return totals
+
+
+def check_slip_repair(slips, before, after):
+    """Throws when a repaired slip still differs from its Salary Detail or an employee's GL balance changed"""
+    details, posted = read_slip_loans(slips)
+    problems = [f"Salary Slip {slip}: loan GL still differs from Salary Detail"
+        for slip in wrong_slips(slips, details, posted)]
+    problems += [f"{employee}: GL balance changed from {before.get(employee)} to {after.get(employee)}"
+        for employee in set(before) | set(after) if round(flt(before.get(employee)) - flt(after.get(employee)), 2)]
+    if problems:
+        frappe.throw("<br>".join(problems[:20]), title=ERROR_TITLE)

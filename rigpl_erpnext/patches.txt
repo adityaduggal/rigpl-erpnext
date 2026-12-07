@@ -65,6 +65,6 @@ rigpl_erpnext.patches.v13.delete_pending_production_orders_report
 rigpl_erpnext.patches.v13.fix_pull_holidays_client_script
 rigpl_erpnext.patches.v13.link_sales_call_communications_to_party
 rigpl_erpnext.patches.v13.add_v12_rules_to_website_theme
-rigpl_erpnext.patches.v13.convert_employee_advance_rigpl
+rigpl_erpnext.patches.v13.convert_employee_advance_rigpl #2026-12-07
 execute:from rigpl_erpnext.rigpl_erpnext.validations.department import sync_all_department_approvers; sync_all_department_approvers() #238
 rigpl_erpnext.patches.v13.set_rm_difference_limits #257
