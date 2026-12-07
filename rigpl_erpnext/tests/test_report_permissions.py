@@ -151,6 +151,39 @@ class TestReportPermissions(ReportTestCase):
             ("", "", 1000, ""), (None, 100, 900, "Salary Slip"), (500, None, 1400, "Journal Entry"),
             (None, 200, 1200, "Salary Slip"), (500, 300, 1200, "")])
 
+    def test_employee_loan_analysis_loan_wise(self):
+        """Details show the loan of each GL row. Loan-wise groups the rows by loan with the balance before and after
+        each row, and the Salary Detail deduction of each slip row. A merged v12 credit on a wrong loan shows as
+        a slip row where Salary Detail differs from Repaid. A loan repaid before From Date is not listed."""
+        first = make_loan(EMP, [("2026-08-10", 1000, 0, "Journal Entry")])
+        second = make_loan(EMP, [("2026-08-12", 600, 0, "Journal Entry")])
+        make_loan(EMP, [("2026-07-01", 200, 0, "Journal Entry"), ("2026-07-31", 0, 200, "Salary Slip")])
+        slip = raw("Salary Slip", employee=EMP, posting_date="2026-09-20", start_date="2026-09-01",
+            end_date="2026-09-30", docstatus=1)
+        raw("GL Entry", party_type="Employee", party=EMP, posting_date="2026-09-20", debit=0, credit=800,
+            against_voucher_type="Employee Advance", against_voucher=first, voucher_type="Salary Slip",
+            voucher_no=slip, is_cancelled=0)
+        for idx, (loan, amount) in enumerate(((first, 500), (second, 300)), 1):
+            raw("Salary Detail", parent=slip, parenttype="Salary Slip", parentfield="deductions", idx=idx,
+                salary_component="Loan Deduction", employee_loan=loan, amount=amount)
+        filters = dict(PERIOD, view=employee_loan_analysis.DETAILS, employee=EMP)
+
+        columns, data = employee_loan_analysis.execute(frappe._dict(filters))
+        self.assertEqual(columns[-1]["fieldname"], "advance")
+        self.assertEqual([row[8] for row in data], ["", first, ""])
+
+        columns, data = employee_loan_analysis.execute(frappe._dict(filters, loan_wise=1))
+        self.assertEqual([col["fieldname"] for col in columns], ["posting_date", "advance", "doc", "doc_no",
+            "opening", "given", "repaid", "closing", "salary_detail"])
+        self.assertEqual([row[1:] for row in data], [
+            [first, "Opening Balance", "", 1000, "", "", "", ""],
+            [first, "Salary Slip", slip, 1000, None, 800, 200, 500],
+            [first, "Closing Balance", "", 1000, None, 800, 200, ""],
+            [second, "Opening Balance", "", 600, "", "", "", ""],
+            [second, "Salary Slip", slip, 600, None, None, 600, 300],
+            [second, "Closing Balance", "", 600, None, None, 600, ""],
+            ["", "Total", "", 1600, None, 800, 800, ""]])
+
     def test_employee_loan_analysis_show_options(self):
         """Existing Loans lists the employees with a Closing balance. Transactions in Period lists the employees with
         a loan given or deducted in the period, also when the loan is repaid (Closing 0). The default is Existing Loans."""

@@ -28,19 +28,34 @@ def execute(filters=None):
 	if filters.view == DETAILS:
 		if filters.employee not in employees:
 			frappe.throw("Not permitted to read Employee {0}".format(filters.employee), frappe.PermissionError)
-		data = get_details(filters, employees[filters.employee])
+		employee = employees[filters.employee]
+		data = get_loan_wise(filters, employee.name) if filters.loan_wise else get_details(filters, employee)
 	else:
 		data = get_summary(filters, employees, only_left)
 	return get_columns(filters), [blank_zeros(row) for row in data]
 
 
 def get_columns(filters):
+	if filters.view == DETAILS and filters.loan_wise:
+		return [
+			{"label": "Posting Date", "fieldname": "posting_date", "fieldtype": "Date", "width": 90},
+			{"label": "Loan", "fieldname": "advance", "fieldtype": "Link", "options": "Employee Advance", "width": 140},
+			{"label": "Document", "fieldname": "doc", "width": 120},
+			{"label": "Document No", "fieldname": "doc_no", "fieldtype": "Dynamic Link", "options": "doc", "width": 170},
+			{"label": "Opening Balance", "fieldname": "opening", "fieldtype": "Currency", "width": 110},
+			{"label": "Given", "fieldname": "given", "fieldtype": "Currency", "width": 100},
+			{"label": "Repaid", "fieldname": "repaid", "fieldtype": "Currency", "width": 100},
+			{"label": "Closing Balance", "fieldname": "closing", "fieldtype": "Currency", "width": 110},
+			{"label": "Salary Detail", "fieldname": "salary_detail", "fieldtype": "Currency", "width": 100},
+		]
 	if filters.view == DETAILS:
 		return [
 			"Posting Date:Date:80", "Employee:Link/Employee:100", "Employee Name::180",
 			"Loan Given:Currency:100", "Loan Deducted:Currency:100", "Balance:Currency:100",
 			{"label": "Document", "fieldname": "doc", "width": 120},
 			{"label": "Document No", "fieldname": "doc_no", "fieldtype": "Dynamic Link", "options": "doc",
+				"width": 150},
+			{"label": "Employee Advance", "fieldname": "advance", "fieldtype": "Link", "options": "Employee Advance",
 				"width": 150},
 		]
 	columns = [("employee", "Employee", "Link", "Employee", 100), ("employee_name", "Employee Name", "Data", None, 180),
@@ -141,14 +156,68 @@ def get_summary(filters, employees, only_left):
 def get_details(filters, employee):
 	"""Opening balance, the GL rows of the period with a running balance, and the closing balance"""
 	opening, given, deducted, _pending = get_balances(filters, employee.name).get(employee.name, (0, 0, 0, []))
-	query, gl = loan_gl("posting_date", "debit", "credit", "voucher_type", "voucher_no", employee=employee.name)
+	query, gl = loan_gl("posting_date", "debit", "credit", "voucher_type", "voucher_no", "against_voucher",
+		employee=employee.name)
 	rows = (query.where(gl.posting_date.between(filters.from_date, filters.to_date))
 		.orderby(gl.posting_date).orderby(gl.creation).run())
 	balance = opening
-	data = [[filters.from_date, "", "Opening Balance", "", "", opening, "", ""]]
-	for posting_date, debit, credit, voucher_type, voucher_no in rows:
+	data = [[filters.from_date, "", "Opening Balance", "", "", opening, "", "", ""]]
+	for posting_date, debit, credit, voucher_type, voucher_no, advance in rows:
 		balance += flt(debit) - flt(credit)
 		data.append([posting_date, employee.name, employee.employee_name, flt(debit), flt(credit), balance,
-			voucher_type, voucher_no])
-	data.append([filters.to_date, "", "Closing Balance", given, deducted, opening + given - deducted, "", ""])
+			voucher_type, voucher_no, advance])
+	data.append([filters.to_date, "", "Closing Balance", given, deducted, opening + given - deducted, "", "", ""])
 	return data
+
+
+def get_loan_wise(filters, employee):
+	"""
+	Each loan of the employee: an Opening Balance row, 1 row per JV or Salary Slip of the period with the loan's
+	balance before and after it, and a Closing Balance row; a Total at the end. A loan shows when it has a
+	balance at From Date or To Date, or a row in the period. Salary Detail is what the slip deducted for the loan:
+	the slip reads it, ERPNext reads the GL, so a slip row where it differs from Repaid has its GL credit on a
+	wrong loan (red in the .js file). 2 queries.
+	"""
+	query, gl = loan_gl("against_voucher", "posting_date", "debit", "credit", "voucher_type", "voucher_no",
+		employee=employee)
+	from_date, loans = getdate(filters.from_date), {}
+	for advance, posting_date, debit, credit, voucher_type, voucher_no in (query
+			.where(gl.posting_date <= filters.to_date).orderby(gl.posting_date).orderby(gl.creation).run()):
+		loan = loans.setdefault(advance, frappe._dict(given_on=posting_date, opening=0, rows=[]))
+		if getdate(posting_date) < from_date:
+			loan.opening += flt(debit) - flt(credit)
+		else:
+			loan.rows.append([posting_date, voucher_type, voucher_no, flt(debit), flt(credit)])
+	deductions = get_slip_deductions(filters, employee, list(loans))
+	data, totals = [], [0, 0, 0, 0]
+	for advance, loan in sorted(loans.items(), key=lambda item: (getdate(item[1].given_on), item[0])):
+		in_gl = {row[2] for row in loan.rows if row[1] == "Salary Slip"}
+		loan.rows += [[posting_date, "Salary Slip", slip, 0, 0] for (slip, name), (posting_date, _amount)
+			in deductions.items() if name == advance and slip not in in_gl]
+		if not (flt(loan.opening, 2) or loan.rows):
+			continue
+		balance, given, repaid = loan.opening, 0, 0
+		data.append([filters.from_date, advance, "Opening Balance", "", loan.opening, "", "", "", ""])
+		for posting_date, voucher_type, voucher_no, debit, credit in sorted(loan.rows, key=lambda row: getdate(row[0])):
+			salary_detail = deductions.get((voucher_no, advance), (None, 0))[1] if voucher_type == "Salary Slip" else ""
+			data.append([posting_date, advance, voucher_type, voucher_no, balance, debit, credit,
+				balance + debit - credit, salary_detail])
+			balance, given, repaid = balance + debit - credit, given + debit, repaid + credit
+		data.append([filters.to_date, advance, "Closing Balance", "", loan.opening, given, repaid, balance, ""])
+		totals = [total + value for total, value in zip(totals, (loan.opening, given, repaid, balance))]
+	if data:
+		data.append(["", "", "Total", "", *totals, ""])
+	return data
+
+
+def get_slip_deductions(filters, employee, loans):
+	"""{(slip, loan): (posting date, amount)} of the Salary Detail loan rows of the submitted slips in the period"""
+	if not loans:
+		return {}
+	slip, detail = frappe.qb.DocType("Salary Slip"), frappe.qb.DocType("Salary Detail")
+	rows = (frappe.qb.from_(detail).join(slip).on(detail.parent == slip.name)
+		.select(slip.name, detail.employee_loan, slip.posting_date, Sum(detail.amount))
+		.where((slip.docstatus == 1) & (slip.employee == employee) & (detail.parenttype == "Salary Slip")
+			& slip.posting_date.between(filters.from_date, filters.to_date) & detail.employee_loan.isin(loans))
+		.groupby(slip.name, detail.employee_loan, slip.posting_date)).run()
+	return {(name, loan): (posting_date, flt(amount)) for name, loan, posting_date, amount in rows}

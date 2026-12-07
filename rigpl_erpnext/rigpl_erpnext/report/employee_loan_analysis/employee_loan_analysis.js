@@ -53,6 +53,12 @@ frappe.query_reports["Employee Loan Analysis"] = {
 			"default": "Employees with Existing Loans (Active Balances)",
 			"reqd": 1
 		},
+		{
+			"fieldname": "loan_wise",
+			"label": __("Show Loan-wise Details"),
+			"fieldtype": "Check",
+			"depends_on": "eval:doc.view == 'Details of 1 Employee'"
+		},
 	],
 	// A summary row of an employee who left on or before To Date and still has a Closing balance is red.
 	// The same rule orders these rows first in the .py file.
@@ -61,6 +67,10 @@ frappe.query_reports["Employee Loan Analysis"] = {
 		if (column && column.fieldname === "pending_advances" && value) {
 			// 1 link for each pending Employee Advance; the value is the names joined by ", "
 			html = value.split(", ").map(name => frappe.utils.get_form_link("Employee Advance", name, true)).join(", ");
+		}
+		// Loan-wise slip row: the Salary Detail deduction is not the GL Repaid, so the GL credit is on a wrong loan
+		if (data && data.doc === "Salary Slip" && "salary_detail" in data && flt(data.salary_detail) !== flt(data.repaid)) {
+			return `<span style="color: red">${html}</span>`;
 		}
 		const to_date = frappe.query_report.get_filter_value("to_date");
 		if (data && data.relieving_date && data.relieving_date <= to_date && flt(data.closing)) {
