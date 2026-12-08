@@ -2,6 +2,7 @@
 Alt text for website images (#267). The first source found wins:
 the alt text set in that place, the newest "Alt:" comment on the File, a readable file name,
 and the image alt template of the SEO Rule. A save blocks a new image that only has the last.
+A photo of a person has the name of the person in place of the last two.
 """
 from __future__ import annotations
 
@@ -46,6 +47,12 @@ ATTRIBUTE = r"""\s{}\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"""
 MARKDOWN_IMAGE = re.compile(r"""!\[([^\]]*)\]\(\s*([^)]*?)(?:\s+["'][^)]*["'])?\s*\)""")
 # a suffix that Frappe adds to a file name that exists
 HASH_SUFFIX = re.compile(r"[\s_-]*(?=[a-f]*\d)[0-9a-f]{6}$")
+# The core templates of /about and the blog write no alt attribute on photos of people, also in
+# v14 to v16 (checked 2026-12-08). Remove this and its functions when Frappe writes it.
+# an avatar of this size stands next to the name of its person
+SMALL_AVATAR = re.compile(r"""<img\b(?=[^>]*website-image-extra-small)(?![^>]*\salt=)""")
+# core writes this for a person with no photo
+NO_PHOTO = re.compile(r"""<img\b[^>]*\ssrc="None"[^>]*>""")
 
 
 def get_file_key(url: str) -> Optional[str]:
@@ -124,10 +131,45 @@ def add_alt(html: str, alts: Dict[str, str], fallback: str) -> str:
         if get_attribute(tag, "width") == "1":
             text = ""
         else:
-            text = alts.get(get_file_key(get_attribute(tag, "src"))) or fallback
+            src = get_attribute(tag, "src")
+            text = alts.get(get_file_key(src) or src) or fallback
         return '{} alt="{}"{}'.format(tag[:4], escape_html(text), tag[4:])
 
     return TAG.sub(replace, str(html))
+
+
+def hide_small_avatars(html: str) -> str:
+    """Marks the small avatars as decoration, because the name is in the text next to them."""
+    return SMALL_AVATAR.sub('<img alt="" role="presentation"', str(html))
+
+
+def fill_person_photos(html: str, people: Dict[str, str], fallback: str) -> str:
+    """`people` is {image address: name of the person}. A photo gets the "Alt:" comment of its
+    File, else the name. A failure is logged and leaves the HTML as it was."""
+    try:
+        filled = hide_small_avatars(NO_PHOTO.sub("", str(html)))
+        alts = get_file_alts([get_attribute(tag, "src") for tag in get_untagged(filled)])
+        keys = {url: get_file_key(url) for url in people if url}
+        comments = get_comment_alts([key for key in keys.values() if key])
+        for url, key in keys.items():
+            alts[key or url] = comments.get(key) or people[url]
+        return add_alt(filled, alts, fallback)
+    except Exception:
+        frappe.log_error(frappe.get_traceback(), "Image alt failed")
+        return html
+
+
+def fill_team_photos(doc, html: str) -> str:
+    """The team photos of /about."""
+    people = {row.image_link: row.full_name for row in doc.get("team_members") or []}
+    return fill_person_photos(html, people, doc.get("page_title") or "About Us")
+
+
+def fill_author_photo(blogger, html: str) -> str:
+    """The author photo and the avatars of a Blog Post page."""
+    blogger = blogger or {}
+    name = blogger.get("full_name") or ""
+    return fill_person_photos(html, {blogger.get("avatar"): name}, name)
 
 
 def has_page_slideshow(context) -> bool:
@@ -173,6 +215,9 @@ def fill_page(context, values: dict, fallback: str) -> None:
 
     for key, html in pages.items():
         values[key] = add_alt(html, alts, fallback)
+    # the rows of /blog and of a Blog Category
+    if isinstance(context.get("result"), list):
+        values["result"] = [hide_small_avatars(row) for row in context.get("result")]
     if has_page_slideshow(context):
         add_slideshow_alt(context, values, fallback)
     if not item:

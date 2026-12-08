@@ -4,6 +4,8 @@ Add a handler to PAGE_HANDLERS for each doctype page that RIGPL changes (issue #
 """
 from __future__ import annotations
 
+from functools import partial
+
 import frappe
 from frappe.utils import escape_html
 
@@ -13,6 +15,7 @@ from rigpl_erpnext.website_rigpl.catalog import cap_product_info
 ITEM_TEMPLATE_PAGE = "rigpl_erpnext/templates/generators/rigpl_item_template.html"
 ITEM_PAGE = "rigpl_erpnext/templates/generators/rigpl_item.html"
 ITEM_GROUP_PAGE = "rigpl_erpnext/templates/generators/rigpl_item_group.html"
+BLOG_POST_PAGE = "rigpl_erpnext/templates/generators/rigpl_blog_post.html"
 
 
 def update_website_context(context) -> dict | None:
@@ -243,4 +246,16 @@ def add_template_breadcrumb(parents: list, template: str) -> list | None:
     return list(parents) + [{"name": web_item.web_item_name or template, "route": web_item.route}]
 
 
-PAGE_HANDLERS = {"Website Item": website_item_context, "Item Group": item_group_context}
+def blog_post_context(context) -> dict:
+    """Core's page, with an alt text on the author photo and the avatars."""
+    from rigpl_erpnext.website_rigpl.seo.images import fill_author_photo
+
+    fill_photos = partial(fill_author_photo, context.get("blogger_info"))
+    return {"template": BLOG_POST_PAGE, "fill_photos": fill_photos}
+
+
+PAGE_HANDLERS = {
+    "Website Item": website_item_context,
+    "Item Group": item_group_context,
+    "Blog Post": blog_post_context,
+}

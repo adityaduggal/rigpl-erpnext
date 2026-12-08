@@ -115,6 +115,12 @@ To set an alt text for an image everywhere, open its **File** and add the commen
 - The **Image Description** of a Website Item wins over the comment of its image. Empty: the comment is used. A Website Item with a **Slideshow** shows the slide images: the slide **Heading** wins over the comment.
 - If a page still shows the old text, save **Website Settings**, or run `bench --site <site> clear-website-cache`.
 
+## Photos of people
+
+A team photo on `/about` and the author photo of a Blog Post use the `Alt:` comment of the File. With no comment, the alt text is the name of the person. The file name is not used.
+
+The small avatars next to a name, on `/blog` and below a post, are decoration: `alt=""`.
+
 ## Image check
 
 When you save a Web Page, Blog Post, Website Slideshow, Website Item, Item Group, Website Settings, Contact Us Settings or About Us Settings:

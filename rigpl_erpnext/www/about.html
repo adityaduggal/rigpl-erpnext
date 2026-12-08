@@ -1,0 +1,4 @@
+{# Core writes no alt attribute on the team photos (checked up to v16). Delete with about.py when it does. #}
+{% extends "frappe/www/about.html" %}
+
+{% block page_content %}{{ fill_photos(super()) }}{% endblock %}

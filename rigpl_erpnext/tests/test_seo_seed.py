@@ -537,6 +537,28 @@ class TestImages(SeedTestCase):
         doc.flags.ignore_permissions = True
         images.validate_images(doc)
 
+    def test_team_photo_gets_the_comment_else_the_name(self):
+        self.add_file("/files/_p1.png", "Alt: Founder")
+        team = [
+            frappe._dict(image_link="/files/_p1.png", full_name="One"),
+            frappe._dict(image_link="/files/_p2 low res.png", full_name="Two"),
+            frappe._dict(image_link="https://example.com/3.png", full_name="Three"),
+        ]
+        html = "".join('<img src="{}">'.format(row.image_link) for row in team) + '<img src="None">'
+        filled = images.fill_team_photos(frappe._dict(team_members=team), html)
+        self.assertEqual(re.findall('alt="([^"]*)"', filled), ["Founder", "Two", "Three"])
+        self.assertNotIn('src="None"', filled)
+
+    def test_small_avatars_are_decoration(self):
+        html = '<img class="avatar website-image-extra-small" src="/files/a.png">'
+        values = {}
+        images.fill_page(frappe._dict(result=[html]), values, "Page")
+        self.assertIn('<img alt="" role="presentation" class=', values["result"][0])
+        blogger = {"avatar": "/private/files/b.png", "full_name": "Writer"}
+        filled = images.fill_author_photo(blogger, html + '<img src="/private/files/b.png">')
+        self.assertIn('<img alt="" role="presentation" class=', filled)
+        self.assertIn('<img alt="Writer" src="/private/files/b.png">', filled)
+
     def test_meta_image_address_is_encoded(self):
         web_context = frappe._dict(path="x", metatags={"image": "/files/a b.png"})
         tags = meta.build_meta(web_context, None, [])["metatags"]

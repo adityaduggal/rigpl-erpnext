@@ -1,0 +1,4 @@
+{# Core writes no alt attribute on the author photo (checked up to v16). Delete when it does. #}
+{% extends "frappe/website/doctype/blog_post/templates/blog_post.html" %}
+
+{% block page_content %}{{ fill_photos(super()) }}{% endblock %}
