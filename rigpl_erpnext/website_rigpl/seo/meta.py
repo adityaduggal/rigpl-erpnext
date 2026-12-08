@@ -109,6 +109,14 @@ def clear_caches() -> None:
     clear_cache()
 
 
+def clear_cache_on_phrase_change(doc, method=None) -> None:
+    """The pages below an Item Group or a template product show its search phrase too."""
+    before = doc.get_doc_before_save()
+    old = before.get("search_phrase") if before else None
+    if (old or "") != (doc.get("search_phrase") or ""):
+        clear_cache()
+
+
 class PageMeta:
     def __init__(self, web_context: dict, rule, errors: List[BuildError]):
         self.context = web_context

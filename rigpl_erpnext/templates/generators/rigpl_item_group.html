@@ -54,5 +54,8 @@
 
 		</div>
 	</div>
+	{%- if search_phrase_line %}
+	<p class="search-phrases text-muted mt-4">{{ search_phrase_line | e }}</p>
+	{%- endif %}
 </div>
 {% endblock %}

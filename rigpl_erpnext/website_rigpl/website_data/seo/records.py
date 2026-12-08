@@ -12,6 +12,31 @@ PRODUCT_TITLE = (
     "{% set full = name ~ ' | ' ~ site.brand %}"
     "{{ full if full | length <= 60 else name }}"
 )
+# The phrases that fit before the text, else the most specific one: the limit then cuts the text
+PHRASE_LEAD = (
+    "{% set lead = SOURCE.search_phrases | fit_phrases(158 - tail | length)"
+    " or SOURCE.search_phrases | first | default('') %}"
+    "{% if lead %}{{ lead[:1] | upper ~ lead[1:] }}: {{ tail }}{% else %}"
+)
+PRODUCT_DESCRIPTION = (
+    "{% set tail = item.name ~ ' from ' ~ site.brand ~ '.' %}"
+    + PHRASE_LEAD.replace("SOURCE", "item")
+    + "Buy {{ item.name }} from {{ site.brand }}. Category: {{ item.category }}.{% endif %}"
+)
+CATEGORY_DESCRIPTION = (
+    "{% set tail = (category.description | "
+    + HTML_TO_TEXT
+    + ") or (category.name ~ ' from ' ~ site.brand ~ '.') %}"
+    + PHRASE_LEAD.replace("SOURCE", "category")
+    + "{{ tail }}{% endif %}"
+)
+CATEGORY_TITLE = (
+    "{% set base = category.name ~ ' | ' ~ site.brand %}"
+    "{% set full = category.name ~ ' | ' ~ (category.search_phrases | first | default(''))"
+    " ~ ' | ' ~ site.brand %}"
+    "{{ full if category.search_phrases and full | length <= 60 else base }}"
+)
+PHRASE_ALT = "{% if SOURCE.search_phrases %}{{ SOURCE.search_phrases[0] }}: {% endif %}{{ page.h1 }}"
 
 
 def expression(name, value, **extra):
@@ -548,17 +573,17 @@ SEO_RULES = [
         "Website Item",
         ["Product Group", "Product"],
         title_template=PRODUCT_TITLE,
-        description_template="Buy {{ item.name }} from {{ site.brand }}. Category: {{ item.category }}.",
+        description_template=PRODUCT_DESCRIPTION,
+        image_alt_template=PHRASE_ALT.replace("SOURCE", "item"),
         og_type_template="product",
     ),
     rule(
         "Item Group pages",
         "Item Group",
         ["Collection Page"],
-        title_template="{{ category.name }} | {{ site.brand }}",
-        description_template="{{ (category.description | "
-        + HTML_TO_TEXT
-        + ") or (category.name ~ ' from ' ~ site.brand ~ '.') }}",
+        title_template=CATEGORY_TITLE,
+        description_template=CATEGORY_DESCRIPTION,
+        image_alt_template=PHRASE_ALT.replace("SOURCE", "category"),
         image_template="{{ category.image }}",
         og_type_template="website",
     ),

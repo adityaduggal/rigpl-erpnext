@@ -212,7 +212,21 @@ def log_seo_failure(context) -> None:
 
 
 def item_group_context(context) -> dict:
-    return {"template": ITEM_GROUP_PAGE}
+    values = {"template": ITEM_GROUP_PAGE}
+    add_phrase_line(context, values, context.doc.get("name"))
+    return values
+
+
+def add_phrase_line(context, values: dict, item_group: str, web_item=None) -> None:
+    """A failure is logged and leaves the page without the line."""
+    try:
+        from rigpl_erpnext.website_rigpl.seo.context import build_phrase_line, get_search_phrases
+
+        line = build_phrase_line(get_search_phrases(item_group, web_item))
+        if line:
+            values["search_phrase_line"] = line
+    except Exception:
+        log_seo_failure(context)
 
 
 def website_item_context(context) -> dict:
@@ -220,10 +234,11 @@ def website_item_context(context) -> dict:
     Any other Website Item shows ERPNext's page without microdata (#265), with the stock capped
     (#127). A variant's breadcrumb ends with its template (#104).
     """
+    values = {"template": ITEM_TEMPLATE_PAGE if context.doc.get("has_variants") else ITEM_PAGE}
+    add_phrase_line(context, values, context.doc.get("item_group"), context.doc)
     if context.doc.get("has_variants"):
-        return {"template": ITEM_TEMPLATE_PAGE}
+        return values
 
-    values = {"template": ITEM_PAGE}
     shopping_cart = context.get("shopping_cart")
     if shopping_cart and shopping_cart.get("product_info"):
         product_info = cap_product_info(shopping_cart["product_info"])

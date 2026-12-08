@@ -18,7 +18,7 @@ from ..compat import get_ecommerce
 from ...utils.item_attribute_utils import get_template_attributes
 from .locations import get_locations
 from .organization import get_organization, get_public_url
-from .sandbox import abs_url, plain_text
+from .sandbox import abs_url, plain_text, render_text
 
 PREVIEW_FLAG = "rigpl_seo_preview"
 MISSING = object()
@@ -27,6 +27,7 @@ POST_COUNT_FIELD = "blog_count"
 # above this number of variants, a variant has only its address and its code
 DEFAULT_VARIANT_LIMIT = 200
 SCHEMA = "https://schema.org/"
+DEFAULT_PHRASE_LINE = "Part of our range of {{ phrases }}."
 
 
 def build_variables(web_context: dict, shown_title: str = None) -> dict:
@@ -74,7 +75,40 @@ def make_category(doc) -> dict:
         "name": doc.get("name"),
         "description": doc.get("description") or "",
         "image": get_public_url(doc.get("image")),
+        "search_phrases": get_search_phrases(doc.get("name")),
     }
+
+
+def get_search_phrases(item_group: str, web_item=None) -> list:
+    """Most specific first, without duplicates: the Website Item, its template, the Item Group,
+    then each parent group."""
+    phrases = []
+    if web_item:
+        phrases.append(web_item.get("search_phrase"))
+        template = web_item.get("variant_of")
+        if template:
+            phrases.append(frappe.db.get_value("Website Item", {"item_code": template}, "search_phrase"))
+    if item_group:
+        rows = frappe.db.sql(
+            """select parent.search_phrase from `tabItem Group` node
+            join `tabItem Group` parent on parent.lft <= node.lft and parent.rgt >= node.rgt
+            where node.name = %s order by parent.lft desc""",
+            item_group,
+        )
+        phrases += [row[0] for row in rows]
+    unique = {}
+    for phrase in filter(None, (plain_text(phrase) for phrase in phrases)):
+        unique.setdefault(phrase.lower(), phrase)
+    return list(unique.values())
+
+
+def build_phrase_line(phrases: list) -> str:
+    """The sentence with all search phrases that a product or category page shows."""
+    if not phrases:
+        return ""
+    joined = " and ".join(filter(None, [", ".join(phrases[:-1]), phrases[-1]]))
+    settings = frappe.get_cached_doc("SEO Settings", "SEO Settings")
+    return render_text(settings.get("search_phrase_line") or DEFAULT_PHRASE_LINE, {"phrases": joined})
 
 
 def get_catalog(doc) -> dict:
@@ -197,6 +231,7 @@ def make_item(doc, is_template: bool, properties: list) -> dict:
         # a space keeps the words of two HTML blocks apart
         "description": plain_text(description.replace("><", "> <")),
         "category": doc.get("item_group") or "",
+        "search_phrases": get_search_phrases(doc.get("item_group"), doc),
         "properties": properties,
         "varies_by": [],
         "parent": None,

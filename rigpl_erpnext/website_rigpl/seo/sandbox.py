@@ -87,6 +87,17 @@ def plain_text(value) -> str:
     return " ".join(strip_html_tags(str(value or "")).split())
 
 
+def fit_phrases(phrases: list, room: int) -> str:
+    """The first phrases that fit in `room` characters as a comma list. No phrase is cut."""
+    text = ""
+    for phrase in phrases:
+        longer = "{}, {}".format(text, phrase) if text else phrase
+        if len(longer) > room:
+            break
+        text = longer
+    return text
+
+
 def abs_url(value) -> str:
     """An absolute, URL-encoded address. An empty value stays empty."""
     url = str(value or "").strip()
@@ -100,7 +111,7 @@ def abs_url(value) -> str:
 def make_environment() -> ImmutableSandboxedEnvironment:
     environment = ImmutableSandboxedEnvironment(undefined=StrictUndefined)
     environment.globals.clear()
-    environment.filters.update(plain_text=plain_text, abs_url=abs_url)
+    environment.filters.update(plain_text=plain_text, abs_url=abs_url, fit_phrases=fit_phrases)
     return environment
 
 

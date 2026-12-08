@@ -17,6 +17,7 @@
   "variant_limit",
   "specs_heading",
   "variants_heading",
+  "search_phrase_line",
   "price_valid_days",
   "handling_days_min",
   "handling_days_max",
@@ -112,6 +113,12 @@
    "description": "The H2 above the variant table. Empty: no heading"
   },
   {
+   "fieldname": "search_phrase_line",
+   "fieldtype": "Data",
+   "label": "Search Phrase Line",
+   "description": "Jinja text that product and category pages show, with the variable phrases. Empty: Part of our range of {{ phrases }}."
+  },
+  {
    "fieldname": "price_valid_days",
    "fieldtype": "Int",
    "label": "Price Valid Days",
@@ -197,7 +204,7 @@
   }
  ],
  "links": [],
- "modified": "2026-11-28 23:59:50.000000",
+ "modified": "2026-12-08 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Website-RIGPL",
  "name": "SEO Settings",
