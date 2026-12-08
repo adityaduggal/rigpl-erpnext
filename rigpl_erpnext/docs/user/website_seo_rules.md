@@ -59,7 +59,7 @@ The system creates these rules one time after `migrate`. The button **Create Mis
 | Rule | Reference DocType | Title | Schema Template |
 |---|---|---|---|
 | `Product pages` | Website Item | See **Product titles** | `Product Group`, `Product` |
-| `Item Group pages` | Item Group | the Item Group and the brand | `Collection Page` |
+| `Item Group pages` | Item Group | the Item Group, the search phrase if it fits, and the brand | `Collection Page` |
 | `Web Pages` | Web Page | the H1 and the brand | none |
 | `Blog posts` | Blog Post | the H1 | `Blog Posting` |
 | `About page` | route `about` | no change | `About Page` |
@@ -86,6 +86,74 @@ The name of a variant has all its dimensions, for example `FØ:4.5 FL:24 SØ:6 O
 - A template product whose name is longer than 60 characters keeps its full name, so that two pages do not get the same title. To shorten one, add the key `title` to a **Website Route Meta** of its route.
 
 A rule that exists is never changed by the system. To get this title on a site that has the old rule, paste the text above into **Title Template** of `Product pages`.
+
+## Search phrases
+
+A search phrase is a group of words that a buyer types, for example `carbide end mills`. Set it one time in the field **Search Phrase** of an **Item Group** or a **Website Item**.
+
+A page collects each phrase, the most specific first, and drops a duplicate:
+
+1. Its own Website Item.
+2. The template Website Item of a variant.
+3. Its Item Group.
+4. Each parent Item Group.
+
+| Where the page shows them | What it uses |
+|---|---|
+| Description | The phrases that fit in 160 characters. If none fits, the first one, and the end of the text is cut. |
+| A sentence below the product details or the product list | All phrases. Change the sentence in **SEO Settings** > Search Phrase Line. |
+| Alt text of an image that has no other source | The first phrase and the H1. |
+| Title of a category page | The first phrase, only when the title has at most 60 characters. |
+
+The variables are `item.search_phrases` and `category.search_phrases`, each a list. The filter `fit_phrases(room)` joins the phrases that fit in `room` characters.
+
+Phrases do not use the `keywords` meta tag, because search engines do not rank by it. A page with its own **Meta Description** or **Website Route Meta** keeps that description.
+
+### Templates on a site that has the rules already
+
+A migrate does not change a rule that exists. Paste these texts into the rules.
+
+`Product pages`, **Description Template**:
+
+```
+{% set tail = item.name ~ ' from ' ~ site.brand ~ '.' %}{% set lead = item.search_phrases | fit_phrases(158 - tail | length) or item.search_phrases | first | default('') %}{% if lead %}{{ lead[:1] | upper ~ lead[1:] }}: {{ tail }}{% else %}Buy {{ item.name }} from {{ site.brand }}. Category: {{ item.category }}.{% endif %}
+```
+
+`Product pages`, **Image Alt Template**:
+
+```
+{% if item.search_phrases %}{{ item.search_phrases[0] }}: {% endif %}{{ page.h1 }}
+```
+
+`Item Group pages`, **Title Template**:
+
+```
+{% set base = category.name ~ ' | ' ~ site.brand %}{% set full = category.name ~ ' | ' ~ (category.search_phrases | first | default('')) ~ ' | ' ~ site.brand %}{{ full if category.search_phrases and full | length <= 60 else base }}
+```
+
+`Item Group pages`, **Description Template**:
+
+```
+{% set tail = (category.description | replace('><', '> <') | striptags) or (category.name ~ ' from ' ~ site.brand ~ '.') %}{% set lead = category.search_phrases | fit_phrases(158 - tail | length) or category.search_phrases | first | default('') %}{% if lead %}{{ lead[:1] | upper ~ lead[1:] }}: {{ tail }}{% else %}{{ tail }}{% endif %}
+```
+
+`Item Group pages`, **Image Alt Template**:
+
+```
+{% if category.search_phrases %}{{ category.search_phrases[0] }}: {% endif %}{{ page.h1 }}
+```
+
+### Good and bad habits
+
+| Topic | Good | Bad |
+|---|---|---|
+| Phrase | `carbide end mills` | `carbide end mills, best end mill, end mill price, buy end mill` |
+| Levels | Parent: `solid carbide cutting tools`. Child: `carbide end mills`. | The same phrase again on each child |
+| Truth | A phrase that describes each product below | `HSS end mills` on a carbide group, or a competitor brand |
+| Words | Words that a buyer types | Internal codes such as `CR01 series` |
+| Length | 2 to 5 words | A full sentence |
+| Category description | Real text on materials, sizes and uses | One paragraph copied to all categories |
+| Visibility | Text that the visitor can read | Hidden text, or white text on white |
 
 ## A rule for a group of routes
 

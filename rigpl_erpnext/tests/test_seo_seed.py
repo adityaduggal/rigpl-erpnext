@@ -12,7 +12,7 @@ from rigpl_erpnext.website_rigpl import item_page
 from rigpl_erpnext.website_rigpl.doctype.seo_settings.seo_settings import create_records
 from rigpl_erpnext.website_rigpl.seo import builder, context, images, locations, meta, organization
 from rigpl_erpnext.website_rigpl.doctype.seo_settings import seo_settings
-from rigpl_erpnext.website_rigpl.seo.sandbox import render_text
+from rigpl_erpnext.website_rigpl.seo.sandbox import fit_phrases, render_text
 from rigpl_erpnext.website_rigpl.website_data.seo import importer, records
 from rigpl_erpnext.website_rigpl.website_data.seo.records import HOME_RULE, SCHEMA_TEMPLATES, SEO_RULES
 from rigpl_erpnext.www import llms
@@ -95,8 +95,11 @@ class TestAdapter(SeedTestCase):
         category = frappe._dict(doctype="Item Group", name="Drills", image="/private/files/a.png")
         item = context.build_variables(frappe._dict(path="x", doc=product))["item"]
         self.assertEqual((item["name"], item["category"]), ("_Test Drill", "Drills"))
-        values = context.build_variables(frappe._dict(path="x", doc=category))
-        self.assertEqual(values["category"], {"name": "Drills", "description": "", "image": ""})
+        # the site can have its own phrase on this group
+        with patch.object(context, "get_search_phrases", return_value=["drills"]):
+            values = context.build_variables(frappe._dict(path="x", doc=category))
+        expected = {"name": "Drills", "description": "", "image": "", "search_phrases": ["drills"]}
+        self.assertEqual(values["category"], expected)
         self.assertEqual(values["item"], {})
 
 
@@ -808,6 +811,82 @@ class TestLocations(SeedTestCase):
         business = [n for n in graph["@graph"] if n["@type"] == "LocalBusiness"]
         self.assertEqual(len(business), 1)
         self.assertTrue(business[0]["name"] and business[0]["address"])
+
+
+def rule_template(name, field):
+    return next(row[field] for row in SEO_RULES if row["rule_name"] == name)
+
+
+class TestSearchPhrases(SeedTestCase):
+    """Search phrases of a page, from itself and from everything above it."""
+
+    def setUp(self):
+        groups = frappe.get_all(
+            "Item Group", filters={"is_group": 0}, fields=["name", "parent_item_group"], limit=1
+        )
+        self.group, self.parent = groups[0].name, groups[0].parent_item_group
+        bounds = frappe.db.get_value("Item Group", self.group, ["lft", "rgt"], as_dict=True)
+        filters = {"lft": ["<=", bounds.lft], "rgt": [">=", bounds.rgt]}
+        for name in frappe.get_all("Item Group", filters=filters, pluck="name"):
+            self.set_group(name, None)
+
+    def set_group(self, name, phrase):
+        frappe.db.set_value("Item Group", name, "search_phrase", phrase)
+
+    def test_most_specific_first_without_duplicates(self):
+        self.set_group(self.parent, "cutting tools")
+        self.set_group(self.group, "end mills")
+        web_item = frappe._dict(search_phrase="End Mills")
+        self.assertEqual(context.get_search_phrases(self.group, web_item), ["End Mills", "cutting tools"])
+
+    def test_no_phrase_gives_an_empty_list(self):
+        self.assertEqual(context.get_search_phrases(self.group), [])
+
+    def test_variant_gets_the_phrase_of_its_template(self):
+        template = frappe.db.get_value("Website Item", {"has_variants": 1}, ["name", "item_code"], as_dict=True)
+        if not template:
+            self.skipTest("The site has no template Website Item")
+        frappe.db.set_value("Website Item", template.name, "search_phrase", "flat end mills")
+        self.set_group(self.group, "end mills")
+        web_item = frappe._dict(variant_of=template.item_code)
+        self.assertEqual(context.get_search_phrases(self.group, web_item), ["flat end mills", "end mills"])
+
+    def test_only_whole_phrases_fit(self):
+        phrases = ["flat end mills", "end mills", "tools"]
+        self.assertEqual(fit_phrases(phrases, 25), "flat end mills, end mills")
+        self.assertEqual(fit_phrases(phrases, 20), "flat end mills")
+        self.assertEqual(fit_phrases(phrases, 5), "")
+
+    def test_product_description_with_and_without_phrases(self):
+        template = rule_template("Product pages", "description_template")
+        item = {"name": "Mill 6", "category": "Mills", "search_phrases": []}
+        variables = {"item": item, "site": {"brand": "Brand"}}
+        self.assertEqual(render_text(template, variables), "Buy Mill 6 from Brand. Category: Mills.")
+        item["search_phrases"] = ["end mills", "tools"]
+        self.assertEqual(render_text(template, variables), "End mills, tools: Mill 6 from Brand.")
+
+    def test_long_category_description_keeps_the_first_phrase(self):
+        category = {"name": "Mills", "description": "word " * 40, "search_phrases": ["end mills"]}
+        variables = {"category": category, "site": {"brand": "Brand"}}
+        template = rule_template("Item Group pages", "description_template")
+        self.assertTrue(render_text(template, variables).startswith("End mills: word"))
+
+    def test_category_title_takes_a_phrase_only_when_it_fits(self):
+        template = rule_template("Item Group pages", "title_template")
+        category = {"name": "Mills", "search_phrases": []}
+        variables = {"category": category, "site": {"brand": "Brand"}}
+        self.assertEqual(render_text(template, variables), "Mills | Brand")
+        category["search_phrases"] = ["end mills"]
+        self.assertEqual(render_text(template, variables), "Mills | end mills | Brand")
+        category["search_phrases"] = ["x" * 60]
+        self.assertEqual(render_text(template, variables), "Mills | Brand")
+
+    def test_visible_line(self):
+        self.assertEqual(context.build_phrase_line([]), "")
+        frappe.db.set_value("SEO Settings", None, "search_phrase_line", "")
+        frappe.clear_document_cache("SEO Settings", "SEO Settings")
+        line = context.build_phrase_line(["a", "b", "c"])
+        self.assertEqual(line, "Part of our range of a, b and c.")
 
 
 class TestSettingsGuide(SeedTestCase):

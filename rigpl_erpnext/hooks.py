@@ -239,7 +239,10 @@ doc_events = {
             "rigpl_erpnext.rigpl_erpnext.validations.item_group.validate",
             "rigpl_erpnext.website_rigpl.seo.images.validate_images",
         ],
-        "on_update": "rigpl_erpnext.rigpl_erpnext.validations.item_group.on_update",
+        "on_update": [
+            "rigpl_erpnext.rigpl_erpnext.validations.item_group.on_update",
+            "rigpl_erpnext.website_rigpl.seo.meta.clear_cache_on_phrase_change",
+        ],
     },
     "Item Price": {
         "validate": "rigpl_erpnext.rigpl_erpnext.validations.item_price.validate",
@@ -355,7 +358,10 @@ doc_events = {
             "rigpl_erpnext.website_rigpl.route_sync.website_item_validate",
             "rigpl_erpnext.website_rigpl.seo.images.validate_images",
         ],
-        "on_update": "rigpl_erpnext.website_rigpl.route_sync.website_item_on_update",
+        "on_update": [
+            "rigpl_erpnext.website_rigpl.route_sync.website_item_on_update",
+            "rigpl_erpnext.website_rigpl.seo.meta.clear_cache_on_phrase_change",
+        ],
     },
     "Workstation": {
         "validate": "rigpl_erpnext.manufacturing_rigpl.validations.workstation.validate"

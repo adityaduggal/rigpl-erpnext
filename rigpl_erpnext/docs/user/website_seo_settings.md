@@ -132,6 +132,7 @@ Some spreadsheet programs change `09:00` to another form. Open the saved file in
 | Variant Limit | A template product with more variants than this gives only the address and item code of each variant. | 200 |
 | Specifications Heading | Heading above the common specifications of a template product page. | No heading. |
 | Variants Heading | Heading above the variant table. | No heading. |
+| Search Phrase Line | The sentence with the search phrases on product and category pages, with `{{ phrases }}`. | `Part of our range of {{ phrases }}.` |
 | Price Valid Days | A price with no **Valid Upto** date is shown as valid for this number of days from today. | No date. |
 | Handling Days (Min and Max) | Days to dispatch an order. | No handling time, if Max is empty. |
 | Transit Days (Min and Max) | Days from dispatch to delivery. | No transit time, if Max is empty. |

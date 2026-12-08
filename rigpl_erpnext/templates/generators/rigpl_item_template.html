@@ -28,6 +28,9 @@
 
 		{{ web_block("RIGPL Variant Table", values={"website_item": doc.name},
 			add_container=0, add_top_padding=0, add_bottom_padding=0) }}
+		{%- if search_phrase_line %}
+		<p class="search-phrases text-muted mt-4">{{ search_phrase_line | e }}</p>
+		{%- endif %}
 	</div>
 </div>
 
