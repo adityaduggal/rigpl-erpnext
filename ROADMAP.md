@@ -93,6 +93,19 @@ All phases: #303 (secret scan) and adityaduggal/rohit-common#47 (Bouncify API ke
 | Employee identity | Phase 1: scan or pick the ID. Later: USB fingerprint reader. |
 | Lockdown | Built-in Windows features. No security software of our own. |
 
+## Windows administrator accounts (phase 5)
+
+- No generic or shared administrator account. Disable the built-in Administrator.
+- Each approved System Manager has a named Windows administrator account with its own password.
+- These accounts are disabled until ERPNext gives a grant with an expiry. A local emergency account stays, with its password in safe custody.
+- Each computer has its own random administrator password. ERPNext keeps it encrypted, in production only.
+- Only an approved System Manager can read a password. ERPNext records who read it, when and why.
+- After a password is read or shared, for example for local debugging, ERPNext changes it at a set later time. It also changes each password on a schedule.
+- ERPNext keeps the old password until the station confirms the new one. An offline station changes it when it connects.
+- The station sends sign-ins and administrator actions to ERPNext.
+- Use BitLocker, a BIOS password and no USB boot.
+- Limit: a Windows administrator can always get to a file on that computer. These controls show who did it, and make the access short. They do not make it impossible.
+
 ## Public or private
 
 This repository is public. Secrets stay in Windows Credential Manager.
