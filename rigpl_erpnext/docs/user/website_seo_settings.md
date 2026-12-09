@@ -123,6 +123,21 @@ area_served,India;Nepal
 - To change the hours, attach a new file. The newest file is used. Remove the old one to avoid confusion.
 - With no file, the location has no opening hours.
 
+## Location photos
+
+A location can have photos. They show as the `image` of the location, and the photos of the primary location are also the `image` of the company.
+
+1. Open the **Address** of the location.
+2. Click **Attach File** and select the image. The file must be public. Use `jpg`, `jpeg`, `png` or `webp`.
+3. Name the file `photo_<address name>_<N>.jpg`. N is a number from 1 to 99. The photos show in the order of N.
+
+For the address `BGH-653`, the first photo is `photo_BGH-653_1.jpg` and the second is `photo_BGH-653_2.jpg`.
+
+- Write the `_` before N. Without it, `BGH-65` and `BGH-653` can mix their photos.
+- An upload with a wrong name, or a private file, stops. The message gives the rule.
+- With no photo, a location and the company use the logo.
+- A Schema Template reads the photos as `row.photos` (a location) and `site.organization.photos` (the primary location).
+
 Some spreadsheet programs change `09:00` to another form. Open the saved file in a text editor and check it.
 
 ## Products and Offers

@@ -36,3 +36,22 @@ The audit opens each page of the sitemap as a visitor who is not logged in, and 
 ## Filters
 
 **Fault Type** shows one kind of fault. **Page Type** shows the pages of one document type.
+
+## Errors of Semrush and Google
+
+The audit above checks the pages of the site. Semrush and the Google Rich Results Test check the markup with their own rules. Use this table to find the correction. An error that stops a rich result comes first. A warning that says optional comes last.
+
+| Message | Meaning | Correct it in |
+|---|---|---|
+| `A value for the returnPolicyCountry field is required` | The `MerchantReturnPolicy` has no `returnPolicyCountry`. | The `Return Policy` Schema Template: a row `returnPolicyCountry` with `row.country`. Keep `applicableCountry`. |
+| `Missing field 'image' (optional)` on a local business | The markup has no photo. | Attach `photo_<address name>_<N>.jpg` to the Address. See **Location photos** in the SEO Settings help. |
+| A required property is missing in some other node | A template reads an empty value. | **Preview** the template with the route of the page. The error names the property. |
+
+Check the result in the Rich Results Test (search.google.com/test/rich-results) with the address of the page, then run the campaign of Semrush again. A new crawl can take a day to show the correction.
+
+## What to check after each release
+
+1. Open **SEO Settings** and click **Help** to read what changed.
+2. Open the template of the release and add the rows of **After an update of the app** in the Schema Template help.
+3. Click **Preview** for `/`, `/contact` and one product page. There must be no error.
+4. Run the audit and open the faults of the types **JSON-LD** and **Missing Property** first.

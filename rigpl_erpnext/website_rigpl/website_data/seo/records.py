@@ -130,6 +130,7 @@ SCHEMA_TEMPLATES = [
         [
             expression("returnPolicyCategory", "row.category"),
             expression("applicableCountry", "row.country"),
+            expression("returnPolicyCountry", "row.country"),
             expression("merchantReturnDays", "row.days"),
             expression("returnFees", "row.fees"),
             expression("returnMethod", "row.method"),
@@ -145,6 +146,7 @@ SCHEMA_TEMPLATES = [
             expression("url", "site.url"),
             expression("legalName", "site.organization.legal_name"),
             expression("logo", "site.organization.logo"),
+            expression("image", "site.organization.photos or site.organization.logo"),
             expression("email", "site.organization.email"),
             expression("telephone", "site.organization.telephone"),
             expression("foundingDate", "site.organization.founding_date"),
@@ -219,7 +221,8 @@ SCHEMA_TEMPLATES = [
         [
             expression("name", "site.brand ~ (' - ' ~ row.city if row.city else '')"),
             expression("url", "page.url"),
-            expression("image", "site.organization.logo"),
+            expression("image", "row.photos or site.organization.logo"),
+            expression("hasMap", "row.map_url"),
             expression("telephone", "row.telephone"),
             linked("address", "Location Address"),
             linked("geo", "Geo"),

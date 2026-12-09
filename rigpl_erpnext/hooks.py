@@ -183,9 +183,18 @@ doc_events = {
         "autoname": "rigpl_erpnext.rigpl_erpnext.validations.bank_account.autoname",
     },
     "File": {
-        "validate": "rigpl_erpnext.website_rigpl.seo.locations.validate_hours_file",
-        "on_update": "rigpl_erpnext.website_rigpl.seo.locations.clear_hours_cache",
-        "on_trash": "rigpl_erpnext.website_rigpl.seo.locations.clear_hours_cache",
+        "validate": [
+            "rigpl_erpnext.website_rigpl.seo.locations.validate_hours_file",
+            "rigpl_erpnext.website_rigpl.seo.photos.validate_photo_file",
+        ],
+        "on_update": [
+            "rigpl_erpnext.website_rigpl.seo.locations.clear_hours_cache",
+            "rigpl_erpnext.website_rigpl.seo.photos.clear_photo_cache",
+        ],
+        "on_trash": [
+            "rigpl_erpnext.website_rigpl.seo.locations.clear_hours_cache",
+            "rigpl_erpnext.website_rigpl.seo.photos.clear_photo_cache",
+        ],
     },
     "Comment": {
         "on_update": "rigpl_erpnext.website_rigpl.seo.images.clear_alt_cache",

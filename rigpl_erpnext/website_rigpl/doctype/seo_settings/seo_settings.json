@@ -81,7 +81,7 @@
    "fieldtype": "Table MultiSelect",
    "label": "Company Addresses",
    "options": "SEO Location",
-   "description": "Each address is one location (LocalBusiness) on the contact pages. The primary one is the address of the Organization. Empty: the primary company address, and no location"
+   "description": "Each address is one location (LocalBusiness) on the contact pages. The primary one is the address of the Organization. Empty: the primary company address, and no location. Photos: attach public images to the Address, named photo_<address name>_<N>.jpg (N 1 to 99; jpg, jpeg, png or webp), for example photo_Rohit-Billing_1.jpg. In a Schema Template read them as row.photos (a location) or site.organization.photos (the primary location), as in website_data/seo/records.py"
   },
   {
    "fieldname": "social_group",

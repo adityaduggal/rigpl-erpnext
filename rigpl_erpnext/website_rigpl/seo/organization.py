@@ -19,13 +19,16 @@ MESSAGE_HOSTS = ("api.whatsapp.com", "wa.me")
 
 
 def get_organization() -> dict:
+    from .photos import get_photo_files  # photos imports this module
+
     settings = frappe.get_cached_doc("SEO Settings", "SEO Settings")
     website = frappe.get_cached_doc("Website Settings", "Website Settings")
     name = get_company_name()
     company = frappe.get_cached_doc("Company", name) if name else frappe._dict()
     established = company.get("date_of_establishment")
     locations = get_location_names()
-    postal = get_address(locations[0] if locations else find_company_address(name))
+    primary = locations[0] if locations else find_company_address(name)
+    postal = get_address(primary)
     country = postal.get("country_code") or get_country_code(company.get("country"))
     return {
         "return_policy": get_return_policy(settings, country),
@@ -37,6 +40,7 @@ def get_organization() -> dict:
         "logo": get_public_url(website.banner_image),
         "same_as": get_social_links(website, settings.get("social_group") or DEFAULT_SOCIAL_GROUP),
         "address": postal,
+        "photos": get_photo_files([primary]).get(primary, []) if primary else [],
     }
 
 
