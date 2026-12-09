@@ -13,7 +13,6 @@ frappe.query_reports["Items For Production"] = {
 			"label": "Base Material",
 			"fieldtype": "Link",
 			"options": "Item Attribute Value",
-			"reqd": 1,
 			"ignore_link_validation": true,
 			"get_query": function(){ return {query: "rigpl_erpnext.utils.attribute_query.attribute_bm_query"}}
 		},
@@ -61,5 +60,12 @@ frappe.query_reports["Items For Production"] = {
 			"get_query": function(){ return {'filters': [['Item', 'has_variants','=', 0]]}}
 		}
 	],
-	"formatter": rigpl_erpnext.report.blank_zero_formatter,
+	// 1C ORD: the stock and the Process Sheets do not cover the Sales Orders
+	"formatter": function (value, row, column, data, default_formatter) {
+		const html = rigpl_erpnext.report.blank_zero_formatter(value, row, column, data, default_formatter);
+		if (data && String(data.cut || "").startsWith("1C ORD")) {
+			return rigpl_erpnext.report.fill_cell(html, "#ff9999");
+		}
+		return html;
+	},
 }

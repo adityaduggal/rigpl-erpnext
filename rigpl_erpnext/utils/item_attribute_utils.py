@@ -328,7 +328,7 @@ def get_size_sort_keys(item_codes: Iterable[str]) -> Dict[str, tuple]:
         templates.update(
             frappe.get_all("Item", filters={"name": ("in", chunk)}, fields=["name", "variant_of"], as_list=True)
         )
-    columns = {t: get_template_attributes(t) for t in sorted(set(templates.values())) if t}
+    columns = {t: get_template_attributes(t) for t in sorted(filter(None, set(templates.values())))}
     attributes = {c["sort_attribute"] for cols in columns.values() for c in cols}
     att_map = get_attribute_map(items, attributes) if attributes else {}
     keys = {}

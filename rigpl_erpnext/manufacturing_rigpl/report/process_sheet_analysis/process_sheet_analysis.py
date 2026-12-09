@@ -75,11 +75,11 @@ def get_columns(view):
     elif view == "pending":
         columns = [
             "Process Sheet:Link/Process Sheet:100", "PS Date:Date:90", "Status::80",
-            "Priority:Int:50", "Item:Link/Item:120",
+            "Priority:Int:50", "Created On:Date:150", "Item:Link/Item:120",
             "BM::60", "TT::60", "SPL::60", "Series::40",
             "D1:Float:50", "W1:Float:50", "L1:Float:50", "D2:Float:50", "L2:Float:50", "Qty:Int:50",
             "Comp Qty:Int:50", "Pending Qty:Int:50", "BT:Link/BOM Template RIGPL:80",
-            "SO#:Link/Sales Order:200", "Description::500", "Created On:Date:150"
+            "SO#:Link/Sales Order:200", "Description::500"
         ]
     elif view == "rm_used":
         columns = [
@@ -92,11 +92,11 @@ def get_columns(view):
     else:
         columns = [
             "Process Sheet:Link/Process Sheet:100", "Status::80", "Priority:Int:50",
-            "Item:Link/Item:120",
+            "Created On:Date:150", "Item:Link/Item:120",
             "BM::60", "TT::60", "SPL::60", "Series::40",
             "D1:Float:50", "W1:Float:50", "L1:Float:50", "D2:Float:50", "L2:Float:50", "Qty:Int:50",
             "Comp Qty:Int:50", "SC Qty:Int:50", "BT:Link/BOM Template RIGPL:80",
-            "SO#:Link/Sales Order:200", "Description::500", "Created On:Date:150"
+            "SO#:Link/Sales Order:200", "Description::500"
         ]
     return columns
 
@@ -188,14 +188,14 @@ def get_attribute_data(filters, pending):
         values = att_map.get(d.production_item, {})
         atts = [values.get(att) for att in TEXT_ATTS] + [size_value(values.get(att)) for att in SIZE_ATTS]
         if pending:
-            row = [d.name, d.date, d.status, d.priority, d.production_item] + atts + [
+            row = [d.name, d.date, d.status, d.priority, d.creation, d.production_item] + atts + [
                 d.quantity, d.produced_qty, flt(d.quantity) - flt(d.produced_qty), d.bom_template,
-                d.sales_order, d.description, d.creation
+                d.sales_order, d.description
             ]
         else:
-            row = [d.name, d.status, d.priority, d.production_item] + atts + [
+            row = [d.name, d.status, d.priority, d.creation, d.production_item] + atts + [
                 d.quantity, d.produced_qty, d.short_closed_qty, d.bom_template, d.sales_order,
-                d.description, d.creation
+                d.description
             ]
         data.append(blank_zeros(row))
     return data

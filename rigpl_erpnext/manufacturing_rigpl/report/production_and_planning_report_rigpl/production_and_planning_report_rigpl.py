@@ -67,6 +67,7 @@ def get_columns(filters, view):
             "SO#:Link/Sales Order:150",
             "Item:Link/Item:120",
             "Priority:Int:50",
+            "Creation:Datetime:120",
             "Remarks::100",
             "BM::60",
             "TT::60",
@@ -83,7 +84,6 @@ def get_columns(filters, view):
             "Total Planned:Float:80",
             "Planned Qty:Float:80",
             "Qty Avail:Float:80",
-            "Creation:Datetime:120",
         ]
     elif view == "order_wise_summary":
         return [
@@ -224,12 +224,12 @@ def get_planning_data(filters, view):
     for d in job_cards:
         row = [
             d.name, d.status, d.rm_status, d.rm_shortage, d.sales_order or "X", d.production_item,
-            d.priority, d.remarks or "X"
+            d.priority, d.creation, d.remarks or "X"
         ]
         row += get_attribute_cells(att_map.get(d.production_item, {}), ATTS)
         row += [
             d.description, d.operation, d.workstation, d.total_qty, d.for_quantity,
-            d.qty_available, d.creation
+            d.qty_available
         ]
         data.append(blank_zeros(row))
     return data
