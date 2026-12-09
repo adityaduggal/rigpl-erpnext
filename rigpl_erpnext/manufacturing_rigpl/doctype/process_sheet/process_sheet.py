@@ -314,12 +314,16 @@ class ProcessSheet(Document):
             self.validate_rm_rules(bt_doc)
             rm_item_dict = self.make_rm_item_dict()
         if not rm_item_dict:
-            frappe.throw(
-                "NO Raw Material Found. Possible Solutions /n"
-                "1. Change the Show Unavailable Raw Material check box (an RM with only part of the qty is under Unavailable) \n"
-                "2. Change Raw Material Warehouse in the Process Sheet \n"
-                "3. Change the BOM Template from {}".format(self.bom_template)
+            # The draft is saved without RM, so the cron makes it too. on_submit needs the RM
+            self.set("item_manufactured", [])
+            frappe.msgprint(
+                "NO Raw Material Found. Possible Solutions<br>"
+                "1. Change the Show Unavailable Raw Material check box (an RM with only part of the qty is under Unavailable)<br>"
+                "2. Change Raw Material Warehouse in the Process Sheet<br>"
+                "3. Change the BOM Template from {}".format(self.bom_template),
+                indicator="orange",
             )
+            return
         wip_lists = []
         for rm in rm_item_dict:
             wip_item_dict = get_req_wip_sizes_from_template(
@@ -337,12 +341,9 @@ class ProcessSheet(Document):
         wip_list = merge_wip_items(wip_lists)
         size_keys = get_size_sort_keys([wip.name for wip in wip_list])
         wip_list.sort(key=lambda wip: size_keys[wip.name])
-        if rm_item_dict:
-            if not self.rm_consumed:
-                update_item_table(rm_item_dict, "rm_consumed", self)
-            self.fill_rm_rows(self.rm_consumed, rm_item_dict, qty_rows, calc_qty)
-        else:
-            frappe.throw("No RM found as per Rules in BOM Template")
+        if not self.rm_consumed:
+            update_item_table(rm_item_dict, "rm_consumed", self)
+        self.fill_rm_rows(self.rm_consumed, rm_item_dict, qty_rows, calc_qty)
         if wip_list:
             wip_qty_dict = find_item_quantities(wip_list)
             if not self.item_manufactured:
@@ -585,10 +586,10 @@ class ProcessSheet(Document):
                 ps_name=self.name,
                 so_detail=self.so_detail_or_blank(),
             )
-            if not rm_item_dict:
-                frappe.throw("NO RM Found")
-            calculate_batch_size(self, routing_dict, fg_it_doc, rm_item_dict)
-            calculate_operation_time(self, routing_dict, fg_it_doc, rm_item_dict)
+            # The formulas need an RM. get_rm_sizes gives the message when there is none
+            if rm_item_dict:
+                calculate_batch_size(self, routing_dict, fg_it_doc, rm_item_dict)
+                calculate_operation_time(self, routing_dict, fg_it_doc, rm_item_dict)
             calculate_operation_cost(self)
             update_warehouse_from_bt(self)
 
