@@ -20,11 +20,19 @@ def get_qty_available_to_sell(it_doc):
     """
     Returns Qty available to Sell for an Item
     """
-    qty_dict = get_quantities_for_item(it_doc)
-    qty_avail = qty_dict.planned_qty + qty_dict.finished_qty + qty_dict.wip_qty + \
-                qty_dict.raw_material_qty + qty_dict.dead_qty - qty_dict.on_so - \
-                qty_dict.reserved_for_prd
-    return qty_avail
+    return available_to_sell(get_quantities_for_item(it_doc))
+
+
+def get_qtys_available_to_sell(items):
+    """
+    Returns {item: qty available to sell} for item rows or docs (see get_quantities_for_items)
+    """
+    return {name: available_to_sell(qty_dict) for name, qty_dict in get_quantities_for_items(items).items()}
+
+
+def available_to_sell(qty_dict):
+    return qty_dict.planned_qty + qty_dict.finished_qty + qty_dict.wip_qty + \
+        qty_dict.raw_material_qty + qty_dict.dead_qty - qty_dict.on_so - qty_dict.reserved_for_prd
 
 
 QTY_FIELDS = ("on_so", "on_po", "on_indent", "planned_qty", "reserved_for_prd", "finished_qty",

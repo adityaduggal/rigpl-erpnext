@@ -15,6 +15,7 @@ from rigpl_erpnext.utils.sales_utils import (
     get_contacts,
     get_email_from_contact,
     get_item_price,
+    get_item_rules,
     get_linked_so_data,
     get_mov_qty,
     get_pending_so_qty_from_soitem,
@@ -24,6 +25,8 @@ from rigpl_erpnext.utils.sales_utils import (
     get_sales_comms_for_customers,
     get_total_invoices_and_amount,
     get_total_sales_orders,
+    set_hsn_codes,
+    validate_addresses_google_update,
     validate_item_mov,
     validate_item_pack_size,
     validate_made_to_order_items,
@@ -192,6 +195,61 @@ class TestSalesValidations(FrappeTestCase):
             dead_stock_order_booking(doc)
         doc.items[0].qty = 7
         self.assertRaises(frappe.ValidationError, dead_stock_order_booking, doc)
+
+    def count_queries(self, run):
+        run()  # warms the meta and the cache, so the count has only the data queries
+        with assert_max_queries(1000, test_case=self) as guard:
+            run()
+        return guard.count
+
+    def test_item_checks_do_not_grow_with_the_rows(self):
+        """One Item read for all rows, and the same stock queries for 1 row or 20 rows (#312)"""
+        frappe.db.set_value("Item", ITEM, {"variant_of": "_Test RIGPL Template", "pack_size": 10, "selling_mov": 1000},
+            update_modified=False)
+
+        def doc(rows):
+            return SimpleNamespace(items=[row(idx=idx, item_code=ITEM, qty=15, base_net_amount=100,
+                base_net_rate=10) for idx in range(1, rows + 1)])
+
+        for check in (validate_item_pack_size, validate_item_mov):
+            self.assertEqual(self.count_queries(lambda: check(doc(1), enforce=0)),
+                self.count_queries(lambda: check(doc(20), enforce=0)))
+
+    def test_item_rules_are_shared_between_the_checks(self):
+        doc = SimpleNamespace(items=[row(item_code=ITEM, qty=1, base_net_amount=1, base_net_rate=1)])
+        items = get_item_rules(doc)
+        self.assertEqual(self.count_queries(lambda: validate_item_pack_size(doc)),
+            self.count_queries(lambda: validate_item_pack_size(doc, items=items)) + 1)
+
+    def test_unknown_item_throws_with_the_row(self):
+        doc = SimpleNamespace(items=[row(idx=3, item_code="_Test RIGPL O'Brien No Item", qty=1)])
+        self.assertRaisesRegex(frappe.ValidationError, "Row# 3", validate_item_pack_size, doc)
+
+    def test_hsn_codes_one_query(self):
+        frappe.db.set_value("Item", ITEM, "customs_tariff_number", "82075000", update_modified=False)
+        rows = [row(idx=idx, item_code=ITEM) for idx in range(1, 21)]
+        with assert_max_queries(1, test_case=self):
+            set_hsn_codes(rows)
+        self.assertEqual({r.gst_hsn_code for r in rows}, {"82075000"})
+
+    def test_hsn_code_must_have_6_digits(self):
+        frappe.db.set_value("Item", ITEM, "customs_tariff_number", "8207", update_modified=False)
+        self.assertRaisesRegex(frappe.ValidationError, "Less than 6 digit", set_hsn_codes,
+            [row(idx=2, item_code=ITEM)])
+        frappe.db.set_value("Item", ITEM, "customs_tariff_number", None, update_modified=False)
+        self.assertRaisesRegex(frappe.ValidationError, "does not have linked Customs Tariff", set_hsn_codes,
+            [row(idx=2, item_code=ITEM)])
+
+    def test_addresses_google_update(self):
+        for name, reply in ((ADDRESS, "{}"), (ADDRESS + " 2", None)):
+            frappe.get_doc(doctype="Address", name=name, address_title=name, json_reply=reply).db_insert()
+        validate_addresses_google_update([ADDRESS])  # warms the meta
+        with assert_max_queries(1, test_case=self):
+            validate_addresses_google_update([ADDRESS, None, ADDRESS])
+        self.assertRaisesRegex(frappe.ValidationError, "Not Updated from Google",
+            validate_addresses_google_update, [ADDRESS, ADDRESS + " 2"])
+        self.assertRaisesRegex(frappe.ValidationError, "does not exist",
+            validate_addresses_google_update, [ADDRESS + " 3"])
 
     def made_to_order_doc(self, qty):
         frappe.db.set_value("Item", ITEM, "made_to_order", 1, update_modified=False)

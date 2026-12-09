@@ -13,7 +13,7 @@ from .item_attribute_utils import chunks
 from .delivery_rules import get_delivery_errors
 from .warehouse_utils import DEAD_STOCK, READY, get_stock_bucket
 from .other_utils import get_base_doc, round_up, auto_round_up, compute_lcm
-from .stock_utils import get_qty_available_to_sell
+from .stock_utils import get_qtys_available_to_sell
 from rohit_common.utils.rohit_common_utils import replace_java_chars
 
 
@@ -33,22 +33,43 @@ def get_mov_qty(mov, rate, pack_size):
     return math.ceil(flt(mov / (rate * pack_size), 6)) * pack_size
 
 
-def validate_item_pack_size(so_doc, enforce=1):
+ITEM_RULE_FIELDS = ["name", "pack_size", "made_to_order", "variant_of", "selling_mov", "valuation_rate",
+    "lead_time_days"]
+
+
+def get_item_rules(doc):
+    """
+    Returns {item: Item row with the fields that the order checks need} for the item rows of the document
+    """
+    items = {}
+    for chunk in chunks([it.item_code for it in doc.items]):
+        for row in frappe.get_all("Item", filters={"name": ["in", chunk]}, fields=ITEM_RULE_FIELDS):
+            items[row.name] = row
+    for it in doc.items:
+        if it.item_code not in items:
+            frappe.throw(f"Item {it.item_code} in Row# {it.idx} does not exist")
+    return items
+
+
+def get_pack_size(item):
+    return item.pack_size if flt(item.pack_size) > 0 else 1
+
+
+def validate_item_pack_size(so_doc, enforce=1, items=None):
     """
     Validation for Pack Size of Items while booking orders basically it would suggest the
     quantity in multiple of Pack Sizes so if Pack Size is 20 then only booking qty would be
     multiples of 20. Check pack size for only Items Not made to order and also should be variant
     of a template
+    Pass `items` (get_item_rules) when the caller has them already.
     """
     itm_pkg_lst = []
     if can_bypass_qty_checks():
         enforce = 0
+    items = items or get_item_rules(so_doc)
     for itm in so_doc.items:
-        it_doc = frappe.get_doc("Item", itm.item_code)
-        if it_doc.pack_size <= 0:
-            pk_sz = 1
-        else:
-            pk_sz = it_doc.pack_size
+        it_doc = items[itm.item_code]
+        pk_sz = get_pack_size(it_doc)
         if it_doc.made_to_order != 1 and it_doc.variant_of:
             if itm.qty % pk_sz != 0:
                 sug_qty = round_up(itm.qty, pk_sz)
@@ -64,7 +85,7 @@ def validate_item_pack_size(so_doc, enforce=1):
         frappe.msgprint(itm_pkg_lst, as_table=1, raise_exception=enforce)
 
 
-def validate_item_mov(so_doc, enforce=1):
+def validate_item_mov(so_doc, enforce=1, items=None):
     """
     Validation for Minimum Order Value (MOV) is based on the following rules:
         1. It checks MoV only if Item is not Made to Order Item
@@ -72,21 +93,23 @@ def validate_item_mov(so_doc, enforce=1):
         3. If item is in stock then it would allow booking orders for below MoV value
         4. If item is not in stock and needs production then MoV is to be enforced
         5. Only check MoV for Items which are Variant of Some Template
+    Pass `items` (get_item_rules) when the caller has them already.
     """
     itm_mov_lst = []
     if can_bypass_qty_checks():
         enforce = 0
+    items = items or get_item_rules(so_doc)
+    # Don't check MOV for Made to Order Items or Items which are not Part of templates
+    checked = [items[itm.item_code] for itm in so_doc.items
+        if items[itm.item_code].made_to_order != 1 and items[itm.item_code].variant_of]
+    qty_avail_by_item = get_qtys_available_to_sell(checked)
     for itm in so_doc.items:
-        it_doc = frappe.get_doc("Item", itm.item_code)
-        if it_doc.pack_size <= 0:
-            pk_sz = 1
-        else:
-            pk_sz = it_doc.pack_size
+        it_doc = items[itm.item_code]
+        pk_sz = get_pack_size(it_doc)
         if it_doc.made_to_order != 1 and it_doc.variant_of:
-            # Don't check MOV for Made to Order Items or Items which are not Part of templates
-            qty_avail = get_qty_available_to_sell(it_doc)
+            qty_avail = qty_avail_by_item[itm.item_code]
             if itm.qty > qty_avail:
-                if itm.base_net_amount < it_doc.selling_mov:
+                if itm.base_net_amount < flt(it_doc.selling_mov):
                     rate = itm.base_net_rate if itm.base_net_rate > 0 else 1
                     sug_qty = get_mov_qty(it_doc.selling_mov, rate, pk_sz)
                     item_link = frappe.get_desk_link("Item", itm.item_code)
@@ -761,10 +784,26 @@ def validate_special_items(doc, row):
 
 
 def validate_address_google_update(add_doc_name):
-    add_doc = frappe.get_doc('Address', add_doc_name)
-    if not add_doc.json_reply and add_doc.dont_update_from_google != 1:
-        frappe.throw('Address {} is Not Updated from Google, Please Open and Save '
-                     'the Address once'.format(add_doc.name))
+    validate_addresses_google_update([add_doc_name])
+
+
+def validate_addresses_google_update(add_doc_names):
+    """
+    Throws for the first Address that is not updated from Google. An empty name is skipped.
+    """
+    names = [name for name in add_doc_names if name]
+    rows = {}
+    for chunk in chunks(names):
+        for row in frappe.get_all("Address", filters={"name": ["in", chunk]},
+                fields=["name", "json_reply", "dont_update_from_google"]):
+            rows[row.name] = row
+    for name in names:
+        add_doc = rows.get(name)
+        if not add_doc:
+            frappe.throw(f"Address {name} does not exist")
+        if not add_doc.json_reply and add_doc.dont_update_from_google != 1:
+            frappe.throw('Address {} is Not Updated from Google, Please Open and Save '
+                         'the Address once'.format(add_doc.name))
 
 
 def get_so_field(doctype):
@@ -827,16 +866,28 @@ def check_strict_po_rules(document, so_data=None):
 
 
 def get_hsn_code(row_dict):
-    custom_tariff = frappe.db.get_value("Item", row_dict.item_code, "customs_tariff_number")
-    if custom_tariff:
-        if len(custom_tariff) >= 6:
-            row_dict.gst_hsn_code = custom_tariff
+    set_hsn_codes([row_dict])
+
+
+def set_hsn_codes(rows):
+    """
+    Sets gst_hsn_code of each item row to the Customs Tariff Number of its Item, with one query for all rows
+    """
+    tariffs = {}
+    for chunk in chunks([row.item_code for row in rows]):
+        tariffs.update(frappe.get_all("Item", filters={"name": ["in", chunk]},
+            fields=["name", "customs_tariff_number"], as_list=True))
+    for row_dict in rows:
+        custom_tariff = tariffs.get(row_dict.item_code)
+        if custom_tariff:
+            if len(custom_tariff) >= 6:
+                row_dict.gst_hsn_code = custom_tariff
+            else:
+                frappe.throw(("Item Code {0} in line# {1} has a Custom Tariff {2} which is Less than 6 digit, please get the "
+                              "Custom Tariff corrected").format(row_dict.item_code, row_dict.idx, custom_tariff))
         else:
-            frappe.throw(("Item Code {0} in line# {1} has a Custom Tariff {2} which is Less than 6 digit, please get the "
-                          "Custom Tariff corrected").format(row_dict.item_code, row_dict.idx, custom_tariff))
-    else:
-        frappe.throw("Item Code {0} in line# {1} does not have linked Customs Tariff in Item Master".format(
-            row_dict.item_code, row_dict.idx))
+            frappe.throw("Item Code {0} in line# {1} does not have linked Customs Tariff in Item Master".format(
+                row_dict.item_code, row_dict.idx))
 
 
 def get_item_price_rows(pairs, selling_only=False):
