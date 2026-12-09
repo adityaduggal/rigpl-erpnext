@@ -46,7 +46,7 @@ from rigpl_erpnext.manufacturing_rigpl.utils.manufacturing_utils import (
 )
 from rigpl_erpnext.tests.test_check_update_bin_values import insert_bin, insert_process_sheet, insert_stock_item
 from rigpl_erpnext.tests.test_variant_table import D1, L1, insert_item, insert_numeric_attribute
-from rigpl_erpnext.utils.guide_utils import get_user_guide
+from rigpl_erpnext.utils.guide_utils import get_collapsed_html, get_user_guide
 from rigpl_erpnext.utils.item_attribute_utils import get_size_sort_keys
 from rohit_common.utils.query_guard import assert_max_queries
 
@@ -277,6 +277,8 @@ class TestProcessSheetRmStock(FrappeTestCase):
         ps = frappe.new_doc("Process Sheet")
         ps.raw_material_source_warehouse = "WH-RM"
         ps.show_unavailable_rm = show_unavailable
+        # insert() makes the empty tables (_set_defaults). new_doc does not
+        ps.set("rm_consumed", [])
         return ps
 
     def qty_row(self, code, actual, reserved=0, warehouse="WH-RM"):
@@ -338,6 +340,38 @@ class TestProcessSheetRmStock(FrappeTestCase):
         ps = self.sheet_with_rows(1)
         self.run_onload(ps)
         self.assertEqual([d.item_code for d in ps.rm_consumed], ["RM-PART"])
+
+    def test_no_rm_leaves_the_rm_table_blank_without_an_error(self):
+        ps = self.make_sheet()
+        ps.append("item_manufactured", {"item_code": "WIP-OLD"})
+        bt_doc = frappe._dict(operations=[frappe._dict(allow_consumption_of_rm=1)])
+        with patch.object(ps, "get_rm_items_from_template", return_value=[]), \
+                patch.object(ps, "get_calculated_qtys", return_value={}), \
+                patch(self.PS_MODULE + ".find_item_quantities", return_value=[]):
+            ps.get_rm_sizes(bt_doc)
+        self.assertEqual(ps.rm_consumed or [], [])
+        self.assertEqual(ps.item_manufactured, [])
+
+    def test_no_rule_match_skips_the_rm_formulas(self):
+        ps = self.make_sheet()
+        ps.bom_template, ps.routing = "BT-X", "ROUTING-X"
+        with patch.object(ps, "get_item_list", return_value=[]), \
+                patch.object(ps, "get_routing"), \
+                patch(self.PS_MODULE + ".get_req_sizes_from_template", return_value=[]), \
+                patch(self.PS_MODULE + ".calculate_batch_size") as batch_size, \
+                patch(self.PS_MODULE + ".calculate_operation_cost"), \
+                patch(self.PS_MODULE + ".update_warehouse_from_bt"):
+            ps.get_routing_from_template(frappe._dict(), frappe._dict(name="BT-X"))
+        batch_size.assert_not_called()
+
+    def test_submit_without_rm_is_blocked(self):
+        ps = self.make_sheet()
+        ps.bom_template, ps.quantity = "BT-X", 10
+        ps.append("operations", {"operation": "Cutting", "allow_consumption_of_rm": 1})
+        bt_doc = frappe._dict(operations=[])
+        with patch.object(frappe, "get_doc", return_value=bt_doc), \
+                patch(self.PS_MODULE + ".update_ps_operations"):
+            self.assertRaisesRegex(frappe.ValidationError, "Raw Material Consumption is Required", ps.on_submit)
 
     def test_so_detail_is_not_read_when_given(self):
         with patch.object(frappe.db, "get_value") as get_value:
@@ -581,6 +615,15 @@ class TestUserGuide(FrappeTestCase):
         self.assertRaises(frappe.PermissionError, get_user_guide, "process_sheet")
         self.assertRaises(frappe.PermissionError, get_user_guide, "sales_order_quantity")
         self.assertRaises(frappe.PermissionError, get_user_guide, "rigpl_settings")
+
+    def test_sub_sections_are_collapsed_inside_their_section(self):
+        html = get_collapsed_html("# Top\n\n## One\n\nText\n\n### Two\n\nMore\n\n## Three\n\nEnd\n")
+        one, three = html.split("<summary><b>Three</b>")
+        self.assertIn("<summary><b>Two</b></summary>", one)
+        self.assertNotIn("<h3", html)
+        # One, Two inside it, and the opening tag of Three
+        self.assertEqual(one.count("<details"), 3)
+        self.assertEqual((one.count("</details>"), three.count("</details>")), (2, 1))
 
     def test_settings_guide_has_each_field(self):
         html = get_user_guide("rigpl_settings")

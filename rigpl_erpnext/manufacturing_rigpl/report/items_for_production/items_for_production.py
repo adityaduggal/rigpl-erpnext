@@ -5,7 +5,7 @@ from __future__ import unicode_literals
 import frappe
 from frappe.query_builder.functions import IfNull
 from frappe.utils import cint, flt, nowdate
-from ....utils.item_attribute_utils import attribute_filters, attribute_sort_key, get_attribute_map
+from ....utils.item_attribute_utils import attribute_filters, get_attribute_map, get_item_sort_keys
 from ....utils.report_utils import blank_zeros
 from ....utils.stock_utils import get_reorder_levels, get_wh_wise_qty_for_items
 
@@ -19,7 +19,6 @@ TEXT_COLUMNS = [
 NUMERIC_COLUMNS = ["d1", "w1", "l1", "d2", "l2"]
 NUMERIC_ATTS = ["d1_mm", "w1_mm", "l1_mm", "d2_mm", "l2_mm"]
 ZN_ATT = "Number of Flutes Zn"
-SORT_ATTS = ["Is RM", "Brand", "Special Treatment", "Tool Type"] + NUMERIC_ATTS
 
 
 def execute(filters=None):
@@ -61,18 +60,24 @@ def get_columns(wh_dict):
 
 
 def get_items(filters, wh_dict):
-    actual_data = []
+    """
+    Returns the rows with the 1C ORD rows first. Without a Base Material it returns only those.
+    """
+    ordered, others = [], []
+    bm = filters.get("bm")
     items = get_item_list(filters)
     names = [d.name for d in items]
-    quality = "%s Quality" % filters["bm"]
-    attributes = [att for _, att in TEXT_COLUMNS] + [quality, ZN_ATT] + NUMERIC_ATTS
+    attributes = [att for _, att in TEXT_COLUMNS] + [ZN_ATT] + NUMERIC_ATTS
+    # Without the filter, the Quality attribute comes from the Base Material of each item
+    attributes = attributes + ["%s Quality" % bm] if bm else None
     att_map = get_attribute_map(names, attributes)
     rol_dict = get_reorder_levels(names)
     qty_dicts = get_wh_wise_qty_for_items(names, non_zero=True)
-    numeric = set(NUMERIC_ATTS)
-    items.sort(key=lambda d: (attribute_sort_key(att_map.get(d.name, {}), SORT_ATTS, numeric), d.name))
+    sort_keys = get_item_sort_keys(names)
+    items.sort(key=lambda d: sort_keys[d.name])
     for d in items:
         values = att_map.get(d.name, {})
+        quality = "%s Quality" % (bm or values.get("Base Material"))
         for column, attribute in TEXT_COLUMNS + [("qual", quality)]:
             d[column] = values[attribute] if values.get(attribute) is not None else "-"
         for column, attribute in zip(NUMERIC_COLUMNS, NUMERIC_ATTS):
@@ -109,8 +114,8 @@ def get_items(filters, wh_dict):
             if wh.listing_serial >= 10:
                 row += [d.get(wh.short_code, 0) if d.get(wh.short_code, 0) > 0 else None]
         row += [d.jw if d.jw > 0 else None, d.pur if d.pur > 0 else None, d.sale if d.sale > 0 else None]
-        actual_data.append(blank_zeros(row))
-    return actual_data
+        (ordered if d.cut_urg.startswith("1C ORD") else others).append(blank_zeros(row))
+    return ordered + others if bm else ordered
 
 
 def get_item_list(filters):
@@ -131,6 +136,12 @@ def get_item_list(filters):
         .where(IfNull(it.end_of_life, "2099-12-31") > nowdate())
         .where(attribute_filters(it.name, get_attribute_values(filters)))
     )
+    if not filters.get("bm"):
+        # Only an item with an open Sales Order qty can be 1C ORD. These are few
+        on_order = frappe.get_all("Bin", filters={"reserved_qty": (">", 0)}, pluck="item_code")
+        if not on_order:
+            return []
+        query = query.where(it.name.isin(list(set(on_order))))
     if filters.get("show_in_website") == 1:
         query = query.where(it.pl_item == 1)
     if filters.get("item"):
@@ -256,7 +267,7 @@ def get_attribute_values(filters):
         "Is RM": filters.get("rm"),
         "Base Material": filters.get("bm"),
         "Series": filters.get("series"),
-        "%s Quality" % filters.get("bm"): filters.get("quality"),
+        "%s Quality" % filters.get("bm"): filters.get("quality") if filters.get("bm") else None,
         "Special Treatment": filters.get("spl"),
         "Tool Type": filters.get("tt"),
     }

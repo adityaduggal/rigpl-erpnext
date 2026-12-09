@@ -5,13 +5,12 @@ from __future__ import unicode_literals
 import frappe
 from frappe.utils import cint, cstr, flt
 from ....utils.item_attribute_utils import (
-    attribute_filters, attribute_sort_key, chunks, get_attribute_map
+    attribute_filters, get_item_sort_keys, chunks, get_attribute_map
 )
 from ....utils.report_utils import blank_zeros
 
 TEXT_ATTS = ["Base Material", "Tool Type", "Special Treatment", "Series"]
 SIZE_ATTS = ["d1_mm", "w1_mm", "l1_mm", "d2_mm", "l2_mm"]
-SORT_ATTS = TEXT_ATTS + SIZE_ATTS
 CLOSED_STATUS = ("Stopped", "Completed", "Short Closed")
 CLOSED_OP_STATUS = ("Short Closed", "Stopped", "Obsolete")
 DEFAULT_VIEW = "Process Sheets"
@@ -75,11 +74,11 @@ def get_columns(view):
     elif view == "pending":
         columns = [
             "Process Sheet:Link/Process Sheet:100", "PS Date:Date:90", "Status::80",
-            "Priority:Int:50", "Item:Link/Item:120",
+            "Priority:Int:50", "Created On:Date:150", "Item:Link/Item:120",
             "BM::60", "TT::60", "SPL::60", "Series::40",
             "D1:Float:50", "W1:Float:50", "L1:Float:50", "D2:Float:50", "L2:Float:50", "Qty:Int:50",
             "Comp Qty:Int:50", "Pending Qty:Int:50", "BT:Link/BOM Template RIGPL:80",
-            "SO#:Link/Sales Order:200", "Description::500", "Created On:Date:150"
+            "SO#:Link/Sales Order:200", "Description::500"
         ]
     elif view == "rm_used":
         columns = [
@@ -92,11 +91,11 @@ def get_columns(view):
     else:
         columns = [
             "Process Sheet:Link/Process Sheet:100", "Status::80", "Priority:Int:50",
-            "Item:Link/Item:120",
+            "Created On:Date:150", "Item:Link/Item:120",
             "BM::60", "TT::60", "SPL::60", "Series::40",
             "D1:Float:50", "W1:Float:50", "L1:Float:50", "D2:Float:50", "L2:Float:50", "Qty:Int:50",
             "Comp Qty:Int:50", "SC Qty:Int:50", "BT:Link/BOM Template RIGPL:80",
-            "SO#:Link/Sales Order:200", "Description::500", "Created On:Date:150"
+            "SO#:Link/Sales Order:200", "Description::500"
         ]
     return columns
 
@@ -180,22 +179,23 @@ def get_rm_used_data(item):
 
 def get_attribute_data(filters, pending):
     sheets = get_process_sheets(filters, pending)
-    att_map = get_attribute_map([d.production_item for d in sheets], SORT_ATTS)
-    numeric = set(SIZE_ATTS)
-    sheets.sort(key=lambda d: sort_key(d, att_map.get(d.production_item, {}), numeric))
+    items = [d.production_item for d in sheets]
+    att_map = get_attribute_map(items, TEXT_ATTS + SIZE_ATTS)
+    sort_keys = get_item_sort_keys(items)
+    sheets.sort(key=lambda d: sort_key(d, sort_keys[d.production_item]))
     data = []
     for d in sheets:
         values = att_map.get(d.production_item, {})
         atts = [values.get(att) for att in TEXT_ATTS] + [size_value(values.get(att)) for att in SIZE_ATTS]
         if pending:
-            row = [d.name, d.date, d.status, d.priority, d.production_item] + atts + [
+            row = [d.name, d.date, d.status, d.priority, d.creation, d.production_item] + atts + [
                 d.quantity, d.produced_qty, flt(d.quantity) - flt(d.produced_qty), d.bom_template,
-                d.sales_order, d.description, d.creation
+                d.sales_order, d.description
             ]
         else:
-            row = [d.name, d.status, d.priority, d.production_item] + atts + [
+            row = [d.name, d.status, d.priority, d.creation, d.production_item] + atts + [
                 d.quantity, d.produced_qty, d.short_closed_qty, d.bom_template, d.sales_order,
-                d.description, d.creation
+                d.description
             ]
         data.append(blank_zeros(row))
     return data
@@ -245,13 +245,13 @@ def get_attribute_values(filters):
     }
 
 
-def sort_key(sheet, values, numeric):
+def sort_key(sheet, item_key):
     """
-    Returns the sort key: priority, attributes (sizes as numbers), item, Sales Order, description
+    Returns the sort key: priority, item order (get_item_sort_keys), item, Sales Order, description
     """
     return (
         cint(sheet.priority),
-        attribute_sort_key(values, SORT_ATTS, numeric),
+        item_key,
         (sheet.production_item or "").casefold(),
         (sheet.sales_order or "").casefold(),
         (sheet.description or "").casefold(),

@@ -101,11 +101,11 @@ After submit:
 | No BOM Template Found | No active template matches the item. Check the item attributes, or ask for a template (BOM Template Guide). |
 | ... seems like a Special Item hence Sales Order is Mandatory | Enter the Sales Order and the Sales Order line. |
 | Special Item Attributes not Submitted | Open the Made to Order Item Attributes in the message, fill them and submit. Then save again. |
-| NO Raw Material Found | Change the Show Unavailable RM box, change the RM warehouse, or select another template. |
+| NO Raw Material Found | The draft is saved with a blank RM table. To get the RM, change the Show Unavailable RM box, change the RM warehouse, or select another template. Then save again. |
 | There are N Qty in Dead Stock | Use the dead stock first, or ask for Bypass all Qty Checks. |
 | Max Qty Allowed to Manufacture = N | Reduce the quantity, or ask for Bypass all Qty Checks. |
 | No of Allowed RM Items = N but Selected RM = M | Delete the RM rows that you will not use. Keep N rows. |
-| Raw Material Consumption is Required | The template uses RM. Keep the RM rows. |
+| Raw Material Consumption is Required | The template uses RM. Keep the RM rows. If the RM is not in stock, check Show Unavailable RM, save, keep the RM, submit and order it. |
 | Not Allowed to Submit Quantity Equal to ZERO | Enter a quantity, or do not submit. |
 | Another Process Sheet with Same Item in Draft | Open the draft in the message and use it, or delete it. |
 | RM used above the Calculated Qty | The excess value is more than the allowed excess. Check the RM qty. If the use is right, ask a manager to tick Bypass Qty Check. |

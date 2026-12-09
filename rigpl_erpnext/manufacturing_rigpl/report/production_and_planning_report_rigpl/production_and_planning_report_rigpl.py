@@ -10,7 +10,7 @@ from pypika.terms import Criterion, ExistsCriterion
 from ....manufacturing_rigpl.utils.job_card_utils import get_last_jc_for_so_items
 from ....utils.item_attribute_utils import (
     attribute_filters,
-    attribute_sort_key,
+    get_item_sort_keys,
     chunks,
     get_attribute_map,
 )
@@ -27,7 +27,6 @@ VIEWS = {
 }
 SIZE_ATTS = ["d1_mm", "w1_mm", "l1_mm", "d2_mm", "l2_mm"]
 ATTS = ["Base Material", "Tool Type", "Special Treatment", "Series"] + SIZE_ATTS
-PLANNING_SORT_ATTS = ATTS[:7]
 OP_TIME_ATTS = ["Base Material", "Tool Type", "Series"] + SIZE_ATTS
 
 
@@ -67,6 +66,7 @@ def get_columns(filters, view):
             "SO#:Link/Sales Order:150",
             "Item:Link/Item:120",
             "Priority:Int:50",
+            "Creation:Datetime:120",
             "Remarks::100",
             "BM::60",
             "TT::60",
@@ -83,7 +83,6 @@ def get_columns(filters, view):
             "Total Planned:Float:80",
             "Planned Qty:Float:80",
             "Qty Avail:Float:80",
-            "Creation:Datetime:120",
         ]
     elif view == "order_wise_summary":
         return [
@@ -211,25 +210,20 @@ def get_planning_data(filters, view):
         .run(as_dict=True)
     )
     att_map = get_attribute_map([d.production_item for d in job_cards], ATTS)
-    numeric = set(SIZE_ATTS)
+    sort_keys = get_item_sort_keys(d.production_item for d in job_cards)
     job_cards.sort(
-        key=lambda d: (
-            cint(d.priority),
-            cint(d.operation_serial_no),
-            attribute_sort_key(att_map.get(d.production_item, {}), PLANNING_SORT_ATTS, numeric),
-            d.name,
-        )
+        key=lambda d: (cint(d.priority), cint(d.operation_serial_no), sort_keys[d.production_item], d.name)
     )
     data = []
     for d in job_cards:
         row = [
             d.name, d.status, d.rm_status, d.rm_shortage, d.sales_order or "X", d.production_item,
-            d.priority, d.remarks or "X"
+            d.priority, d.creation, d.remarks or "X"
         ]
         row += get_attribute_cells(att_map.get(d.production_item, {}), ATTS)
         row += [
             d.description, d.operation, d.workstation, d.total_qty, d.for_quantity,
-            d.qty_available, d.creation
+            d.qty_available
         ]
         data.append(blank_zeros(row))
     return data

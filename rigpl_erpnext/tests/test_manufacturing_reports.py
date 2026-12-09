@@ -3,6 +3,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 
 from rigpl_erpnext.manufacturing_rigpl.report.bom_templates import bom_templates
+from rigpl_erpnext.manufacturing_rigpl.report.items_for_production import items_for_production as ifp
 from rigpl_erpnext.manufacturing_rigpl.report.process_sheet_analysis import process_sheet_analysis as psa
 from rigpl_erpnext.manufacturing_rigpl.report.production_and_planning_report_rigpl import (
     production_and_planning_report_rigpl as ppr,
@@ -103,7 +104,7 @@ class TestProcessSheetAnalysis(ReportTestCase):
             self.assertEqual(self.items(filters, PS_USER), {PS_ITEM})
 
     def items(self, filters, user):
-        col = 4 if filters.view == "Pending Process Sheets" else 3
+        col = 5 if filters.view == "Pending Process Sheets" else 4
         frappe.set_user(user)
         try:
             return {row[col] for row in psa.execute(filters)[1] if row[col] in (PS_ITEM, PS_HIDDEN_ITEM)}
@@ -121,21 +122,11 @@ class TestProcessSheetAnalysis(ReportTestCase):
     def test_queries_do_not_grow_with_rows(self):
         self.insert_sheets()
         filters = frappe._dict(view="Pending Process Sheets", item=PS_ITEM)
-        self.assert_queries(8, lambda: psa.execute(filters))
-
-    def test_sizes_sort_as_numbers_after_no_value(self):
-        numeric = set(psa.SIZE_ATTS)
-        sheet = frappe._dict(name="PS1", priority=1, production_item="A")
-        no_value = psa.sort_key(sheet, {}, numeric)
-        two = psa.sort_key(sheet, {"d1_mm": "2"}, numeric)
-        ten = psa.sort_key(sheet, {"d1_mm": "10"}, numeric)
-        self.assertLess(no_value, two)
-        self.assertLess(two, ten)
+        self.assert_queries(11, lambda: psa.execute(filters))
 
     def test_priority_sorts_first(self):
-        numeric = set(psa.SIZE_ATTS)
-        first = psa.sort_key(frappe._dict(name="PS2", priority=1), {"d1_mm": "10"}, numeric)
-        second = psa.sort_key(frappe._dict(name="PS1", priority=2), {"d1_mm": "2"}, numeric)
+        first = psa.sort_key(frappe._dict(name="PS2", priority=1), (True,))
+        second = psa.sort_key(frappe._dict(name="PS1", priority=2), (False,))
         self.assertLess(first, second)
 
 
@@ -187,6 +178,26 @@ class TestTimeLogFanOut(ReportTestCase):
             from_date=FAN_OUT_DATE, to_date=FAN_OUT_DATE)
         data = ppr.execute(filters)[1]
         self.assertEqual([row[-2] for row in data], [self.jc])
+
+
+IFP_WH = "_Test RIGPL IFP WH"
+IFP_SHORT_ITEM, IFP_STOCKED_ITEM = "_Test RIGPL IFP Short", "_Test RIGPL IFP Stocked"
+
+
+class TestItemsForProduction(ReportTestCase):
+    def test_without_base_material_only_1c_ord_rows(self):
+        raw("Warehouse", name=IFP_WH, warehouse_name=IFP_WH, short_code="_TIFP", listing_serial=99, is_group=0,
+            warehouse_type="Finished Stock")
+        for item, actual in ((IFP_SHORT_ITEM, 0), (IFP_STOCKED_ITEM, 100)):
+            raw("Item", name=item, item_code=item, item_name=item, item_group="All Item Groups", stock_uom="Nos")
+            raw("Bin", item_code=item, warehouse=IFP_WH, actual_qty=actual, reserved_qty=10)
+
+        rows = ifp.execute(frappe._dict())[1]
+
+        items = {row[0] for row in rows}
+        self.assertIn(IFP_SHORT_ITEM, items)
+        self.assertNotIn(IFP_STOCKED_ITEM, items)
+        self.assertTrue(all(row[13].startswith("1C ORD") for row in rows))
 
 
 class TestBomTemplates(FrappeTestCase):

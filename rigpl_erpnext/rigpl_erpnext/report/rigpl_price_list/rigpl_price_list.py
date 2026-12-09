@@ -4,7 +4,7 @@ from frappe import _
 from frappe.query_builder.functions import IfNull
 from frappe.utils import flt, nowdate
 from pypika.terms import Case
-from ....utils.item_attribute_utils import attribute_filters, attribute_sort_key, get_attribute_map, \
+from ....utils.item_attribute_utils import attribute_filters, get_item_sort_keys, get_attribute_map, \
     get_attribute_meta
 from ....utils.item_utils import get_distinct_attributes, get_pricing_rules_for_items
 
@@ -204,7 +204,8 @@ def get_items(attributes, att_details, filters):
         frappe.throw(f"Wrong Price List Type Selected {filters.get('price_list_type')}")
     rows = query.run(as_dict=1)
     att_map = get_attribute_map({row.name for row in rows}, names)
-    rows.sort(key=lambda row: attribute_sort_key(att_map.get(row.name, {}), names, numeric))
+    sort_keys = get_item_sort_keys(row.name for row in rows)
+    rows.sort(key=lambda row: sort_keys[row.name])
 
     def attribute_cols(item):
         values = att_map.get(item, {})

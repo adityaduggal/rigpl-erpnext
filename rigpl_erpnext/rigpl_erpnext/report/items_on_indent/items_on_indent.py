@@ -5,12 +5,11 @@ from __future__ import unicode_literals
 import frappe
 from frappe.query_builder.functions import IfNull
 from frappe.utils import flt
-from ....utils.item_attribute_utils import attribute_filters, attribute_sort_key, get_attribute_map
+from ....utils.item_attribute_utils import attribute_filters, get_item_sort_keys, get_attribute_map
 from ....utils.report_utils import blank_zeros
 
 TEXT = ["Base Material", "{bm} Quality", "Tool Type"]
 NUMERIC = ["d1_mm", "w1_mm"]
-SORT_ORDER = ["Base Material", "Tool Type", "{bm} Quality", "d1_mm", "w1_mm"]
 # filter: attribute
 ATTRIBUTE_FILTERS = {"bm": "Base Material", "tt": "Tool Type", "qa": "{bm} Quality"}
 
@@ -40,8 +39,8 @@ def get_data(filters):
 	text = [att.format(bm=bm) for att in TEXT]
 	rows = get_indent_rows(filters, bm)
 	att_map = get_attribute_map({row.item_code for row in rows}, text + NUMERIC)
-	sort_order = [att.format(bm=bm) for att in SORT_ORDER]
-	rows.sort(key=lambda row: attribute_sort_key(att_map.get(row.item_code, {}), sort_order, set(NUMERIC)))
+	sort_keys = get_item_sort_keys(row.item_code for row in rows)
+	rows.sort(key=lambda row: sort_keys[row.item_code])
 	data = []
 	for row in rows:
 		values = att_map.get(row.item_code, {})

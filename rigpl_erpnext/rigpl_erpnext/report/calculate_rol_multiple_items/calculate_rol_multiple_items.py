@@ -5,7 +5,7 @@ from __future__ import unicode_literals
 import frappe
 from frappe.query_builder.functions import IfNull
 from frappe.utils import add_days, add_months, flt, getdate, nowdate
-from ....utils.item_attribute_utils import attribute_filters, attribute_sort_key, chunks, \
+from ....utils.item_attribute_utils import attribute_filters, get_item_sort_keys, chunks, \
     get_attribute_map
 from ....utils.report_utils import blank_zeros
 from ....utils.stock_utils import ROL_CONSUMPTION_MONTHS, ROL_RARE_MONTHS, compute_rol_for_items, \
@@ -63,9 +63,8 @@ def get_data(filters):
     quality = "%s Quality" % filters.get("bm")
     att_map = get_attribute_map(item_dict, ["Base Material", "Brand", quality, "Tool Type",
         "Special Treatment"] + SIZE_ATTRIBUTES)
-    sort_attributes = ["Base Material", quality, "Tool Type", "d1_mm", "w1_mm", "d2_mm", "l2_mm"]
-    names = sorted(item_dict, key=lambda name: attribute_sort_key(att_map.get(name, {}),
-        sort_attributes, set(SIZE_ATTRIBUTES)))
+    sort_keys = get_item_sort_keys(item_dict)
+    names = sorted(item_dict, key=sort_keys.get)
 
     # The period includes the To Date. The Sales Order lines and the consumption of the period
     # and of the windows of the Auto ROL are read with one query each.

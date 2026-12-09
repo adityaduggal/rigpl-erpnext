@@ -6,13 +6,12 @@ import frappe
 from frappe.query_builder.functions import IfNull, Sum
 from frappe.utils import cint, flt, nowdate
 from pypika.terms import Case
-from ....utils.item_attribute_utils import attribute_filters, attribute_sort_key, chunks, get_attribute_map
+from ....utils.item_attribute_utils import attribute_filters, get_item_sort_keys, chunks, get_attribute_map
 from ....utils.report_utils import blank_zeros
 from ....utils.stock_utils import get_first_reorder_levels
 
 TEXT = ["Is RM", "Brand", "{bm} Quality", "Special Treatment", "Tool Type"]
 NUMERIC = ["d1_mm", "w1_mm", "l1_mm"]
-SORT_ORDER = ["Is RM", "Brand", "Special Treatment", "Tool Type", "d1_mm", "w1_mm", "l1_mm"]
 # filter: attribute
 ATTRIBUTE_FILTERS = {"rm": "Is RM", "bm": "Base Material", "brand": "Brand", "quality": "{bm} Quality",
     "spl": "Special Treatment", "tt": "Tool Type"}
@@ -66,7 +65,8 @@ def get_items(filters):
     for chunk in chunks(names):
         rol_by_item.update(get_first_reorder_levels(chunk))
     att_map = get_attribute_map(names, text + NUMERIC)
-    items.sort(key=lambda it: attribute_sort_key(att_map.get(it.name, {}), SORT_ORDER, set(NUMERIC)))
+    sort_keys = get_item_sort_keys(names)
+    items.sort(key=lambda it: sort_keys[it.name])
     actual_data = []
     for it in items:
         qty = stock.get(it.name, {})

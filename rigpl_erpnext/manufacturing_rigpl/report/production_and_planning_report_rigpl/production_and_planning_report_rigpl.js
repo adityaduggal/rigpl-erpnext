@@ -120,6 +120,8 @@ frappe.query_reports["Production and Planning Report RIGPL"] = {
 			"depends_on": in_views(MACH_EFF)
 		}
 	],
-	"formatter": rigpl_erpnext.report.blank_zero_formatter,
+	"formatter": rigpl_erpnext.report.color_formatter(
+		data => frappe.query_report.get_filter_value("view") === PLANNING
+			&& rigpl_erpnext.report.priority_color(data.priority)),
 };
 }

@@ -87,5 +87,6 @@ frappe.query_reports["Process Sheet Analysis"] = {
 			"depends_on": in_views(DEFAULT_VIEW)
 		}
 	],
-	"formatter": rigpl_erpnext.report.blank_zero_formatter,
+	"formatter": rigpl_erpnext.report.color_formatter(
+		data => data.status === "Draft" && rigpl_erpnext.report.priority_color(data.priority)),
 };

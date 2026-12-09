@@ -67,7 +67,7 @@ class TestItemsOnIndent(ReportTestCase):
         insert_indent(ITEM, 5, status="Stopped")
         filters = frappe._dict(date="2026-01-31", bm=BM)
 
-        data = self.assert_queries(2, lambda: items_on_indent.execute(filters)[1])
+        data = self.assert_queries(5, lambda: items_on_indent.execute(filters)[1])
 
         # No quality sorts first
         self.assertEqual([row[0] for row in data], [other, mine])
@@ -120,7 +120,7 @@ class TestRawMaterialNeeded(ReportTestCase):
         insert_reorder(ITEM, 4, idx=1)
         insert_reorder(ITEM, 7, idx=2)
 
-        data = self.assert_queries(4, lambda: raw_material_needed.execute(frappe._dict(bm=BM, brand=BRAND))[1])
+        data = self.assert_queries(7, lambda: raw_material_needed.execute(frappe._dict(bm=BM, brand=BRAND))[1])
 
         self.assertEqual(len(data), 1)
         row = data[0]

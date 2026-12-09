@@ -6,7 +6,7 @@ import frappe
 from frappe.query_builder.functions import IfNull, Sum
 from frappe.utils import cint, flt, nowdate
 from pypika.terms import Case
-from ....utils.item_attribute_utils import attribute_filters, attribute_sort_key, chunks, get_attribute_map
+from ....utils.item_attribute_utils import attribute_filters, get_item_sort_keys, chunks, get_attribute_map
 
 READY_WAREHOUSES = ("BGH655 - RIGPL", "DEL20A - RIGPL", "Dead Stock - RIGPL")
 # Not in WIP1: the ready warehouses and the rejection warehouse
@@ -16,7 +16,6 @@ TEXT = ["Series", "Base Material", "Brand", "{bm} Quality", "Special Treatment",
 	"Purpose", "Type Selector"]
 NUMERIC = ["d1_mm", "w1_mm", "l1_mm", "d2_mm", "l2_mm"]
 FLUTES = "Number of Flutes Zn"
-SORT_ORDER = ["Brand", "Special Treatment", "Tool Type", "d1_mm", "w1_mm", "l1_mm", "d2_mm", "l2_mm"]
 # filter: attribute
 ATTRIBUTE_FILTERS = {"bm": "Base Material", "series": "Series", "tt": "Tool Type", "brand": "Brand",
 	"quality": "{bm} Quality", "spl": "Special Treatment"}
@@ -57,7 +56,8 @@ def get_items(filters):
 	stock = get_stock([it.name for it in items])
 	items = [it for it in items if it.name in stock]
 	att_map = get_attribute_map([it.name for it in items], text + NUMERIC + [FLUTES])
-	items.sort(key=lambda it: attribute_sort_key(att_map.get(it.name, {}), SORT_ORDER, set(NUMERIC)))
+	sort_keys = get_item_sort_keys(it.name for it in items)
+	items.sort(key=lambda it: sort_keys[it.name])
 	data = []
 	for it in items:
 		values = att_map.get(it.name, {})

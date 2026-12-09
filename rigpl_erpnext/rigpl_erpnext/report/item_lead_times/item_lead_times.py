@@ -6,7 +6,7 @@ import frappe
 from frappe.query_builder.functions import IfNull
 from frappe.utils import flt, nowdate
 from pypika.terms import Case
-from ....utils.item_attribute_utils import attribute_filters, attribute_sort_key, get_attribute_map
+from ....utils.item_attribute_utils import attribute_filters, get_item_sort_keys, get_attribute_map
 from ....utils.lead_time_utils import get_detailed_manuf_lead_time_for_item, get_items_lead_time
 from ....utils.purchase_utils import get_detailed_po_lead_time_for_item
 
@@ -68,7 +68,6 @@ def get_columns(filters):
 
 TEXT = ["Base Material", "Brand", "{bm} Quality", "Tool Type", "Special Treatment"]
 NUMERIC = ["d1_mm", "w1_mm", "l1_mm", "d2_mm", "l2_mm"]
-SORT_ORDER = ["Base Material", "{bm} Quality", "Tool Type", "d1_mm", "w1_mm", "d2_mm", "l2_mm"]
 # filter: attribute
 ATTRIBUTE_FILTERS = {"rm": "Is RM", "bm": "Base Material", "brand": "Brand", "quality": "{bm} Quality",
     "tt": "Tool Type"}
@@ -112,8 +111,8 @@ def get_summary(filters):
     text = [att.format(bm=bm) for att in TEXT]
     items = get_item_rows(filters, bm)
     att_map = get_attribute_map([itm.name for itm in items], text + NUMERIC)
-    items.sort(key=lambda itm: attribute_sort_key(att_map.get(itm.name, {}),
-        [att.format(bm=bm) for att in SORT_ORDER], set(NUMERIC)))
+    sort_keys = get_item_sort_keys(itm.name for itm in items)
+    items.sort(key=lambda itm: sort_keys[itm.name])
     lead_times = get_items_lead_time([itm.name for itm in items], frm_dt=filters.get("from_date"),
         to_dt=filters.get("to_date"))
     data = []

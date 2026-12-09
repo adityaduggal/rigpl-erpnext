@@ -21,3 +21,32 @@ rigpl_erpnext.report.blank_zero_formatter = function (
     }
     return default_formatter(value, row, column, data);
 };
+
+// Fills the whole cell. The margin covers the cell padding of the datatable
+rigpl_erpnext.report.fill_cell = function (html, color) {
+    return `<div style="margin: -8px; padding: 8px; color: #000;
+        background-color: ${color}">${html || "&nbsp;"}</div>`;
+};
+
+// [first, last, hue]: red for Sales Orders (1 to 11), blue for stock production
+rigpl_erpnext.report.PRIORITY_BANDS = [[1, 11, 0], [20, 29, 212]];
+
+// The first priority of a band is the darkest. Returns undefined outside the bands
+rigpl_erpnext.report.priority_color = function (priority) {
+    const value = cint(priority);
+    const band = rigpl_erpnext.report.PRIORITY_BANDS.find(([first, last]) => value >= first && value <= last);
+    if (!band) return;
+    const [first, last, hue] = band;
+    return `hsl(${hue}, 90%, ${Math.round(68 + (24 * (value - first)) / (last - first))}%)`;
+};
+
+// A report formatter with colour: blank_zero_formatter, then the cell is filled with the colour
+// that get_color(data, column) returns. No colour: the cell stays as it is.
+// Use it in a report: "formatter": rigpl_erpnext.report.color_formatter(data => ...),
+rigpl_erpnext.report.color_formatter = function (get_color) {
+    return function (value, row, column, data, default_formatter) {
+        const html = rigpl_erpnext.report.blank_zero_formatter(value, row, column, data, default_formatter);
+        const color = data && get_color(data, column);
+        return color ? rigpl_erpnext.report.fill_cell(html, color) : html;
+    };
+};
