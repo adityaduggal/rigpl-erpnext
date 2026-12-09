@@ -12,6 +12,7 @@
 - Query count: wrap batched functions in `rohit_common.utils.query_guard.assert_max_queries(n, test_case=self)`. Base `n` on the number of distinct queries, not on the number of rows.
 - `tests/test_whitelisted_js_calls.py` checks that every method called from JS is whitelisted. Run it after you add a `frm.call` or `method:`.
 - For a report rewrite, snapshot the output before and after the change and compare (see the MYSQL-Performance issues).
+- Load comparisons that the AI runs: 1 report run takes at most 20 s. If it takes longer, narrow its filters (Item, template, Tool Type, a shorter date range) for the old and the new code. Run each case with `timeout`, and do not repeat a slow case.
 
 ```python
 import frappe
