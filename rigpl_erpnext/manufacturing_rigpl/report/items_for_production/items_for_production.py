@@ -5,7 +5,7 @@ from __future__ import unicode_literals
 import frappe
 from frappe.query_builder.functions import IfNull
 from frappe.utils import cint, flt, nowdate
-from ....utils.item_attribute_utils import attribute_filters, get_attribute_map, get_size_sort_keys
+from ....utils.item_attribute_utils import attribute_filters, get_attribute_map, get_item_sort_keys
 from ....utils.report_utils import blank_zeros
 from ....utils.stock_utils import get_reorder_levels, get_wh_wise_qty_for_items
 
@@ -73,7 +73,8 @@ def get_items(filters, wh_dict):
     att_map = get_attribute_map(names, attributes)
     rol_dict = get_reorder_levels(names)
     qty_dicts = get_wh_wise_qty_for_items(names, non_zero=True)
-    sort_items(items, att_map, bm)
+    sort_keys = get_item_sort_keys(names)
+    items.sort(key=lambda d: sort_keys[d.name])
     for d in items:
         values = att_map.get(d.name, {})
         quality = "%s Quality" % (bm or values.get("Base Material"))
@@ -115,22 +116,6 @@ def get_items(filters, wh_dict):
         row += [d.jw if d.jw > 0 else None, d.pur if d.pur > 0 else None, d.sale if d.sale > 0 else None]
         (ordered if d.cut_urg.startswith("1C ORD") else others).append(blank_zeros(row))
     return ordered + others if bm else ordered
-
-
-def sort_items(items, att_map, bm):
-    """
-    Sorts by Base Material, Quality and Tool Type, then as the website variant table. Items
-    without a Base Material come last. With the filter `bm` all rows have that Base Material.
-    """
-    size_keys = get_size_sort_keys([d.name for d in items])
-
-    def key(d):
-        values = att_map.get(d.name, {})
-        base = bm or values.get("Base Material") or ""
-        quality = values.get("%s Quality" % base) or ""
-        return (not base, base, quality, values.get("Tool Type") or "", size_keys[d.name])
-
-    items.sort(key=key)
 
 
 def get_item_list(filters):

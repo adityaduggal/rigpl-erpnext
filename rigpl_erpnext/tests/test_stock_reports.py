@@ -76,6 +76,9 @@ class TestStandardsAndDrawings(ReportTestCase):
 
 class TestStockStatus(ReportTestCase):
     def test_stock_sums_and_rm_excluded(self):
+        # The size order comes from the Use in Description rows of the template
+        raw("Item Variant Attribute", parent=TEMPLATE, parenttype="Item", parentfield="attributes",
+            attribute="d1_mm", use_in_description=1)
         insert_stock_item(ITEM, "6", extra=[("Number of Flutes Zn", "4")])
         insert_stock_item(ITEM_2, "3")
         insert_stock_item(RM_ITEM, "1", extra=[("Is RM", "Yes")])
@@ -87,7 +90,7 @@ class TestStockStatus(ReportTestCase):
         for idx in (1, 2):
             raw("Item Reorder", parent=ITEM, parenttype="Item", parentfield="reorder_levels", idx=idx)
 
-        data = self.assert_queries(4, lambda: stock_status.execute(frappe._dict(bm=BM, tt=TT))[1])
+        data = self.assert_queries(7, lambda: stock_status.execute(frappe._dict(bm=BM, tt=TT))[1])
 
         self.assertEqual([row[0] for row in data], [ITEM_2, ITEM])
         self.assertEqual((data[1][10], data[1][15]), (6, 4))
@@ -129,7 +132,7 @@ class TestDealerStockStatus(ReportTestCase):
         insert_stock_item(ITEM, "6")
         insert_bin(ITEM, "_Test RIGPL O'FG WH", actual=4, reserved=1)
 
-        data = self.assert_queries(6, lambda: dealer_stock_status.execute(frappe._dict(bm=BM, tt=TT))[1])
+        data = self.assert_queries(9, lambda: dealer_stock_status.execute(frappe._dict(bm=BM, tt=TT))[1])
 
         row = next(row for row in data if row[0] == ITEM)
         self.assertEqual(row[5], 6)
@@ -156,7 +159,8 @@ class TestValuationRate(ReportTestCase):
         insert_item(TEMPLATE, attributes=[("Base Material", ""), ("Tool Type", ""), ("d1_mm", "")])
         # The label takes the field name of the template row and the unit of the attribute name
         iva = frappe.qb.DocType("Item Variant Attribute")
-        frappe.qb.update(iva).set(iva.field_name, "Flute Dia (inch)").where(
+        frappe.qb.update(iva).set(iva.field_name, "Flute Dia (inch)").set(
+            iva.use_in_description, 1).where(
             (iva.parent == TEMPLATE) & (iva.attribute == "d1_mm")).run()
         insert_stock_item(ITEM, "6")
         insert_stock_item(ITEM_2, "3")
@@ -165,7 +169,7 @@ class TestValuationRate(ReportTestCase):
         insert_item_price(ITEM, 999, price_list="_Test RIGPL Other PL")
         filters = frappe._dict(pl="_Test RIGPL O'PL", eol="2026-01-01", bm=BM, tt=TT)
 
-        columns, data = self.assert_queries(6, lambda: valuation_rate.execute(filters))
+        columns, data = self.assert_queries(9, lambda: valuation_rate.execute(filters))
 
         labels = [column.split(":")[0] for column in columns]
         self.assertEqual(labels[7:10], ["Base Material", "Tool Type", "Flute Dia (mm)"])

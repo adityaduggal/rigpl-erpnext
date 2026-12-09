@@ -5,7 +5,7 @@ from frappe.query_builder.functions import IfNull
 from frappe.utils import flt
 from ....utils.item_attribute_utils import (
     attribute_filters,
-    attribute_sort_key,
+    get_item_sort_keys,
     chunks,
     get_attribute_details,
     get_attribute_map,
@@ -111,9 +111,8 @@ def get_data(items, att_details):
     att_map = get_attribute_map(names, attributes)
     rol_dict = get_reorder_levels(names)
     defaults = get_item_defaults(names)
-    items.sort(
-        key=lambda d: (attribute_sort_key(att_map.get(d.name, {}), attributes, numeric), d.name)
-    )
+    sort_keys = get_item_sort_keys(names)
+    items.sort(key=lambda d: sort_keys[d.name])
 
     data = []
     for d in items:

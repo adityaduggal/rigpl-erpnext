@@ -5,13 +5,12 @@ from __future__ import unicode_literals
 import frappe
 from frappe.query_builder.functions import IfNull
 from frappe.utils import cint, flt, nowdate
-from ....utils.item_attribute_utils import attribute_filters, attribute_sort_key, get_attribute_map
+from ....utils.item_attribute_utils import attribute_filters, get_item_sort_keys, get_attribute_map
 from ....utils.stock_utils import get_wh_wise_qty_for_items
 
 TEXT = ["Series", "{bm} Quality", "Special Treatment", "Tool Type"]
 NUMERIC = ["d1_mm", "w1_mm", "l1_mm", "d2_mm", "l2_mm"]
 FLUTES = "Number of Flutes Zn"
-SORT_ORDER = ["Is RM", "Brand", "Special Treatment", "Tool Type", "d1_mm", "w1_mm", "l1_mm", "d2_mm", "l2_mm"]
 # filter: attribute
 ATTRIBUTE_FILTERS = {"bm": "Base Material", "series": "Series", "tt": "Tool Type", "brand": "Brand",
     "quality": "{bm} Quality", "spl": "Special Treatment"}
@@ -63,7 +62,8 @@ def get_items(filters, wh_dict):
     items = get_item_rows(filters, bm)
     names = [d.name for d in items]
     att_map = get_attribute_map(names, text + NUMERIC + [FLUTES, "Is RM", "Brand"])
-    items.sort(key=lambda d: attribute_sort_key(att_map.get(d.name, {}), SORT_ORDER, set(NUMERIC)))
+    sort_keys = get_item_sort_keys(names)
+    items.sort(key=lambda d: sort_keys[d.name])
     qty_by_item = get_wh_wise_qty_for_items(names)
     actual_data = []
     for d in items:

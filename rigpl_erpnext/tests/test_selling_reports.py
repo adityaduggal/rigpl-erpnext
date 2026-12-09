@@ -281,9 +281,11 @@ def insert_priced_items():
 class TestComparePricing(ReportTestCase):
     def test_prices_and_sort(self):
         insert_priced_items()
+        raw("Item Variant Attribute", parent=TEMPLATE, parenttype="Item", parentfield="attributes",
+            attribute="d1_mm", use_in_description=1)
         filters = frappe._dict(bm=BM, tt="O'Drill", pl1=PL[0], pl2=PL[1], pl3=PL[2])
 
-        data = self.assert_queries(5, lambda: compare_pricing.execute(filters)[1])
+        data = self.assert_queries(8, lambda: compare_pricing.execute(filters)[1])
 
         self.assertEqual([row[0] for row in data], [ITEM_2, ITEM])
         self.assertEqual(data[1][1:7], [100, "INR", 110, "INR", 10, None])
@@ -330,12 +332,15 @@ class TestRigplPriceList(ReportTestCase):
                     numeric_values=numeric)
         insert_item(TEMPLATE, attributes=[("Base Material", ""), ("Tool Type", ""), ("d1_mm", "")])
         insert_priced_items()
+        iva = frappe.qb.DocType("Item Variant Attribute")
+        frappe.qb.update(iva).set(iva.use_in_description, 1).where(
+            (iva.parent == TEMPLATE) & (iva.attribute == "d1_mm")).run()
         raw("Price List", name=PL[0], price_list_name=PL[0], enabled=1, selling=1)
         self.filters = frappe._dict(pl=PL[0], bm=BM, tt="O'Drill", is_pl="Yes", template=TEMPLATE)
 
     def test_price_list(self):
         filters = frappe._dict(self.filters, price_list_type="Price List")
-        columns, data = self.assert_queries(9, lambda: rigpl_price_list.execute(filters))
+        columns, data = self.assert_queries(12, lambda: rigpl_price_list.execute(filters))
 
         self.assertEqual([row[4] for row in data], [ITEM_2, ITEM])
         self.assertEqual(data[1][2], 100)
@@ -347,7 +352,7 @@ class TestRigplPriceList(ReportTestCase):
         raw("Pricing Rule Item Code", parent=rule, parenttype="Pricing Rule", parentfield="items", item_code=ITEM)
         filters = frappe._dict(self.filters, price_list_type="Pricing Rule", valid_upto=nowdate(), show_zero=1)
 
-        data = self.assert_queries(9, lambda: rigpl_price_list.execute(filters)[1])
+        data = self.assert_queries(12, lambda: rigpl_price_list.execute(filters)[1])
 
         self.assertEqual([row[:6] for row in data], [[None] * 5 + [ITEM_2], [rule, getdate("2099-12-31"), 1, 7,
             None, ITEM]])

@@ -61,11 +61,6 @@ frappe.query_reports["Items For Production"] = {
 		}
 	],
 	// 1C ORD: the stock and the Process Sheets do not cover the Sales Orders
-	"formatter": function (value, row, column, data, default_formatter) {
-		const html = rigpl_erpnext.report.blank_zero_formatter(value, row, column, data, default_formatter);
-		if (data && String(data.cut || "").startsWith("1C ORD")) {
-			return rigpl_erpnext.report.fill_cell(html, "#ff9999");
-		}
-		return html;
-	},
+	"formatter": rigpl_erpnext.report.color_formatter(
+		data => String(data.cut || "").startsWith("1C ORD") && "#ff9999"),
 }

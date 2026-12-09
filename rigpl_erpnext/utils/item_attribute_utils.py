@@ -9,7 +9,7 @@ of the joins:
   `where` of the item query.
 - `get_attribute_map` gets the attribute values of these items in one query per chunk.
 - `get_attribute_meta` gets the column details (numeric or not, longest value) in two queries.
-- `attribute_sort_key` sorts the rows in Python, in the order MySQL used.
+- `get_item_sort_keys` is the item order of all reports: Base Material, Quality, Tool Type, size.
 - `get_size_sort_keys` sorts items by size, in the order of the website variant table.
 
 Only Item rows are used (`parenttype = 'Item'`). The same table also holds the rows of
@@ -155,24 +155,6 @@ def get_attribute_meta(attributes: Iterable[str]) -> Dict[str, frappe._dict]:
     return meta
 
 
-def attribute_sort_key(
-    values: Dict[str, str], attributes: Sequence[str], numeric: Set[str]
-) -> Tuple[Tuple, ...]:
-    """Return a sort key for one item's `values`, in the order of `attributes`.
-    It gives the order of an SQL `ORDER BY` on these columns: no value first, numeric attributes
-    by number (like `CAST(... AS DECIMAL)`), text by case-insensitive value."""
-    key = []
-    for attribute in attributes:
-        value = values.get(attribute)
-        if value is None:
-            key.append((0,))
-        elif attribute in numeric:
-            key.append((1, flt(value)))
-        else:
-            key.append((1, value.casefold()))
-    return tuple(key)
-
-
 def chunks(items: Iterable[str], size: int = CHUNK_SIZE):
     """Yield lists of at most `size` distinct items, so an `IN` list stays small."""
     unique = list(dict.fromkeys(items))
@@ -259,34 +241,48 @@ def get_template_attributes(template: str) -> List[dict]:
     comes from Item Attribute, because the values are stored as strings. `sort_attribute`
     is the attribute whose value sorts the column (see `pick_sort_attribute`).
     """
+    return get_templates_attributes([template]).get(template, [])
+
+
+def get_templates_attributes(templates: Iterable[str]) -> Dict[str, List[dict]]:
+    """Return {template: get_template_attributes rows}, one query per chunk."""
     iva = frappe.qb.DocType("Item Variant Attribute")
     item_attribute = frappe.qb.DocType("Item Attribute")
-    rows = (
-        frappe.qb.from_(iva)
-        .left_join(item_attribute)
-        .on(item_attribute.name == iva.attribute)
-        .select(
-            iva.attribute,
-            iva.field_name,
-            iva.use_in_description,
-            item_attribute.numeric_values,
-            item_attribute.source,
-            item_attribute.update_from,
-        )
-        .where((iva.parent == template) & (iva.parenttype == "Item"))
-        .orderby(iva.idx)
-    ).run(as_dict=True)
-    return [
-        dict(
-            {
-                "attribute": row.attribute,
-                "label": (row.field_name or "").strip() or row.attribute,
-            },
-            **pick_sort_attribute(row, rows),
-        )
-        for row in rows
-        if row.use_in_description
-    ]
+    rows_by_template: Dict[str, list] = {}
+    for chunk in chunks(templates):
+        rows = (
+            frappe.qb.from_(iva)
+            .left_join(item_attribute)
+            .on(item_attribute.name == iva.attribute)
+            .select(
+                iva.parent,
+                iva.attribute,
+                iva.field_name,
+                iva.use_in_description,
+                item_attribute.numeric_values,
+                item_attribute.source,
+                item_attribute.update_from,
+            )
+            .where(iva.parent.isin(chunk) & (iva.parenttype == "Item"))
+            .orderby(iva.parent)
+            .orderby(iva.idx)
+        ).run(as_dict=True)
+        for row in rows:
+            rows_by_template.setdefault(row.parent, []).append(row)
+    return {
+        template: [
+            dict(
+                {
+                    "attribute": row.attribute,
+                    "label": (row.field_name or "").strip() or row.attribute,
+                },
+                **pick_sort_attribute(row, rows),
+            )
+            for row in rows
+            if row.use_in_description
+        ]
+        for template, rows in rows_by_template.items()
+    }
 
 
 def pick_sort_attribute(row: dict, template_rows: List[dict]) -> dict:
@@ -316,11 +312,31 @@ def sort_key(value: str, numeric: bool) -> tuple:
     return (1, 0.0, value.lower())
 
 
-def get_size_sort_keys(item_codes: Iterable[str]) -> Dict[str, tuple]:
+def get_item_sort_keys(item_codes: Iterable[str]) -> Dict[str, tuple]:
+    """Return {item_code: key}, the item order of the reports: Base Material, Quality, Tool Type,
+    then the website variant table (get_size_sort_keys). Items without a Base Material come last.
+    Queries: 3 per chunk.
+    """
+    items = list(dict.fromkeys(item_codes))
+    att_map = get_attribute_map(items)
+    size_keys = get_size_sort_keys(items, att_map)
+    keys = {}
+    for item in items:
+        values = att_map.get(item, {})
+        base = values.get("Base Material") or ""
+        quality = values.get(f"{base} Quality") or ""
+        keys[item] = (not base, base, quality, values.get("Tool Type") or "", size_keys[item])
+    return keys
+
+
+def get_size_sort_keys(
+    item_codes: Iterable[str], att_map: Optional[Dict[str, Dict[str, str]]] = None
+) -> Dict[str, tuple]:
     """Return {item_code: key} that sorts items by size, in the order of the website variant
     table (#222): by template, then by its attributes with Use in Description in table order.
     The item code is only the last tie-break, for items with the same size values.
-    Queries: one per chunk for the templates and the values, and one per template.
+    Give `att_map` (get_attribute_map) when you have it.
+    Queries: per chunk, one for the templates, one for their attributes and one for the values.
     """
     items = list(dict.fromkeys(item_codes))
     templates: Dict[str, str] = {}
@@ -328,9 +344,10 @@ def get_size_sort_keys(item_codes: Iterable[str]) -> Dict[str, tuple]:
         templates.update(
             frappe.get_all("Item", filters={"name": ("in", chunk)}, fields=["name", "variant_of"], as_list=True)
         )
-    columns = {t: get_template_attributes(t) for t in sorted(filter(None, set(templates.values())))}
-    attributes = {c["sort_attribute"] for cols in columns.values() for c in cols}
-    att_map = get_attribute_map(items, attributes) if attributes else {}
+    columns = get_templates_attributes(sorted(filter(None, set(templates.values()))))
+    if att_map is None:
+        attributes = {c["sort_attribute"] for cols in columns.values() for c in cols}
+        att_map = get_attribute_map(items, attributes) if attributes else {}
     keys = {}
     for item in items:
         template = templates.get(item) or ""

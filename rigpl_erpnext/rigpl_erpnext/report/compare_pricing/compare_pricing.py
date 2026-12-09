@@ -8,12 +8,10 @@ import frappe
 from frappe import _
 from frappe.query_builder.functions import IfNull
 from frappe.utils import flt, nowdate
-from ....utils.item_attribute_utils import attribute_filters, attribute_sort_key, chunks, get_attribute_map
+from ....utils.item_attribute_utils import attribute_filters, get_item_sort_keys, chunks, get_attribute_map
 
 TEXT_COLUMNS = ["Base Material", "Brand", "{bm} Quality", "Special Treatment", "Tool Type"]
 NUMERIC_COLUMNS = ["d1_mm", "w1_mm", "l1_mm", "Number of Flutes Zn", "d2_mm", "l2_mm", "a1_deg"]
-SORT_ORDER = ["Base Material", "Brand", "{bm} Quality", "Tool Type", "d1_mm", "w1_mm", "l1_mm",
-	"Number of Flutes Zn", "d2_mm", "l2_mm", "Special Treatment"]
 # filter: attribute
 ATTRIBUTE_FILTERS = {"bm": "Base Material", "brand": "Brand", "quality": "{bm} Quality",
 	"spl": "Special Treatment", "purpose": "Purpose", "type": "Type Selector", "mtm": "Material to Machine",
@@ -175,8 +173,8 @@ def get_item_data(filters):
 	att_map = get_attribute_map([it.name for it in items], text + numeric)
 	price_lists = [filters.get("pl1"), filters.get("pl2"), filters.get("pl3")]
 	prices = get_prices([it.name for it in items], price_lists)
-	sort_order, numeric_set = with_bm(SORT_ORDER, bm), set(numeric)
-	items.sort(key=lambda it: attribute_sort_key(att_map.get(it.name, {}), sort_order, numeric_set))
+	sort_keys = get_item_sort_keys(it.name for it in items)
+	items.sort(key=lambda it: sort_keys[it.name])
 
 	data = []
 	for it in items:

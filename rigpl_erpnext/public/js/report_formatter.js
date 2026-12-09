@@ -39,3 +39,14 @@ rigpl_erpnext.report.priority_color = function (priority) {
     const [first, last, hue] = band;
     return `hsl(${hue}, 90%, ${Math.round(68 + (24 * (value - first)) / (last - first))}%)`;
 };
+
+// A report formatter with colour: blank_zero_formatter, then the cell is filled with the colour
+// that get_color(data, column) returns. No colour: the cell stays as it is.
+// Use it in a report: "formatter": rigpl_erpnext.report.color_formatter(data => ...),
+rigpl_erpnext.report.color_formatter = function (get_color) {
+    return function (value, row, column, data, default_formatter) {
+        const html = rigpl_erpnext.report.blank_zero_formatter(value, row, column, data, default_formatter);
+        const color = data && get_color(data, column);
+        return color ? rigpl_erpnext.report.fill_cell(html, color) : html;
+    };
+};

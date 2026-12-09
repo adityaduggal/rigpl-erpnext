@@ -122,21 +122,11 @@ class TestProcessSheetAnalysis(ReportTestCase):
     def test_queries_do_not_grow_with_rows(self):
         self.insert_sheets()
         filters = frappe._dict(view="Pending Process Sheets", item=PS_ITEM)
-        self.assert_queries(8, lambda: psa.execute(filters))
-
-    def test_sizes_sort_as_numbers_after_no_value(self):
-        numeric = set(psa.SIZE_ATTS)
-        sheet = frappe._dict(name="PS1", priority=1, production_item="A")
-        no_value = psa.sort_key(sheet, {}, numeric)
-        two = psa.sort_key(sheet, {"d1_mm": "2"}, numeric)
-        ten = psa.sort_key(sheet, {"d1_mm": "10"}, numeric)
-        self.assertLess(no_value, two)
-        self.assertLess(two, ten)
+        self.assert_queries(11, lambda: psa.execute(filters))
 
     def test_priority_sorts_first(self):
-        numeric = set(psa.SIZE_ATTS)
-        first = psa.sort_key(frappe._dict(name="PS2", priority=1), {"d1_mm": "10"}, numeric)
-        second = psa.sort_key(frappe._dict(name="PS1", priority=2), {"d1_mm": "2"}, numeric)
+        first = psa.sort_key(frappe._dict(name="PS2", priority=1), (True,))
+        second = psa.sort_key(frappe._dict(name="PS1", priority=2), (False,))
         self.assertLess(first, second)
 
 

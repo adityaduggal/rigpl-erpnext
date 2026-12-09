@@ -5,7 +5,7 @@ from __future__ import unicode_literals
 import frappe
 from frappe.query_builder.functions import Count
 from pypika.terms import Criterion
-from ....utils.item_attribute_utils import attribute_sort_key, chunks, get_attribute_meta
+from ....utils.item_attribute_utils import chunks, get_attribute_meta
 from ....utils.report_utils import blank_zeros
 
 BT = "BOM Template RIGPL"
@@ -88,7 +88,13 @@ def get_data(attributes, values, show_disabled=None):
     names = [d.name for d in templates]
     restrictions = get_restriction_map(names, attributes)
     op_counts = get_operation_counts(names)
-    templates.sort(key=lambda d: (attribute_sort_key(restrictions.get(d.name, {}), attributes, set()), d.name))
+
+    def base_material_then_name(d):
+        # The names have a fixed number of digits, so BT2 comes before BT422
+        base = restrictions.get(d.name, {}).get("Base Material") or ""
+        return (not base, base, d.name)
+
+    templates.sort(key=base_material_then_name)
     data = []
     for d in templates:
         allowed = restrictions.get(d.name, {})

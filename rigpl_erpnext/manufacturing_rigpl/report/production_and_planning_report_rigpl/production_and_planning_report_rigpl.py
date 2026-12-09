@@ -10,7 +10,7 @@ from pypika.terms import Criterion, ExistsCriterion
 from ....manufacturing_rigpl.utils.job_card_utils import get_last_jc_for_so_items
 from ....utils.item_attribute_utils import (
     attribute_filters,
-    attribute_sort_key,
+    get_item_sort_keys,
     chunks,
     get_attribute_map,
 )
@@ -27,7 +27,6 @@ VIEWS = {
 }
 SIZE_ATTS = ["d1_mm", "w1_mm", "l1_mm", "d2_mm", "l2_mm"]
 ATTS = ["Base Material", "Tool Type", "Special Treatment", "Series"] + SIZE_ATTS
-PLANNING_SORT_ATTS = ATTS[:7]
 OP_TIME_ATTS = ["Base Material", "Tool Type", "Series"] + SIZE_ATTS
 
 
@@ -211,14 +210,9 @@ def get_planning_data(filters, view):
         .run(as_dict=True)
     )
     att_map = get_attribute_map([d.production_item for d in job_cards], ATTS)
-    numeric = set(SIZE_ATTS)
+    sort_keys = get_item_sort_keys(d.production_item for d in job_cards)
     job_cards.sort(
-        key=lambda d: (
-            cint(d.priority),
-            cint(d.operation_serial_no),
-            attribute_sort_key(att_map.get(d.production_item, {}), PLANNING_SORT_ATTS, numeric),
-            d.name,
-        )
+        key=lambda d: (cint(d.priority), cint(d.operation_serial_no), sort_keys[d.production_item], d.name)
     )
     data = []
     for d in job_cards:

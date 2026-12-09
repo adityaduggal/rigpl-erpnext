@@ -8,7 +8,7 @@ from frappe.query_builder.functions import IfNull
 from frappe.utils import flt
 from ....utils.item_attribute_utils import (
 	attribute_filters,
-	attribute_sort_key,
+	get_item_sort_keys,
 	chunks,
 	get_attribute_details,
 	get_attribute_map,
@@ -101,9 +101,8 @@ def get_data(items, att_details, filters):
 	numeric = {att.name for att in att_details if att.numeric_values == 1}
 	att_map = get_attribute_map(names, attributes)
 	prices = get_item_prices(names, filters.get("pl"))
-	items.sort(
-		key=lambda d: (attribute_sort_key(att_map.get(d.name, {}), attributes, numeric), d.name)
-	)
+	sort_keys = get_item_sort_keys(names)
+	items.sort(key=lambda d: sort_keys[d.name])
 
 	data = []
 	no_price = [frappe._dict(price_list=None, price_list_rate=None)]

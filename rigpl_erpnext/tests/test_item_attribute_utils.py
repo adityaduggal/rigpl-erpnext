@@ -1,4 +1,6 @@
 
+from unittest.mock import patch
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
@@ -42,21 +44,24 @@ def add_item_attribute(name, numeric, values=()):
         ).db_insert()
 
 
-class TestAttributeSortKey(FrappeTestCase):
-    def test_sorts_like_sql_order_by(self):
-        rows = {
-            "a": {TEXT_ATT: "hss", NUM_ATT: "10"},
-            "b": {TEXT_ATT: "Carbide", NUM_ATT: "2.5"},
-            "c": {TEXT_ATT: "HSS", NUM_ATT: "2"},
-            "d": {NUM_ATT: "99"},
+class TestItemSortKeys(FrappeTestCase):
+    def test_base_material_quality_tool_type_then_size(self):
+        values = {
+            "none": {},
+            "hss-2x": {"Base Material": "HSS", "HSS Quality": "H-2X", "Tool Type": "A"},
+            "hss-1x-b": {"Base Material": "HSS", "HSS Quality": "H-1X", "Tool Type": "B"},
+            "hss-1x-a2": {"Base Material": "HSS", "HSS Quality": "H-1X", "Tool Type": "A"},
+            "hss-1x-a1": {"Base Material": "HSS", "HSS Quality": "H-1X", "Tool Type": "A"},
+            "carbide": {"Base Material": "Carbide"},
         }
-        def key(name):
-            return iau.attribute_sort_key(rows[name], [TEXT_ATT, NUM_ATT], {NUM_ATT})
+        sizes = {name: (name,) for name in values}
 
-        order = sorted(rows, key=key)
+        with patch.object(iau, "get_attribute_map", return_value=values), \
+                patch.object(iau, "get_size_sort_keys", return_value=sizes):
+            keys = iau.get_item_sort_keys(values)
 
-        # No value first, text without case, numbers by value ("10" after "2").
-        self.assertEqual(order, ["d", "b", "c", "a"])
+        self.assertEqual(sorted(values, key=keys.get),
+            ["carbide", "hss-1x-a1", "hss-1x-a2", "hss-1x-b", "hss-2x", "none"])
 
     def test_chunks_are_distinct_and_small(self):
         self.assertEqual(list(iau.chunks(["a", "b", "a", "c"], size=2)), [["a", "b"], ["c"]])
