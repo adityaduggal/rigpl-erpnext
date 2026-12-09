@@ -186,7 +186,7 @@ IFP_SHORT_ITEM, IFP_STOCKED_ITEM = "_Test RIGPL IFP Short", "_Test RIGPL IFP Sto
 
 class TestItemsForProduction(ReportTestCase):
     def test_without_base_material_only_1c_ord_rows(self):
-        raw("Warehouse", name=IFP_WH, warehouse_name=IFP_WH, short_code="_TIFP", listing_serial=99, is_group=0,
+        raw("Warehouse", name=IFP_WH, warehouse_name=IFP_WH, rig_short_code="_TIFP", rig_listing_serial=99, is_group=0,
             warehouse_type="Finished Stock")
         for item, actual in ((IFP_SHORT_ITEM, 0), (IFP_STOCKED_ITEM, 100)):
             raw("Item", name=item, item_code=item, item_name=item, item_group="All Item Groups", stock_uom="Nos")
@@ -229,7 +229,7 @@ def insert_mto_job_card(date, s_warehouse, t_warehouse, qty):
 
 class TestMtoStockLedger(ReportTestCase):
     def test_in_out_and_subcontracting_receipt(self):
-        raw("Warehouse", name=MTO_WH, warehouse_name=MTO_WH, short_code="_TOMTO", listing_serial=99, is_group=0)
+        raw("Warehouse", name=MTO_WH, warehouse_name=MTO_WH, rig_short_code="_TOMTO", rig_listing_serial=99, is_group=0)
         insert_subcontracting_warehouse(MTO_SUBCON_WH)
         jc_in = insert_mto_job_card("2026-01-03", None, MTO_WH, 10)
         jc_out = insert_mto_job_card("2026-01-02", MTO_WH, MTO_SUBCON_WH, 4)

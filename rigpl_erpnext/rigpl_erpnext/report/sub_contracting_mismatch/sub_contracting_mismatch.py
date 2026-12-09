@@ -57,7 +57,7 @@ def get_subcontracting_stock():
 		.join(it).on(it.name == bn.item_code)
 		.join(wh).on(wh.name == bn.warehouse)
 		.select(bn.item_code, Sum(bn.actual_qty), it.valuation_rate)
-		.where((wh.is_subcontracting_warehouse == 1) & (bn.actual_qty > 0))
+		.where((wh.rig_is_subcontracting_warehouse == 1) & (bn.actual_qty > 0))
 		.groupby(bn.item_code, it.valuation_rate)
 		.orderby(bn.item_code)
 		.run()

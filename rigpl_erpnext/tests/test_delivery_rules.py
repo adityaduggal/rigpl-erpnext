@@ -28,12 +28,12 @@ def insert_attribute(item, attribute, value):
 
 def insert_rule(warehouse, attribute, values, rule_no=1, **extra):
     frappe.get_doc(doctype="Item Variant Restrictions", name=frappe.generate_hash(length=10), parent=warehouse,
-        parenttype="Warehouse", parentfield="delivery_rules", attribute=attribute, allowed_values=values,
+        parenttype="Warehouse", parentfield="rig_delivery_rules", attribute=attribute, allowed_values=values,
         item_number=rule_no, **extra).db_insert()
 
 
 def set_rule(warehouse, rule, made_to_order=0):
-    frappe.db.set_value("Warehouse", warehouse, {"delivery_rule": rule, "deliver_made_to_order_items": made_to_order},
+    frappe.db.set_value("Warehouse", warehouse, {"rig_delivery_rule": rule, "rig_deliver_made_to_order_items": made_to_order},
         update_modified=False)
 
 
@@ -179,8 +179,8 @@ class TestDeliveryDocuments(FrappeTestCase):
 
 class TestWarehouseRuleValidation(FrappeTestCase):
     def warehouse(self, rule="Item Rule", warehouse_type="Raw Material", made_to_order=0, rows=()):
-        return SimpleNamespace(is_group=0, warehouse_type=warehouse_type, delivery_rule=rule,
-            deliver_made_to_order_items=made_to_order, delivery_rules=list(rows))
+        return SimpleNamespace(is_group=0, warehouse_type=warehouse_type, rig_delivery_rule=rule,
+            rig_deliver_made_to_order_items=made_to_order, rig_delivery_rules=list(rows))
 
     def rule_row(self, **values):
         return frappe._dict(dict(idx=1, attribute="Is RM", allowed_values="Yes", item_number=1, is_numeric=0,
@@ -193,16 +193,16 @@ class TestWarehouseRuleValidation(FrappeTestCase):
     def test_blank_rule_is_set_from_the_type(self):
         doc = self.warehouse(rule=None, warehouse_type="Finished Stock")
         self.validate(doc)
-        self.assertEqual(doc.delivery_rule, "Always")
+        self.assertEqual(doc.rig_delivery_rule, "Always")
         doc = self.warehouse(rule=None, warehouse_type="Raw Material")
         self.validate(doc)
-        self.assertEqual(doc.delivery_rule, "Never")
+        self.assertEqual(doc.rig_delivery_rule, "Never")
 
     def test_group_warehouse_is_skipped(self):
         doc = self.warehouse(rule=None)
         doc.is_group = 1
         self.validate(doc)
-        self.assertIsNone(doc.delivery_rule)
+        self.assertIsNone(doc.rig_delivery_rule)
 
     def test_item_rule_needs_a_row_or_the_tick(self):
         self.assertRaises(frappe.ValidationError, self.validate, self.warehouse())

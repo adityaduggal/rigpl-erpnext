@@ -20,7 +20,7 @@ def insert_stock_item(name):
 
 
 def insert_warehouse(name):
-    frappe.get_doc(doctype="Warehouse", name=name, warehouse_name=name, short_code=name[-4:]).db_insert()
+    frappe.get_doc(doctype="Warehouse", name=name, warehouse_name=name, rig_short_code=name[-4:]).db_insert()
 
 
 def insert_bin(item_code, warehouse, **qty):

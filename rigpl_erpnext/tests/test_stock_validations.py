@@ -68,18 +68,18 @@ class TestItemCode(ReportTestCase):
 
 class TestWarehouseChecks(ReportTestCase):
     def test_duplicate_short_code_and_listing_serial(self):
-        raw("Warehouse", name="_Test RIGPL O'WH 1", warehouse_name="O'WH 1", short_code="O'SC",
-            listing_serial=9871, is_group=0)
+        raw("Warehouse", name="_Test RIGPL O'WH 1", warehouse_name="O'WH 1", rig_short_code="O'SC",
+            rig_listing_serial=9871, is_group=0)
 
         def doc(**values):
-            return frappe._dict(dict(name="_Test RIGPL O'WH 2", is_subcontracting_warehouse=0, is_group=0,
-                warehouse_type="Store", listing_serial=9872, short_code="O'SC2"), **values)
+            return frappe._dict(dict(name="_Test RIGPL O'WH 2", rig_is_subcontracting_warehouse=0, is_group=0,
+                warehouse_type="Store", rig_listing_serial=9872, rig_short_code="O'SC2"), **values)
 
         warehouse_validation.validate(doc(), "validate")
         self.assertRaisesRegex(frappe.ValidationError, "Short Code", warehouse_validation.validate,
-            doc(short_code="O'SC"), "validate")
+            doc(rig_short_code="O'SC"), "validate")
         self.assertRaisesRegex(frappe.ValidationError, "Listing Serial", warehouse_validation.validate,
-            doc(listing_serial=9871), "validate")
+            doc(rig_listing_serial=9871), "validate")
 
 
 class TestPurchaseReceiptSte(ReportTestCase):

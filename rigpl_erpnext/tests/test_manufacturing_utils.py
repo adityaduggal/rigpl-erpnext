@@ -921,8 +921,8 @@ class TestItemQuantityQueries(FrappeTestCase):
     def setUp(self):
         insert_stock_item(QTY_ITEM)
         for name, subcon in ((QTY_WH, 0), (SUBCON_WH, 1)):
-            frappe.get_doc(doctype="Warehouse", name=name, warehouse_name=name, short_code=name[-4:],
-                is_subcontracting_warehouse=subcon).db_insert()
+            frappe.get_doc(doctype="Warehouse", name=name, warehouse_name=name, rig_short_code=name[-4:],
+                rig_is_subcontracting_warehouse=subcon).db_insert()
 
     def tearDown(self):
         frappe.db.rollback()

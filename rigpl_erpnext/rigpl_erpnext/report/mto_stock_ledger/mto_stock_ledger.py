@@ -48,7 +48,7 @@ def get_data(filters):
 	wh = filters.get("warehouse")
 	job_cards = get_job_cards(filters)
 	subcontracted = [jc.name for jc in job_cards
-		if wh not in (jc.t_warehouse, jc.s_warehouse) and jc.is_subcontracting_warehouse == 1]
+		if wh not in (jc.t_warehouse, jc.s_warehouse) and jc.rig_is_subcontracting_warehouse == 1]
 	receipts = get_subcontracting_receipts(subcontracted)
 
 	data = []
@@ -86,7 +86,7 @@ def get_job_cards(filters):
 			jc.name, jc.posting_date, jc.posting_time, jc.production_item, jc.description,
 			jc.total_completed_qty, jc.s_warehouse, jc.t_warehouse, jc.process_sheet, ps.bom_template,
 			ste.name.as_("ste"), jc.operation, jc.workstation, jc.operation_serial_no.as_("op_sno"),
-			jc.sales_order.as_("so"), jc.sno, whs.is_subcontracting_warehouse
+			jc.sales_order.as_("so"), jc.sno, whs.rig_is_subcontracting_warehouse
 		)
 		.where(jc.docstatus == 1)
 		.where(jc.status == "Completed")

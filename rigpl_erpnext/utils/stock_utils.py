@@ -1323,8 +1323,8 @@ def get_wh_wise_qty_for_items(items, non_zero=False):
                 bin_tab.planned_qty.as_("plan"),
                 bin_tab.projected_qty.as_("proj"),
                 bin_tab.reserved_qty_for_production.as_("prd"),
-                wh_tab.is_subcontracting_warehouse.as_("subcon"),
-                wh_tab.short_code.as_("scode"),
+                wh_tab.rig_is_subcontracting_warehouse.as_("subcon"),
+                wh_tab.rig_short_code.as_("scode"),
             )
             .where(bin_tab.item_code.isin(chunk))
         )

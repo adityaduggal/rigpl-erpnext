@@ -96,7 +96,7 @@ def create_ste(doc, method):
 def get_ste_items(doc, method):
     ste_items = []
     source_warehouse = frappe.db.sql("""SELECT name FROM `tabWarehouse` 
-    WHERE is_subcontracting_warehouse = 1""", as_list=1)
+    WHERE rig_is_subcontracting_warehouse = 1""", as_list=1)
     source_warehouse = source_warehouse[0][0]
     for d in doc.items:
         ste_temp = {}

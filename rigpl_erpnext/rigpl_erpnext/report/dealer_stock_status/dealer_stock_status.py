@@ -30,10 +30,10 @@ def get_warehouses():
     wh = frappe.qb.DocType("Warehouse")
     return (
         frappe.qb.from_(wh)
-        .select(wh.name, wh.listing_serial, wh.short_code, wh.warehouse_type)
-        .where((wh.disabled == 0) & (wh.is_group == 0) & (wh.listing_serial != 0)
-            & (wh.is_subcontracting_warehouse == 0))
-        .orderby(wh.listing_serial)
+        .select(wh.name, wh.rig_listing_serial, wh.rig_short_code, wh.warehouse_type)
+        .where((wh.disabled == 0) & (wh.is_group == 0) & (wh.rig_listing_serial != 0)
+            & (wh.rig_is_subcontracting_warehouse == 0))
+        .orderby(wh.rig_listing_serial)
         .run(as_dict=1)
     )
 
@@ -93,9 +93,9 @@ def get_stock(qty_rows, wh_dict):
     ready = 0
     for wh in wh_dict:
         if wh.warehouse_type in ("Finished Stock", "Dead Stock"):
-            ready += actual_by_code.get(wh.short_code, 0)
+            ready += actual_by_code.get(wh.rig_short_code, 0)
         elif wh.warehouse_type != "Recoverable Stock":
-            wip += actual_by_code.get(wh.short_code, 0)
+            wip += actual_by_code.get(wh.rig_short_code, 0)
     return ready, wip, res
 
 

@@ -52,8 +52,8 @@ def insert_po(item_code, qty, received=0, subcontracted_item=None, supplier=SUPP
 
 
 def insert_subcontracting_warehouse(name):
-    raw("Warehouse", name=name, warehouse_name=name, short_code=name[-6:], listing_serial=99,
-        warehouse_type="Subcontracting", is_group=0, disabled=0, is_subcontracting_warehouse=1)
+    raw("Warehouse", name=name, warehouse_name=name, rig_short_code=name[-6:], rig_listing_serial=99,
+        warehouse_type="Subcontracting", is_group=0, disabled=0, rig_is_subcontracting_warehouse=1)
 
 
 class TestItemsOnIndent(ReportTestCase):

@@ -2,8 +2,8 @@
 # For license information, please see license.txt
 """Which Warehouse a Delivery Note (and a stock Sales Invoice or Pick List) may ship from (#306).
 
-Each Warehouse has a `delivery_rule`: Always, Item Rule or Never. An Item Rule warehouse lists the
-items that it may ship in `delivery_rules` (Item Variant Restrictions, as in BOM Template RIGPL) and
+Each Warehouse has a `rig_delivery_rule`: Always, Item Rule or Never. An Item Rule warehouse lists the
+items that it may ship in `rig_delivery_rules` (Item Variant Restrictions, as in BOM Template RIGPL) and
 can also ship made to order items. Guide: docs/user/warehouse_delivery_rules.md
 """
 
@@ -57,12 +57,12 @@ class DeliveryRules:
             return "{} is Disabled Warehouse".format(link)
 
     def is_rule_passed(self, wh, item_code):
-        rule = wh.delivery_rule or get_default_delivery_rule(wh.warehouse_type)
+        rule = wh.rig_delivery_rule or get_default_delivery_rule(wh.warehouse_type)
         if rule == ALWAYS:
             return True
         if rule != ITEM_RULE:
             return False
-        if cint(wh.deliver_made_to_order_items) and item_code in self.get_made_to_order():
+        if cint(wh.rig_deliver_made_to_order_items) and item_code in self.get_made_to_order():
             return True
         return any(self.is_group_matching(group, item_code) for group in self.get_rule_groups(wh.name))
 
@@ -84,10 +84,10 @@ class DeliveryRules:
         return self._rule_groups.get(warehouse, [])
 
     def load_rule_groups(self):
-        names = [name for name, wh in self.warehouses.items() if wh.delivery_rule == ITEM_RULE]
+        names = [name for name, wh in self.warehouses.items() if wh.rig_delivery_rule == ITEM_RULE]
         rows = frappe.get_all("Item Variant Restrictions", order_by="parent, item_number, idx",
             fields=["parent", "item_number", "attribute", "allowed_values"],
-            filters={"parenttype": "Warehouse", "parentfield": "delivery_rules", "parent": ["in", names or [""]]})
+            filters={"parenttype": "Warehouse", "parentfield": "rig_delivery_rules", "parent": ["in", names or [""]]})
         by_rule = {}
         for rule_row in rows:
             group = by_rule.setdefault((rule_row.parent, rule_row.item_number or 1), {})
@@ -111,7 +111,7 @@ def get_warehouse_data(warehouses):
     found = {}
     for chunk in chunks(names):
         for wh in frappe.get_all("Warehouse", filters={"name": ["in", chunk]}, fields=[
-                "name", "warehouse_type", "disabled", "is_group", "delivery_rule", "deliver_made_to_order_items"]):
+                "name", "warehouse_type", "disabled", "is_group", "rig_delivery_rule", "rig_deliver_made_to_order_items"]):
             found[wh.name] = wh
     return found
 
@@ -120,15 +120,15 @@ def validate_delivery_rules(doc):
     """Warehouse validate: a rule row must be a plain text rule."""
     if doc.is_group == 1:
         return
-    if not doc.delivery_rule:
-        doc.delivery_rule = get_default_delivery_rule(doc.warehouse_type)
-    rows = doc.get("delivery_rules") or []
-    if doc.delivery_rule != ITEM_RULE:
-        if rows or cint(doc.deliver_made_to_order_items):
+    if not doc.rig_delivery_rule:
+        doc.rig_delivery_rule = get_default_delivery_rule(doc.warehouse_type)
+    rows = doc.get("rig_delivery_rules") or []
+    if doc.rig_delivery_rule != ITEM_RULE:
+        if rows or cint(doc.rig_deliver_made_to_order_items):
             frappe.throw("Delivery Rules and Deliver Made to Order Items are only for the Delivery Rule {}".format(
                 ITEM_RULE))
         return
-    if not rows and not cint(doc.deliver_made_to_order_items):
+    if not rows and not cint(doc.rig_deliver_made_to_order_items):
         frappe.throw("Delivery Rule {} needs at least 1 Delivery Rules row or Deliver Made to Order Items".format(
             ITEM_RULE))
     for row in rows:

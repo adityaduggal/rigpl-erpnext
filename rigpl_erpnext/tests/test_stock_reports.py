@@ -127,8 +127,8 @@ class TestTemplateVariantImportFormat(ReportTestCase):
 
 class TestDealerStockStatus(ReportTestCase):
     def test_ready_reserved_and_total(self):
-        raw("Warehouse", name="_Test RIGPL O'FG WH", warehouse_name="O'FG", short_code="_TOFG", listing_serial=99,
-            warehouse_type="Finished Stock", is_group=0, disabled=0, is_subcontracting_warehouse=0)
+        raw("Warehouse", name="_Test RIGPL O'FG WH", warehouse_name="O'FG", rig_short_code="_TOFG", rig_listing_serial=99,
+            warehouse_type="Finished Stock", is_group=0, disabled=0, rig_is_subcontracting_warehouse=0)
         insert_stock_item(ITEM, "6")
         insert_bin(ITEM, "_Test RIGPL O'FG WH", actual=4, reserved=1)
 

@@ -68,3 +68,4 @@ rigpl_erpnext.patches.v13.add_v12_rules_to_website_theme
 rigpl_erpnext.patches.v13.convert_employee_advance_rigpl #2026-12-07
 execute:from rigpl_erpnext.rigpl_erpnext.validations.department import sync_all_department_approvers; sync_all_department_approvers() #238
 rigpl_erpnext.patches.v13.set_rm_difference_limits #257
+rigpl_erpnext.patches.v13.rename_custom_fields #308

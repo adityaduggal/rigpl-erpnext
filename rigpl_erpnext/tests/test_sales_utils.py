@@ -70,7 +70,7 @@ def insert_comm(ref_doctype, ref_name, date, subtype="Sales Related"):
 
 
 def insert_warehouse(name, warehouse_type):
-    frappe.get_doc(doctype="Warehouse", name=name, warehouse_name=name, short_code=name[-4:],
+    frappe.get_doc(doctype="Warehouse", name=name, warehouse_name=name, rig_short_code=name[-4:],
         warehouse_type=warehouse_type, disabled=0).db_insert()
 
 

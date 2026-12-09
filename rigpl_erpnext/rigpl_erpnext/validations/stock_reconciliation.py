@@ -21,7 +21,7 @@ def validate(doc, method):
         d.name: d
         for d in frappe.get_all(
             "Warehouse", filters={"name": ["in", list({d.warehouse for d in doc.items})]},
-            fields=["name", "valuation_rule", "valuation_rule_value"],
+            fields=["name", "rig_valuation_rule", "rig_valuation_rule_value"],
         )
     }
     for d in doc.items:
@@ -48,11 +48,11 @@ def get_book_rate(row, item_vr):
 
 
 def apply_warehouse_rule(rate, wh_rule):
-    if not wh_rule or not wh_rule.valuation_rule:
+    if not wh_rule or not wh_rule.rig_valuation_rule:
         return rate
-    if wh_rule.valuation_rule == "Fixed Rate":
-        return flt(wh_rule.valuation_rule_value)
-    return custom_round(rate * flt(wh_rule.valuation_rule_value) / 100)
+    if wh_rule.rig_valuation_rule == "Fixed Rate":
+        return flt(wh_rule.rig_valuation_rule_value)
+    return custom_round(rate * flt(wh_rule.rig_valuation_rule_value) / 100)
 
 
 def custom_round(number):

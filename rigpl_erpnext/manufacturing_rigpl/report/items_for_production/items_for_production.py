@@ -22,9 +22,9 @@ ZN_ATT = "Number of Flutes Zn"
 
 
 def execute(filters=None):
-    wh_dict = frappe.db.sql("""SELECT name, listing_serial, short_code, warehouse_type FROM `tabWarehouse`
-        WHERE disabled=0 AND is_group=0 AND listing_serial != 0  and is_subcontracting_warehouse = 0
-        ORDER BY listing_serial ASC""", as_dict=1)
+    wh_dict = frappe.db.sql("""SELECT name, rig_listing_serial, rig_short_code, warehouse_type FROM `tabWarehouse`
+        WHERE disabled=0 AND is_group=0 AND rig_listing_serial != 0  and rig_is_subcontracting_warehouse = 0
+        ORDER BY rig_listing_serial ASC""", as_dict=1)
     columns = get_columns(wh_dict)
     data = get_items(filters, wh_dict)
     return columns, data
@@ -47,12 +47,12 @@ def get_columns(wh_dict):
     ]
 
     for wh in wh_dict:
-        if wh.listing_serial < 10:
-            columns += [wh.short_code + ":Float:50"]
+        if wh.rig_listing_serial < 10:
+            columns += [wh.rig_short_code + ":Float:50"]
     columns += ["Description::400"]
     for wh in wh_dict:
-        if wh.listing_serial >= 10:
-            columns += [wh.short_code + ":Float:50"]
+        if wh.rig_listing_serial >= 10:
+            columns += [wh.rig_short_code + ":Float:50"]
 
     columns += ["JW:Int:30", "Pur:Int:30", "Sale:Int:30"]
 
@@ -98,7 +98,7 @@ def get_items(filters, wh_dict):
                 d[q.scode] = flt(q.actual)
         for wh in wh_dict:
             if wh.warehouse_type != "Recoverable Stock":
-                d["total"] += d.get(wh.short_code, 0)
+                d["total"] += d.get(wh.rig_short_code, 0)
         d = get_urgency(itd=d, whd=wh_dict)
         d["total"] += flt(d.on_po) + flt(d.plan) - flt(d.prd) - flt(d.on_so)
         row = [d.name, d.is_rm, d.brand, d.series, d.qual, d.spl, d.tt, d.d1, d.w1, d.l1, d.d2, d.l2, d.zn,
@@ -107,12 +107,12 @@ def get_items(filters, wh_dict):
             d.on_so if flt(d.get("on_so", 0)) > 0 else None, d.on_po if flt(d.get("on_po", 0)) > 0 else None,
             d.plan if flt(d.get("plan", 0)) > 0 else None, d.prd if flt(d.get("prd", 0)) > 0 else None]
         for wh in wh_dict:
-            if wh.listing_serial < 10:
-                row += [d.get(wh.short_code, 0) if d.get(wh.short_code, 0) > 0 else None]
+            if wh.rig_listing_serial < 10:
+                row += [d.get(wh.rig_short_code, 0) if d.get(wh.rig_short_code, 0) > 0 else None]
         row += [d.description]
         for wh in wh_dict:
-            if wh.listing_serial >= 10:
-                row += [d.get(wh.short_code, 0) if d.get(wh.short_code, 0) > 0 else None]
+            if wh.rig_listing_serial >= 10:
+                row += [d.get(wh.rig_short_code, 0) if d.get(wh.rig_short_code, 0) > 0 else None]
         row += [d.jw if d.jw > 0 else None, d.pur if d.pur > 0 else None, d.sale if d.sale > 0 else None]
         (ordered if d.cut_urg.startswith("1C ORD") else others).append(blank_zeros(row))
     return ordered + others if bm else ordered
@@ -167,20 +167,20 @@ def get_urgency(itd, whd):
     if itd.is_rm == "Yes":
         for wh in whd:
             if wh.warehouse_type == "Raw Material":
-                stock += flt(itd.get(wh.short_code))
+                stock += flt(itd.get(wh.rig_short_code))
             elif wh.warehouse_type == "Finished Stock":
-                stock += flt(itd.get(wh.short_code))
+                stock += flt(itd.get(wh.rig_short_code))
             elif wh.warehouse_type == "Dead Stock":
-                dead += flt(itd.get(wh.short_code))
+                dead += flt(itd.get(wh.rig_short_code))
     else:
         for wh in whd:
             if wh.warehouse_type == "Finished Stock":
-                stock += flt(itd.get(wh.short_code))
+                stock += flt(itd.get(wh.rig_short_code))
             elif wh.warehouse_type != "Finished Stock" and wh.warehouse_type != "Recoverable Stock":
                 if wh.warehouse_type == "Dead Stock":
-                    dead += flt(itd.get(wh.short_code))
+                    dead += flt(itd.get(wh.rig_short_code))
                 else:
-                    prd_qty += flt(itd.get(wh.short_code))
+                    prd_qty += flt(itd.get(wh.rig_short_code))
     total = stock + prd_qty + dead + PLAN + PO - PRD_RES
 
     if 0 <= ROL * VR <= 1000:

@@ -1,0 +1,222 @@
+Account-account_access_table
+Account-is_depreciation_expense
+Account-is_direct_expense
+Account-is_tax_expense
+Account-users
+Attendance-att
+Attendance-attendance_time
+Attendance-overtime
+BOM Operation-actual_end_time
+BOM Operation-actual_operating_cost
+BOM Operation-actual_operation_time
+BOM Operation-actual_start_time
+BOM Operation-allow_consumption_of_rm
+BOM Operation-allow_production_of_wip_materials
+BOM Operation-batch_size_based_on_formula
+BOM Operation-batch_size_formula
+BOM Operation-cb0
+BOM Operation-cb1
+BOM Operation-completed_qty
+BOM Operation-condition_attribute
+BOM Operation-condition_column
+BOM Operation-condition_type
+BOM Operation-condition_values
+BOM Operation-create_new_job_card
+BOM Operation-dont_consider_in_lead_time
+BOM Operation-estimated_cost
+BOM Operation-estimated_end_time
+BOM Operation-estimated_start_time
+BOM Operation-final_operation
+BOM Operation-final_warehouse
+BOM Operation-operation_condition_section
+BOM Operation-operation_time_formula
+BOM Operation-planned_qty
+BOM Operation-quantities_section
+BOM Operation-rm_warehouse
+BOM Operation-scrap_column
+BOM Operation-scrap_item
+BOM Operation-scrap_qty_formula
+BOM Operation-scrap_section
+BOM Operation-scrap_warehouse
+BOM Operation-source_warehouse
+BOM Operation-status
+BOM Operation-status_and_times
+BOM Operation-stop_operation
+BOM Operation-target_warehouse
+BOM Operation-time_based_on_formula
+BOM Operation-transfer_entry
+BOM Operation-wip_material_warehouse
+Bank-bank_ifsc_code
+Branch-country
+Branch-known_states
+Branch-state
+Communication-communication_subtype
+Communication-duration
+Communication-follow_up
+Communication-next_action_date
+Customer-cb
+Customer-customer_login_id
+Customer-customer_rating
+Customer-follow_strict_po_rules
+Customer-notes
+Customer-requirement
+Delivery Note Item-price_list
+Delivery Note-bypass_made_to_order_check
+Department-default_cost_center
+Employee Advance-deduction_type
+Employee Advance-emi
+Employee Advance-loan_cb
+Employee Advance-loan_section
+Employee Advance-repayment_period
+Employee-aadhaar_number
+Employee-address_html
+Employee-allow_duplicate_aadhaar
+Employee-bank_ifsc_code
+Employee-cb0
+Employee-company_registered_with
+Employee-contact_html
+Employee-father_or_husband_name
+Employee-ifsc_code
+Employee-pan_number
+Expense Claim-pay_with_salary
+Holiday List-base_holiday_list
+Holiday List-is_base_list
+Holiday List-pull_holidays
+Item Attribute Value-description
+Item Attribute Value-long_description
+Item Attribute Value-serial
+Item Attribute-column_break_1
+Item Attribute-hidden
+Item Attribute-relation
+Item Attribute-short_name
+Item Attribute-source
+Item Attribute-update_from
+Item Attribute-use_in_item_code
+Item Attribute-virtual
+Item Group-include_in_url
+Item Group-search_phrase
+Item Group-website_slug
+Item Variant Attribute-cb
+Item Variant Attribute-field_name
+Item Variant Attribute-prefix
+Item Variant Attribute-suffix
+Item Variant Attribute-use_in_description
+Item-Stock Maintained
+Item-is_job_work
+Item-item_variant_restrictions
+Item-made_to_order
+Item-pack_size
+Item-pl_item
+Item-sales_job_work
+Item-sales_job_work_warehouse
+Item-selling_mov
+Item-valuation_as_percent_of_default_selling_price
+Item-valuation_rate_date
+Item-variant_limit
+Job Card Time Log-rejected_qty
+Job Card Time Log-remarks
+Job Card Time Log-salvage_qty
+Job Card Time Log-salvage_warehouse
+Journal Voucher Detail-Line Remarks
+Lead-channel_partner_or_dealer_name
+Lead-hub_sync_id
+Lead-lead_status
+Lead-remark
+Lead-requirement
+Leave Type-based_on_attendance
+Leave Type-intimation_days
+Leave Type-no_of_attendance
+Operation-check_overlap_for_machines
+Operation-dont_consider_in_lead_time
+Operation-is_subcontracting
+Operation-sub_contracting_item_code
+Operation-sub_contracting_warehouse
+Payment Entry-employment_type
+Payment Entry-no_validated_email
+Price List-cb0
+Price List-disable_so
+Price List-price_round_type
+Price List-rounding_multiple
+Pricing Rule-attributes
+Production Plan Item-so_detail
+Purchase Receipt-background_processing
+Quotation Item-gst_hsn_code
+Quotation Item-price_list
+Quotation-cust_enq_no
+Quotation-due_date
+Quotation-enq_date
+Salary Component-account
+Salary Component-based_on_earning
+Salary Component-books
+Salary Component-depends_on_lwp
+Salary Component-earning
+Salary Component-is_contribution
+Salary Component-is_deduction
+Salary Component-is_earning
+Salary Component-liability_account
+Salary Component-manual
+Salary Component-only_for_deductions
+Salary Component-round_up
+Salary Component-sb0
+Salary Slip Deduction-employee_loan
+Salary Slip Earning-expense_claim
+Salary Slip-actual_bank_salary
+Salary Slip-change_deductions
+Salary Slip-contribution
+Salary Slip-contributions
+Salary Slip-net_pay_books
+Salary Slip-overtime_deducted
+Salary Slip-payment_days_for_deductions
+Salary Slip-rounded_cash
+Salary Slip-total_ctc
+Salary Slip-total_overtime
+Salary Slip-unauthorized_leaves
+Salary Structure Assignment-basic_percent
+Salary Structure Assignment-minimum_applicable
+Salary Structure Assignment-to_date
+Salary Structure-contribution
+Salary Structure-contributions
+Sales Order Item-gst_hsn_code
+Sales Order Item-is_nil_exempt
+Sales Order Item-is_non_gst
+Sales Order Item-price_list
+Sales Order-billing_address_gstin
+Sales Order-bypass_credit_check
+Sales Order-company_gstin
+Sales Order-customer_gstin
+Sales Order-follow_strict_po_rules
+Sales Order-place_of_supply
+Sales Order-shipping_address_title
+Sales Order-submitted_by
+Sales Order-track_trial
+Sales Order-trial_status
+Sales Partner-pan
+Sales Partner-user
+Sales Person-email_id
+Sales Team-email_id
+Shift Type-cb1
+Shift Type-cb2
+Shift Type-delayed_entry_allowed_time
+Shift Type-early_entry_allowed_time
+Shift Type-hours_required_per_day
+Shift Type-in_out_required
+Shift Type-lunch_in
+Shift Type-lunch_out
+Shift Type-next_day
+Shift Type-old_shift_name
+Shift Type-shift_rules
+Shift Type-time_margin
+Shift Type-time_rounding
+Stock Entry-process_job_card
+Stock Entry-sales_order
+Stock Settings-automatic_sync_field_limit
+Stock Settings-automatically_sync_templates_data_to_items
+Supplier-is_msme_registered
+Supplier-msme_number
+UOM-uoms
+UOM-variance_allowed
+Website Item-search_phrase
+Website Item-website_slug
+Workstation-Maintenance Data
+Workstation-disabled
+Workstation-workstation_operation
