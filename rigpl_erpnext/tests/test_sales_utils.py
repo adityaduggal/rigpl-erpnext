@@ -41,6 +41,7 @@ SO_DETAIL = "_Test RIGPL O'Brien SOI"
 PRICE_LIST = "_Test RIGPL O'Brien Price List"
 FINISHED_WH = "_Test RIGPL O'Brien FS WH"
 DEAD_WH = "_Test RIGPL O'Brien Dead WH"
+WIP_WH = "_Test RIGPL O'Brien WIP WH"
 SO_1 = "_Test RIGPL O'Brien SO 1"
 SO_2 = "_Test RIGPL O'Brien SO 2"
 ADDRESS = "_Test RIGPL O'Brien Address"
@@ -343,9 +344,12 @@ class TestDeliveryNoteSoChecks(FrappeTestCase):
         doc.doctype = "Quotation"
         self.assertRaisesRegex(frappe.ValidationError, "not for Quotation", self.check, doc)
 
-    def test_warehouse_must_be_finished_stock(self):
-        self.assertRaisesRegex(frappe.ValidationError, "Not Finished Stock Warehouse",
-            validate_made_to_order_items, self.dn([SO_1], warehouse=DEAD_WH))
+    def test_warehouse_must_allow_delivery(self):
+        # Dead Stock allows delivery (#306), a Warehouse of another type does not
+        validate_made_to_order_items(self.dn([SO_1], warehouse=DEAD_WH))
+        insert_warehouse(WIP_WH, "Work In Progress")
+        self.assertRaisesRegex(frappe.ValidationError, "does not allow the delivery",
+            validate_made_to_order_items, self.dn([SO_1], warehouse=WIP_WH))
 
     def test_query_count_does_not_depend_on_rows(self):
         # The first calls load the Sales Order, Item and Warehouse meta into the cache

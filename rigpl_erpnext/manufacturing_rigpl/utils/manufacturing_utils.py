@@ -18,7 +18,7 @@ from rohit_common.utils.rohit_common_utils import replace_java_chars
 
 from ...utils.item_attribute_utils import attribute_filters, chunks, get_attribute_rows
 from ...utils.item_utils import get_item_attributes
-from ...utils.other_utils import auto_round_down, auto_round_up, round_up
+from ...utils.other_utils import auto_round_down, auto_round_up, round_up, split_allowed_values
 from ...utils.sales_utils import get_pending_so_qty_from_soitem
 from ...utils.stock_utils import get_quantities_for_item
 from .batch_qty_utils import get_bin_map
@@ -796,11 +796,6 @@ def get_template_usage(items):
 FG_RULES_CACHE_KEY = "bom_template_fg_rules_v2"
 # Templates are indexed on the exact values of these FG attributes
 INDEX_ATTRIBUTES = ("Base Material", "Tool Type")
-
-
-def split_allowed_values(value):
-    """Returns the set of values of a non-numeric rule, one value on each line."""
-    return {line.strip() for line in (value or "").splitlines() if line.strip()}
 
 
 def get_fg_restriction_rules():

@@ -12,6 +12,7 @@ GUIDES = {
     "process_sheet": "Process Sheet",
     "rigpl_settings": "RIGPL Settings",
     "sales_order_quantity": "Sales Order",
+    "warehouse_delivery_rules": "Warehouse",
     "website_seo_audit": "SEO Audit Log",
     "website_seo_rules": "SEO Rule",
     "website_seo_schema": "Schema Template",

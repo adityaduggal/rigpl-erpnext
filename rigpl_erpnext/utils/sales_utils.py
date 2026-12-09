@@ -10,6 +10,7 @@ from frappe.query_builder.functions import Count, Min, Sum
 from frappe.utils import add_days, add_months, flt, getdate, today
 from pypika.terms import Tuple
 from .item_attribute_utils import chunks
+from .delivery_rules import get_delivery_errors
 from .other_utils import get_base_doc, round_up, auto_round_up, compute_lcm
 from .stock_utils import get_qty_available_to_sell
 from rohit_common.utils.rohit_common_utils import replace_java_chars
@@ -656,20 +657,34 @@ def dead_stock_order_booking(doc):
 def validate_made_to_order_items(doc):
     '''
     This validation basically checks if an Item is Made to Order or Not if Item is Made to Order or Special Item
-    Then the system would check if all the Process Sheet Job Cards are completed or Not.
+    Then the system would check if all the Process Sheet Job Cards are completed or Not. It also checks that every
+    row ships from a Warehouse that allows it (Delivery Rule of the Warehouse, #306).
     '''
-    if doc.bypass_made_to_order_check == 1:
+    if getattr(doc, "bypass_made_to_order_check", 0) == 1:
         return
     made_to_order = set(frappe.get_all("Item", pluck="name", filters={
         "name": ["in", [it.item_code for it in doc.items]], "made_to_order": 1}))
     special = get_special_item_data([it for it in doc.items if it.item_code in made_to_order])
-    warehouses = get_warehouse_data([it.warehouse for it in doc.items])
+    warehouse_errors = get_delivery_errors(doc.items, made_to_order)
     errors = []
     for it in doc.items:
         if it.item_code in made_to_order:
             # Check if the Item as per the Process Sheet or Not
             errors.append((it, get_special_item_error(special, it)))
-        errors.append((it, get_warehouse_error(it, warehouses)))
+        errors.append((it, warehouse_errors.get(it.idx)))
+    throw_rows_errors(doc, errors)
+
+
+def validate_delivery_warehouses(doc, rows):
+    """Stock Sales Invoice and Pick List: only the Warehouse Delivery Rule is checked (#306)."""
+    if getattr(doc, "bypass_made_to_order_check", 0) == 1:
+        return
+    warehouse_errors = get_delivery_errors(rows)
+    throw_rows_errors(doc, [(row, warehouse_errors.get(row.idx)) for row in rows])
+
+
+def throw_rows_errors(doc, errors):
+    """`errors` is [(row, text or None)]. Throws 1 table for the rows with a text."""
     errors = sorted(((it, error) for it, error in errors if error), key=lambda pair: pair[0].idx)
     if errors:
         frappe.throw(get_rows_error_table(doc, errors), title="Cannot Submit {}".format(doc.doctype))
@@ -742,30 +757,6 @@ def throw_row_error(doc, row, error):
 
 def validate_special_items(doc, row):
     check_special_item(doc, row, get_special_item_data([row]))
-
-
-def get_warehouse_data(warehouses):
-    """
-    Returns {warehouse: {warehouse_type, disabled}}
-    """
-    return {wh.name: wh for wh in frappe.get_all("Warehouse", fields=["name", "warehouse_type", "disabled"],
-        filters={"name": ["in", list(set(warehouses)) or [""]]})}
-
-
-def get_warehouse_error(row, warehouses=None):
-    """Only Allow from Finished Stock Warehouse. Returns why the row is refused or None."""
-    if warehouses is None:
-        warehouses = get_warehouse_data([row.warehouse])
-    wh_doc = warehouses.get(row.warehouse) or frappe._dict()
-    wh_link = frappe.get_desk_link("Warehouse", row.warehouse)
-    if wh_doc.warehouse_type != 'Finished Stock':
-        return "{} is Not Finished Stock Warehouse".format(wh_link)
-    elif wh_doc.disabled == 1:
-        return "{} is Disabled Warehouse".format(wh_link)
-
-
-def validate_warehouse(doc, row, warehouses=None):
-    throw_row_error(doc, row, get_warehouse_error(row, warehouses))
 
 
 def validate_address_google_update(add_doc_name):

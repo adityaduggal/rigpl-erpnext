@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 from __future__ import unicode_literals
 import frappe
+from rigpl_erpnext.utils.delivery_rules import validate_delivery_rules
 
 
 def validate(doc, method):
@@ -28,3 +29,4 @@ def validate(doc, method):
                     "Short Code: {} already Assigned to Warehouse {}".format(doc.short_code, oth_short_code))
         else:
             frappe.throw("Short Code is Mandatory for {}".format(doc.name))
+    validate_delivery_rules(doc)

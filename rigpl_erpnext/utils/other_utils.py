@@ -171,3 +171,7 @@ def compute_lcm(x,y):
             break
         greater += 1
     return lcm
+
+def split_allowed_values(value):
+    """Returns the set of values of a non-numeric rule, one value on each line."""
+    return {line.strip() for line in (value or "").splitlines() if line.strip()}

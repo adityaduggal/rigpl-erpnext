@@ -142,6 +142,7 @@ doctype_js = {
     "Quotation": "public/js/sales_quantity_guide.js",
     "Sales Order": "public/js/sales_quantity_guide.js",
     "ToDo": "public/js/todo.js",
+    "Warehouse": "public/js/warehouse.js",
     "Website Theme": "public/js/website_theme.js",
 }
 
@@ -343,6 +344,7 @@ doc_events = {
     "Warehouse": {
         "validate": "rigpl_erpnext.rigpl_erpnext.validations.warehouse.validate"
     },
+    "Pick List": {"validate": "rigpl_erpnext.rigpl_erpnext.validations.pick_list.validate"},
     "About Us Settings": {"validate": "rigpl_erpnext.website_rigpl.seo.images.validate_images"},
     "Contact Us Settings": {"validate": "rigpl_erpnext.website_rigpl.seo.images.validate_images"},
     "Website Settings": {"validate": "rigpl_erpnext.website_rigpl.seo.images.validate_images"},
