@@ -35,12 +35,14 @@ def get_user_guide(guide):
     return get_collapsed_html(text)
 
 
-def get_collapsed_html(text):
-    """Each `##` section is shown collapsed."""
-    intro, *sections = re.split(r"^## ", text, flags=re.MULTILINE)
-    html = [md_to_html(intro)]
+def get_collapsed_html(text, level=2):
+    """Each `##` section is shown collapsed, and each `###` section inside it."""
+    intro, *sections = re.split(r"^{0} ".format("#" * level), text, flags=re.MULTILINE)
+    # md_to_html gives None for an empty text
+    html = [md_to_html(intro) or ""]
     for section in sections:
         title, body = section.split("\n", 1)
-        html.append("<details><summary><b>{0}</b></summary>{1}</details>".format(
-            escape_html(title), md_to_html(body)))
+        content = get_collapsed_html(body, 3) if level == 2 else md_to_html(body) or ""
+        html.append("<details{0}><summary><b>{1}</b></summary>{2}</details>".format(
+            ' class="ml-3"' if level == 3 else "", escape_html(title), content))
     return "".join(html)

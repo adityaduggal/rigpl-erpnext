@@ -46,7 +46,7 @@ from rigpl_erpnext.manufacturing_rigpl.utils.manufacturing_utils import (
 )
 from rigpl_erpnext.tests.test_check_update_bin_values import insert_bin, insert_process_sheet, insert_stock_item
 from rigpl_erpnext.tests.test_variant_table import D1, L1, insert_item, insert_numeric_attribute
-from rigpl_erpnext.utils.guide_utils import get_user_guide
+from rigpl_erpnext.utils.guide_utils import get_collapsed_html, get_user_guide
 from rigpl_erpnext.utils.item_attribute_utils import get_size_sort_keys
 from rohit_common.utils.query_guard import assert_max_queries
 
@@ -581,6 +581,15 @@ class TestUserGuide(FrappeTestCase):
         self.assertRaises(frappe.PermissionError, get_user_guide, "process_sheet")
         self.assertRaises(frappe.PermissionError, get_user_guide, "sales_order_quantity")
         self.assertRaises(frappe.PermissionError, get_user_guide, "rigpl_settings")
+
+    def test_sub_sections_are_collapsed_inside_their_section(self):
+        html = get_collapsed_html("# Top\n\n## One\n\nText\n\n### Two\n\nMore\n\n## Three\n\nEnd\n")
+        one, three = html.split("<summary><b>Three</b>")
+        self.assertIn("<summary><b>Two</b></summary>", one)
+        self.assertNotIn("<h3", html)
+        # One, Two inside it, and the opening tag of Three
+        self.assertEqual(one.count("<details"), 3)
+        self.assertEqual((one.count("</details>"), three.count("</details>")), (2, 1))
 
     def test_settings_guide_has_each_field(self):
         html = get_user_guide("rigpl_settings")
