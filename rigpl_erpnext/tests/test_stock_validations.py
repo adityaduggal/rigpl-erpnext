@@ -2,6 +2,7 @@
 Item, Warehouse, Purchase Receipt and Made to Order validations after the move from '%s' SQL to
 parameters (#187). Each name or value has a quote: the old code put it into the SQL text and failed.
 """
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import frappe
@@ -11,8 +12,9 @@ from rohit_common.utils.rohit_common_utils import fn_check_digit
 from rigpl_erpnext.rigpl_erpnext.validations import delivery_note
 from rigpl_erpnext.rigpl_erpnext.validations import warehouse as warehouse_validation
 from rigpl_erpnext.rigpl_erpnext.validations.item import generate_item_code
+from rigpl_erpnext.rigpl_erpnext.validations import purchase_receipt
 from rigpl_erpnext.rigpl_erpnext.validations.purchase_receipt import get_existing_ste
-from rigpl_erpnext.tests.test_selling_reports import ReportTestCase, raw
+from rigpl_erpnext.tests.test_selling_reports import ReportTestCase, insert_warehouse, raw
 from rigpl_erpnext.utils.item_utils import get_desc
 from rigpl_erpnext.utils.stock_utils import get_stock_shortfalls
 
@@ -92,6 +94,67 @@ class TestPurchaseReceiptSte(ReportTestCase):
         found = get_existing_ste(frappe._dict(name=pr), "validate")
 
         self.assertEqual(sorted(row[0] for row in found), sorted([draft, submitted]))
+
+
+class TestPurchaseReceiptQueries(ReportTestCase):
+    """The Purchase Receipt hooks read each table once, not once for each item row (#311)"""
+
+    def make_receipt(self, rows=6):
+        """Rows alternate between a sub contracting and a normal Purchase Order. Returns the receipt."""
+        raw("Purchase Order", name="_Test RIGPL O'PO1", is_subcontracting=1)
+        raw("Purchase Order", name="_Test RIGPL O'PO2", is_subcontracting=0)
+        raw("Item", name="_Test RIGPL O'Sub", item_code="_Test RIGPL O'Sub", stock_uom="Nos")
+        insert_warehouse("_Test RIGPL O'WH - R", "Finished Goods")
+        items = []
+        for idx in range(1, rows + 1):
+            poi = raw("Purchase Order Item", parent="_Test RIGPL O'PO1", parenttype="Purchase Order",
+                parentfield="items", idx=idx, subcontracted_item="_Test RIGPL O'Sub")
+            items.append(frappe._dict(idx=idx, purchase_order="_Test RIGPL O'PO1", purchase_order_item=poi,
+                warehouse="_Test RIGPL O'WH - R", stock_uom="Nos", qty=idx, conversion_factor=1))
+        # Not a _dict: its items() method hides the "items" key
+        return SimpleNamespace(doctype="Purchase Receipt", name="_Test RIGPL O'PR", items=items,
+            shipping_address=None, supplier_address=None)
+
+    def test_check_subpo_one_query(self):
+        doc = self.make_receipt()
+        self.assertEqual(self.assert_queries(1, lambda: purchase_receipt.check_subpo(doc, "validate")), 1)
+
+    def test_check_subpo_mixed_orders_throw(self):
+        doc = self.make_receipt(rows=2)
+        doc.items[1].purchase_order = "_Test RIGPL O'PO2"
+        self.assertRaisesRegex(frappe.ValidationError, "Cannot Mix", purchase_receipt.check_subpo, doc, "validate")
+
+    def test_ste_items_batched(self):
+        doc = self.make_receipt()
+        insert_warehouse("_Test RIGPL O'Subcon - R", "Subcontracting", subcon=1)
+        found = self.assert_queries(5, lambda: purchase_receipt.get_ste_items(doc, "on_submit"))
+        self.assertEqual([row["qty"] for row in found], [1, 2, 3, 4, 5, 6])
+
+    def test_validate_batched_and_blocks_subcontracting_warehouse(self):
+        doc = self.make_receipt()
+        with patch.object(purchase_receipt, "check_validated_gstin"):
+            self.assert_queries(4, lambda: purchase_receipt.validate(doc, "validate"))
+            insert_warehouse("_Test RIGPL O'Subcon WH - R", "Subcontracting")
+            doc.items[2].warehouse = "_Test RIGPL O'Subcon WH - R"
+            self.assertRaisesRegex(frappe.ValidationError, "Row# 3", purchase_receipt.validate, doc, "validate")
+
+    def test_job_card_warehouse_follows_next_job_card(self):
+        doc = self.make_receipt(rows=3)
+        jc = raw("Process Job Card RIGPL", name="_Test RIGPL O'JC1")
+        raw("Process Job Card RIGPL", name="_Test RIGPL O'JC2", s_warehouse="_Test RIGPL O'JC WH - R")
+        for row in doc.items:
+            frappe.db.set_value("Purchase Order Item", row.purchase_order_item,
+                {"reference_dt": "Process Job Card RIGPL", "reference_dn": jc})
+        with patch.object(purchase_receipt, "get_next_job_card", Mock(return_value=[["_Test RIGPL O'JC2"]])) as nxt:
+            purchase_receipt.update_warehouses_for_job_card_items(doc)
+        self.assertEqual({row.warehouse for row in doc.items}, {"_Test RIGPL O'JC WH - R"})
+        nxt.assert_called_once_with(jc)
+
+    def test_row_without_order_item_throws(self):
+        doc = self.make_receipt(rows=1)
+        doc.items[0].purchase_order_item = None
+        self.assertRaisesRegex(frappe.ValidationError, "PO is Mandatory",
+            purchase_receipt.update_warehouses_for_job_card_items, doc)
 
 
 class TestMadeToOrderAttributes(ReportTestCase):
