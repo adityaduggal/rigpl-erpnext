@@ -460,6 +460,24 @@ class TestInvoiceCommodities(FrappeTestCase):
         self.assertEqual(round(line.unit_price * line.quantity, 2), 22756.4)
         self.assertEqual(line.description, "Cutting Tools")  # no HSN text, name or code
 
+    def test_freight_and_insurance_are_spread_so_lines_total_the_grand_total(self):
+        from rigpl_erpnext.rigpl_erpnext.shipping import request
+
+        one = self.commodities(None, [dict(self.ROW, qty=30, amount=1140.20)])
+        spread = request.spread_charges(one, 1290.20)
+        self.assertEqual(fp.customs_lines(shipment(commodities=spread))[0]["customsValue"]["amount"], 1290.20)
+        many = self.commodities(None, [dict(self.ROW, qty=3, amount=100.01), dict(self.ROW, qty=7, amount=250.33),
+                                       dict(self.ROW, qty=11, amount=77.77)])
+        lines = fp.customs_lines(shipment(commodities=request.spread_charges(many, 500.0)))
+        self.assertEqual(round(sum(l["customsValue"]["amount"] for l in lines), 2), 500.0)
+
+    def test_no_charges_or_a_lower_grand_total_leave_the_lines_alone(self):
+        from rigpl_erpnext.rigpl_erpnext.shipping import request
+
+        rows = self.commodities(None, [self.ROW])
+        for grand_total in (22756.4, 100):
+            self.assertEqual(request.spread_charges(rows, grand_total), rows)
+
     def test_empty_table_stops_with_the_invoice_and_the_setting(self):
         import frappe
 
