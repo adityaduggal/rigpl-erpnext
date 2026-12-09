@@ -7,11 +7,9 @@ from frappe.query_builder.functions import IfNull, Sum
 from frappe.utils import cint, flt, nowdate
 from pypika.terms import Case
 from ....utils.item_attribute_utils import attribute_filters, get_item_sort_keys, chunks, get_attribute_map
+from ....utils.warehouse_utils import (FINISHED_STOCK, READY, RECOVERABLE, get_warehouses_by_bucket,
+	get_warehouses_by_type, names_or_blank)
 
-READY_WAREHOUSES = ("BGH655 - RIGPL", "DEL20A - RIGPL", "Dead Stock - RIGPL")
-# Not in WIP1: the ready warehouses and the rejection warehouse
-NOT_WIP_WAREHOUSES = READY_WAREHOUSES + ("REJ-DEL20A - RIGPL",)
-WIP2_WAREHOUSES = ("BGH655 - RIGPL", "DEL20A - RIGPL")
 TEXT = ["Series", "Base Material", "Brand", "{bm} Quality", "Special Treatment", "Tool Type", "Material to Machine",
 	"Purpose", "Type Selector"]
 NUMERIC = ["d1_mm", "w1_mm", "l1_mm", "d2_mm", "l2_mm"]
@@ -93,10 +91,16 @@ def get_item_rows(filters, bm):
 def get_stock(items):
 	"""{item: (ready stock, WIP1, WIP2)} of the items that have Bins."""
 	bn = frappe.qb.DocType("Bin")
-	ready = Sum(Case().when(bn.warehouse.isin(READY_WAREHOUSES), bn.actual_qty).else_(0))
-	wip1 = Sum(Case().when(bn.warehouse.notin(NOT_WIP_WAREHOUSES), bn.actual_qty + bn.ordered_qty + bn.planned_qty)
+	by_type = get_warehouses_by_type()
+	buckets = get_warehouses_by_bucket(by_type)
+	ready_warehouses = names_or_blank(buckets[READY])
+	# WIP1 is everything outside the ready and recoverable warehouses, so Consumable and Subcontracting stay in it
+	not_wip_warehouses = names_or_blank(buckets[READY] + buckets[RECOVERABLE])
+	finished_warehouses = names_or_blank(by_type.get(FINISHED_STOCK, []))
+	ready = Sum(Case().when(bn.warehouse.isin(ready_warehouses), bn.actual_qty).else_(0))
+	wip1 = Sum(Case().when(bn.warehouse.notin(not_wip_warehouses), bn.actual_qty + bn.ordered_qty + bn.planned_qty)
 		.else_(0))
-	wip2 = Sum(Case().when(bn.warehouse.isin(WIP2_WAREHOUSES), bn.ordered_qty + bn.planned_qty).else_(0))
+	wip2 = Sum(Case().when(bn.warehouse.isin(finished_warehouses), bn.ordered_qty + bn.planned_qty).else_(0))
 	stock = {}
 	for chunk in chunks(items):
 		rows = frappe.qb.from_(bn).select(bn.item_code, ready, wip1, wip2).where(bn.item_code.isin(chunk)) \

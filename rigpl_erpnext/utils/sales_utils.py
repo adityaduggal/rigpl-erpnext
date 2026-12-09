@@ -11,6 +11,7 @@ from frappe.utils import add_days, add_months, flt, getdate, today
 from pypika.terms import Tuple
 from .item_attribute_utils import chunks
 from .delivery_rules import get_delivery_errors
+from .warehouse_utils import DEAD_STOCK, READY, get_stock_bucket
 from .other_utils import get_base_doc, round_up, auto_round_up, compute_lcm
 from .stock_utils import get_qty_available_to_sell
 from rohit_common.utils.rohit_common_utils import replace_java_chars
@@ -637,14 +638,14 @@ def dead_stock_order_booking(doc):
         qty_dict = bins.get(it.item_code, [])
         check_dead = 0
         for wh in qty_dict:
-            if wh.warehouse_type == 'Dead Stock' and wh.actual_qty > 0:
+            if wh.warehouse_type == DEAD_STOCK and wh.actual_qty > 0:
                 check_dead = 1
         if check_dead == 1:
             tot_actual_qty = 0
             tot_reserved_qty = 0
             tot_reserved_qty_for_production = 0
             for wh in qty_dict:
-                if wh.warehouse_type in ('Finished Stock', 'Dead Stock'):
+                if get_stock_bucket(wh.warehouse_type) == READY:
                     tot_actual_qty += wh.actual_qty
                     tot_reserved_qty += wh.reserved_qty
                     tot_reserved_qty_for_production += wh.reserved_qty_for_production

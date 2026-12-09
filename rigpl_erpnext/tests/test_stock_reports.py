@@ -11,7 +11,7 @@ from rigpl_erpnext.rigpl_erpnext.report.standards_and_drawings_rigpl import stan
 from rigpl_erpnext.rigpl_erpnext.report.stock_status import stock_status
 from rigpl_erpnext.rigpl_erpnext.report.template_variant_import_format import template_variant_import_format
 from rigpl_erpnext.rigpl_erpnext.report.valuation_rate import valuation_rate
-from rigpl_erpnext.tests.test_selling_reports import ReportTestCase, raw
+from rigpl_erpnext.tests.test_selling_reports import ReportTestCase, insert_warehouse, raw
 from rigpl_erpnext.tests.test_variant_table import insert_item, insert_item_price
 
 BM = "_Test RIGPL O'Metal"
@@ -74,6 +74,9 @@ class TestStandardsAndDrawings(ReportTestCase):
         self.assertEqual([(row[0], row[-1]) for row in data], [(mine, "Draft")])
 
 
+FG_WH, DEAD_WH = "_Test RIGPL O'SS FG WH", "_Test RIGPL O'SS Dead WH"
+
+
 class TestStockStatus(ReportTestCase):
     def test_stock_sums_and_rm_excluded(self):
         # The size order comes from the Use in Description rows of the template
@@ -82,10 +85,12 @@ class TestStockStatus(ReportTestCase):
         insert_stock_item(ITEM, "6", extra=[("Number of Flutes Zn", "4")])
         insert_stock_item(ITEM_2, "3")
         insert_stock_item(RM_ITEM, "1", extra=[("Is RM", "Yes")])
-        insert_bin(ITEM, "BGH655 - RIGPL", actual=5, ordered=2)
+        insert_warehouse(FG_WH, "Finished Stock", 98, "_TSFG")
+        insert_warehouse(DEAD_WH, "Dead Stock", 97, "_TSDD")
+        insert_bin(ITEM, FG_WH, actual=5, ordered=2)
         insert_bin(ITEM, "_Test RIGPL O'WH", actual=3, ordered=1, planned=1)
-        insert_bin(ITEM_2, "Dead Stock - RIGPL", actual=1)
-        insert_bin(RM_ITEM, "BGH655 - RIGPL", actual=9)
+        insert_bin(ITEM_2, DEAD_WH, actual=1)
+        insert_bin(RM_ITEM, FG_WH, actual=9)
         # 2 reorder rows multiplied the old sums
         for idx in (1, 2):
             raw("Item Reorder", parent=ITEM, parenttype="Item", parentfield="reorder_levels", idx=idx)
@@ -127,8 +132,7 @@ class TestTemplateVariantImportFormat(ReportTestCase):
 
 class TestDealerStockStatus(ReportTestCase):
     def test_ready_reserved_and_total(self):
-        raw("Warehouse", name="_Test RIGPL O'FG WH", warehouse_name="O'FG", rig_short_code="_TOFG", rig_listing_serial=99,
-            warehouse_type="Finished Stock", is_group=0, disabled=0, rig_is_subcontracting_warehouse=0)
+        insert_warehouse("_Test RIGPL O'FG WH", "Finished Stock", 99, "_TOFG")
         insert_stock_item(ITEM, "6")
         insert_bin(ITEM, "_Test RIGPL O'FG WH", actual=4, reserved=1)
 

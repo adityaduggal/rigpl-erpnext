@@ -8,7 +8,7 @@ from rigpl_erpnext.rigpl_erpnext.report.items_on_indent import items_on_indent
 from rigpl_erpnext.rigpl_erpnext.report.pending_purchase_orders import pending_purchase_orders
 from rigpl_erpnext.rigpl_erpnext.report.raw_material_needed import raw_material_needed
 from rigpl_erpnext.rigpl_erpnext.report.sub_contracting_mismatch import sub_contracting_mismatch
-from rigpl_erpnext.tests.test_selling_reports import ReportTestCase, raw
+from rigpl_erpnext.tests.test_selling_reports import ReportTestCase, insert_warehouse, raw
 from rigpl_erpnext.tests.test_stock_reports import BM, insert_bin, insert_stock_item
 from rigpl_erpnext.utils.other_utils import auto_round_up
 from rigpl_erpnext.utils.stock_utils import get_quantities_for_items
@@ -52,8 +52,7 @@ def insert_po(item_code, qty, received=0, subcontracted_item=None, supplier=SUPP
 
 
 def insert_subcontracting_warehouse(name):
-    raw("Warehouse", name=name, warehouse_name=name, rig_short_code=name[-6:], rig_listing_serial=99,
-        warehouse_type="Subcontracting", is_group=0, disabled=0, rig_is_subcontracting_warehouse=1)
+    insert_warehouse(name, "Subcontracting", 99, subcon=1)
 
 
 class TestItemsOnIndent(ReportTestCase):
@@ -109,25 +108,30 @@ class TestPendingPurchaseOrders(ReportTestCase):
         self.assertEqual(data[0][11:], ["Needed in Next 15~30 Days", auto_round_up(qty.calculated_rol)])
 
 
+RM_WH = "_Test RIGPL O'RM WH"
+
+
 class TestRawMaterialNeeded(ReportTestCase):
     def test_sums_bands_and_filters(self):
         insert_purchase_item(ITEM, "6", extra=[("Brand", BRAND)])
         insert_purchase_item(ITEM_2, "3")
-        insert_bin(ITEM, "RM-BGH655 - RIGPL", actual=5)
+        insert_warehouse(RM_WH, "Raw Material", 98, "_TORM")
+        insert_bin(ITEM, RM_WH, actual=5)
         insert_bin(ITEM, "_Test RIGPL O'WH", ordered=3, reserved=2)
-        insert_bin(ITEM_2, "RM-BGH655 - RIGPL", actual=1)
+        insert_bin(ITEM_2, RM_WH, actual=1)
         # 2 reorder rows multiplied the old Bin sums
         insert_reorder(ITEM, 4, idx=1)
         insert_reorder(ITEM, 7, idx=2)
 
-        data = self.assert_queries(7, lambda: raw_material_needed.execute(frappe._dict(bm=BM, brand=BRAND))[1])
+        columns, data = self.assert_queries(8, lambda: raw_material_needed.execute(frappe._dict(bm=BM, brand=BRAND)))
 
         self.assertEqual(len(data), 1)
         row = data[0]
         self.assertEqual(row[:3], [ITEM, "-", BRAND])
         self.assertEqual(row[6:11], [6, None, None, "1<30 Days", "NO STOCK"])
         self.assertEqual(row[12:16], [8, 4, 2, 3])
-        self.assertEqual(row[20], 5)
+        # 1 column for each listed Raw Material or ready warehouse, titled by its short code
+        self.assertEqual(row[columns.index("_TORM:Float:50")], 5)
         self.assertRaises(frappe.ValidationError, raw_material_needed.execute, frappe._dict(brand=BRAND))
 
 

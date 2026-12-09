@@ -12,9 +12,9 @@ from frappe.utils import cint
 
 from .item_attribute_utils import chunks, get_attribute_map
 from .other_utils import split_allowed_values
+from .warehouse_utils import READY, get_stock_bucket
 
 ALWAYS, ITEM_RULE, NEVER = "Always", "Item Rule", "Never"
-DELIVERY_TYPES = ("Finished Stock", "Dead Stock")
 
 
 def get_delivery_errors(rows, made_to_order=None):
@@ -24,7 +24,7 @@ def get_delivery_errors(rows, made_to_order=None):
 
 def get_default_delivery_rule(warehouse_type):
     """Warehouses of these types shipped before the rules existed, so a blank rule keeps them open."""
-    return ALWAYS if warehouse_type in DELIVERY_TYPES else NEVER
+    return ALWAYS if get_stock_bucket(warehouse_type) == READY else NEVER
 
 
 class DeliveryRules:

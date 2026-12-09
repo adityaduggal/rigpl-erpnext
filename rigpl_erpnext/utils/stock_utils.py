@@ -13,6 +13,7 @@ from pypika.terms import Case, Criterion, Tuple
 from .batch_write_utils import bulk_insert_rows, bulk_insert_versions, clear_document_cache
 from .item_attribute_utils import chunks
 from .other_utils import auto_round_down, auto_round_up, round_up
+from .warehouse_utils import ACTUAL_QTY_BY_WH_TYPE
 
 
 def get_qty_available_to_sell(it_doc):
@@ -29,17 +30,6 @@ def get_qty_available_to_sell(it_doc):
 QTY_FIELDS = ("on_so", "on_po", "on_indent", "planned_qty", "reserved_for_prd", "finished_qty",
     "wip_qty", "consumeable_qty", "raw_material_qty", "dead_qty", "rejected_qty", "calculated_rol",
     "lead_time", "re_order_level")
-
-# Bin actual_qty goes to this qty_dict key for each Warehouse Type
-ACTUAL_QTY_BY_WH_TYPE = {
-    "Finished Stock": "finished_qty",
-    "Work In Progress": "wip_qty",
-    "Consumable": "consumeable_qty",
-    "Raw Material": "raw_material_qty",
-    "Dead Stock": "dead_qty",
-    "Recoverable Stock": "rejected_qty",
-    "Subcontracting": "on_po",
-}
 
 
 def get_quantities_for_item(it_doc, so_item=None):

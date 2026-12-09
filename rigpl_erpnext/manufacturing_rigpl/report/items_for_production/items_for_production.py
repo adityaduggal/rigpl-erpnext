@@ -8,6 +8,8 @@ from frappe.utils import cint, flt, nowdate
 from ....utils.item_attribute_utils import attribute_filters, get_attribute_map, get_item_sort_keys
 from ....utils.report_utils import blank_zeros
 from ....utils.stock_utils import get_reorder_levels, get_wh_wise_qty_for_items
+from ....utils.warehouse_utils import (DEAD_STOCK, FINISHED_STOCK, RAW_MATERIAL, RECOVERABLE, get_listed_warehouses,
+    get_stock_bucket)
 
 TEXT_COLUMNS = [
     ("is_rm", "Is RM"),
@@ -22,9 +24,7 @@ ZN_ATT = "Number of Flutes Zn"
 
 
 def execute(filters=None):
-    wh_dict = frappe.db.sql("""SELECT name, rig_listing_serial, rig_short_code, warehouse_type FROM `tabWarehouse`
-        WHERE disabled=0 AND is_group=0 AND rig_listing_serial != 0  and rig_is_subcontracting_warehouse = 0
-        ORDER BY rig_listing_serial ASC""", as_dict=1)
+    wh_dict = [wh for wh in get_listed_warehouses() if not wh.rig_is_subcontracting_warehouse]
     columns = get_columns(wh_dict)
     data = get_items(filters, wh_dict)
     return columns, data
@@ -97,7 +97,7 @@ def get_items(filters, wh_dict):
                 d["plan"] += flt(q.plan)
                 d[q.scode] = flt(q.actual)
         for wh in wh_dict:
-            if wh.warehouse_type != "Recoverable Stock":
+            if get_stock_bucket(wh.warehouse_type) != RECOVERABLE:
                 d["total"] += d.get(wh.rig_short_code, 0)
         d = get_urgency(itd=d, whd=wh_dict)
         d["total"] += flt(d.on_po) + flt(d.plan) - flt(d.prd) - flt(d.on_so)
@@ -151,6 +151,25 @@ def get_item_list(filters):
     return query.run(as_dict=True)
 
 
+def split_stock(itd, whd):
+    """
+    (finished stock, WIP qty, dead stock) of 1 item over the listed warehouses. A Raw Material item counts
+    Raw Material warehouses as stock and ignores the WIP ones. Recoverable stock is never counted.
+    """
+    stock = prd_qty = dead = 0
+    is_rm = itd.is_rm == "Yes"
+    for wh in whd:
+        qty = flt(itd.get(wh.rig_short_code))
+        bucket = get_stock_bucket(wh.warehouse_type)
+        if wh.warehouse_type == DEAD_STOCK:
+            dead += qty
+        elif wh.warehouse_type == FINISHED_STOCK or (is_rm and bucket == RAW_MATERIAL):
+            stock += qty
+        elif not is_rm and bucket != RECOVERABLE:
+            prd_qty += qty
+    return stock, prd_qty, dead
+
+
 def get_urgency(itd, whd):
     ROL = flt(itd.rol)
     SO = flt(itd.on_so)
@@ -158,29 +177,9 @@ def get_urgency(itd, whd):
     PLAN = flt(itd.plan)
     PRD_RES = flt(itd.prd)
     VR = flt(itd.vr)
-    stock = 0
-    prd_qty = 0
-    dead = 0
     urg = ""
     prd = ""
-
-    if itd.is_rm == "Yes":
-        for wh in whd:
-            if wh.warehouse_type == "Raw Material":
-                stock += flt(itd.get(wh.rig_short_code))
-            elif wh.warehouse_type == "Finished Stock":
-                stock += flt(itd.get(wh.rig_short_code))
-            elif wh.warehouse_type == "Dead Stock":
-                dead += flt(itd.get(wh.rig_short_code))
-    else:
-        for wh in whd:
-            if wh.warehouse_type == "Finished Stock":
-                stock += flt(itd.get(wh.rig_short_code))
-            elif wh.warehouse_type != "Finished Stock" and wh.warehouse_type != "Recoverable Stock":
-                if wh.warehouse_type == "Dead Stock":
-                    dead += flt(itd.get(wh.rig_short_code))
-                else:
-                    prd_qty += flt(itd.get(wh.rig_short_code))
+    stock, prd_qty, dead = split_stock(itd, whd)
     total = stock + prd_qty + dead + PLAN + PO - PRD_RES
 
     if 0 <= ROL * VR <= 1000:
