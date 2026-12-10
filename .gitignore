@@ -13,5 +13,6 @@ __pycache__/
 # Local tool folders (Claude Code, Continue, superpowers mockups)
 .claude/*
 !.claude/skills/
+!.claude/settings.json
 .continue/
 .superpowers/

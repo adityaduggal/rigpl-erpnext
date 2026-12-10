@@ -1,0 +1,41 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git status *)",
+      "Bash(git log *)",
+      "Bash(git diff *)",
+      "Bash(git show *)",
+      "Bash(git fetch *)",
+      "Bash(git add *)",
+      "Bash(gh issue view *)",
+      "Bash(gh issue list *)",
+      "Bash(gh pr view *)",
+      "Bash(gh pr list *)",
+      "Bash(gh pr checks *)",
+      "Bash(bench version *)",
+      "Bash(bench --site * list-apps *)"
+    ],
+    "ask": [
+      "Bash(git commit *)",
+      "Bash(git push *)",
+      "Bash(gh issue create *)",
+      "Bash(gh issue comment *)",
+      "Bash(gh pr create *)",
+      "Bash(bench --site * console *)",
+      "Bash(bench --site * mariadb *)",
+      "Bash(bench --site * execute *)"
+    ],
+    "deny": [
+      "Bash(bench --site * migrate *)",
+      "Bash(bench --site * run-tests *)",
+      "Bash(bench --site * run-parallel-tests *)",
+      "Bash(bench --site * backup *)",
+      "Bash(bench --site * reinstall *)",
+      "Bash(bench --site * restore *)",
+      "Bash(bench backup *)",
+      "Bash(bench migrate *)",
+      "Bash(bench drop-site *)",
+      "Bash(bench update *)"
+    ]
+  }
+}
