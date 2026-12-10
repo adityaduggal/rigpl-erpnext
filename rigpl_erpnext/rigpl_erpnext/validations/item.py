@@ -4,20 +4,16 @@ from rigpl_erpnext.utils.item_utils import *
 from datetime import date, datetime
 from frappe.utils import cint, getdate
 from ...utils.lead_time_utils import get_item_lead_time
-from ...utils.stock_utils import get_max_lead_times
 from rohit_common.utils.rohit_common_utils import fn_check_digit, fn_next_string
 
 def validate(doc, method):
     if doc.variant_of:
         template = frappe.get_doc("Item", doc.variant_of)
         if doc.lead_time_days == 0 and not doc.is_new():
+            # Measured, or the lead time of the template (docs/user/reorder_level.md)
             ldt_dict = get_item_lead_time(doc.name)
-            if ldt_dict.avg_days_wt == 0:
-                lead_time = get_max_lead_times(doc.name)
-                if lead_time > 0:
-                    doc.lead_time_days = lead_time
-            else:
-                doc.lead_time_days = ldt_dict.avg_days_wt
+            if ldt_dict:
+                doc.lead_time_days = ldt_dict.lead_time
         if doc.get("__islocal") == 1:
             check_item_defaults(template, doc)
         else:

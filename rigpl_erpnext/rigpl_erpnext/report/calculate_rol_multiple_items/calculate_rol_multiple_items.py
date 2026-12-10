@@ -7,11 +7,11 @@ from frappe.query_builder.functions import IfNull
 from frappe.utils import add_days, add_months, flt, getdate, nowdate
 from ....utils.item_attribute_utils import attribute_filters, get_item_sort_keys, chunks, \
     get_attribute_map
+from ....utils.lead_time_utils import get_items_lead_time
 from ....utils.report_utils import blank_zeros
-from ....utils.stock_utils import ROL_CONSUMPTION_MONTHS, ROL_RARE_MONTHS, compute_rol_for_items, \
-    get_consumption_by_window, get_consumption_lines_for_items, get_items_for_rol, \
-    get_order_lines_for_items, get_rol_consumption_windows, get_rol_data_for_items, \
-    get_selling_data_from_lines, has_regular_consumption
+from ....utils.stock_utils import ROL_CONVERSION_MONTHS, ROL_RARE_MONTHS, compute_rol_for_items, \
+    get_abc_cuts, get_consumption_by_window, get_conversion_lines_for_items, get_items_for_rol, \
+    get_order_lines_for_items, get_rol_data_for_items, get_selling_data_from_lines
 
 # Filter fieldname: attribute. Quality is "<Base Material> Quality".
 ATTRIBUTE_FILTERS = [
@@ -66,12 +66,12 @@ def get_data(filters):
     sort_keys = get_item_sort_keys(item_dict)
     names = sorted(item_dict, key=sort_keys.get)
 
-    # The period includes the To Date. The Sales Order lines and the consumption of the period
-    # and of the windows of the Auto ROL are read with one query each.
+    # The period includes the To Date. The Sales Order lines of the period and of the Auto ROL
+    # are read with one query.
     period_to = add_days(to_date, 1)
     rol_from = add_months(to_date, -ROL_RARE_MONTHS)
-    windows = get_rol_consumption_windows(to_date)
-    windows["period"] = (from_date, period_to)
+    windows = {"period": (from_date, period_to)}
+    abc_cuts = get_abc_cuts(to_date)
     data = []
     for chunk in chunks(names):
         items = get_items_for_rol(chunk)
@@ -79,11 +79,11 @@ def get_data(filters):
         lines = get_order_lines_for_items(chunk, min(from_date, rol_from), period_to)
         rol_lines = {item: [line for line in item_lines
             if rol_from <= line.transaction_date < to_date] for item, item_lines in lines.items()}
-        con_lines = get_consumption_lines_for_items(
-            [name for name in chunk if has_regular_consumption(name, consumption)],
-            add_months(to_date, -ROL_CONSUMPTION_MONTHS), to_date)
-        new_rols = compute_rol_for_items(items, to_date=to_date, consumption=consumption,
-            order_lines=rol_lines, consumption_lines=con_lines)
+        conversion_lines = get_conversion_lines_for_items(chunk,
+            add_months(to_date, -ROL_CONVERSION_MONTHS), to_date)
+        new_rols = compute_rol_for_items(items, to_date=to_date, order_lines=rol_lines,
+            conversion_lines=conversion_lines, lead_times=get_items_lead_time(chunk, to_date),
+            abc_cuts=abc_cuts)
         frequency = get_selling_data_from_lines(lines, add_months(to_date, -12), to_date)
         period_data = get_rol_data_for_items(items, period=months, to_date=period_to,
             from_date=from_date, consumption=consumption["period"],

@@ -16,18 +16,22 @@
   "rol_multiplier",
   "rol_value_percentages",
   "rol_qty_percentages",
-  "max_transactions_for_lead_time_to_consider",
   "cb1",
   "auto_process_sheet_value",
   "rol_calculation",
   "minimum_rol_value",
   "max_rol_fluctuation",
-  "rol_safety_factor",
-  "rol_consumption_safety_factor",
-  "big_order_multiple",
   "base_rol_multiplier",
   "max_months_for_manufacturing_qty",
   "max_value_over_max_qty_allowed",
+  "sb_lead_time_rol",
+  "default_lead_time_days",
+  "lead_time_prior_weight",
+  "lead_time_max_lot_days",
+  "cb_lead_time_rol",
+  "rol_service_levels",
+  "big_order_mad_multiple",
+  "rol_dead_band_percent",
   "sb2",
   "years_to_consider",
   "minimum_first_order",
@@ -232,27 +236,6 @@
    "label": "Max ROL Fluctuation"
   },
   {
-   "default": "1.65",
-   "description": "Safety stock factor (z) for the ROL of items ordered often. 1.65 gives about 95% of lead times without a stock-out.",
-   "fieldname": "rol_safety_factor",
-   "fieldtype": "Float",
-   "label": "ROL Safety Factor"
-  },
-  {
-   "default": "1",
-   "description": "Safety stock factor (z) for the ROL from consumption with Stock Entries. It is multiplied by the variation of the weekly consumption in the lead time.",
-   "fieldname": "rol_consumption_safety_factor",
-   "fieldtype": "Float",
-   "label": "ROL Consumption Safety Factor"
-  },
-  {
-   "default": "5",
-   "description": "An order line above this many times the median order qty of the item is a big order. Its qty is counted only up to that limit for the ROL.",
-   "fieldname": "big_order_multiple",
-   "fieldtype": "Float",
-   "label": "Big Order Multiple for ROL"
-  },
-  {
    "fieldname": "rol_value_percentages",
    "fieldtype": "Data",
    "label": "ROL Value Percentages"
@@ -287,12 +270,6 @@
    "label": "Default Payment Terms for Zero Sales Rating",
    "options": "Payment Terms Template",
    "reqd": 1
-  },
-  {
-   "default": "20",
-   "fieldname": "max_transactions_for_lead_time_to_consider",
-   "fieldtype": "Int",
-   "label": "Max Transactions for Lead Time to Consider"
   },
   {
    "collapsible": 1,
@@ -467,10 +444,67 @@
    "fieldtype": "Select",
    "label": "Department Approvers",
    "options": "Leave, Expense and Shift Same\nLeave and Shift Same, Expense Different\nAll Different"
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "sb_lead_time_rol",
+   "fieldtype": "Section Break",
+   "label": "Lead Time and Re Order Level"
+  },
+  {
+   "default": "30",
+   "description": "Lead time of a variant whose template has no Lead Time Days. The Lead Time Days of a template is the minimum lead time of its variants: no variant goes below 90% of it.",
+   "fieldname": "default_lead_time_days",
+   "fieldtype": "Int",
+   "label": "Default Lead Time Days",
+   "non_negative": 1
+  },
+  {
+   "default": "5",
+   "description": "Weight (k) of the template lead time against the lead time measured for an item. An item with n lots gets (n x measured + k x template) / (n + k). A higher k pulls items with little data closer to the template.",
+   "fieldname": "lead_time_prior_weight",
+   "fieldtype": "Float",
+   "label": "Lead Time Template Weight",
+   "non_negative": 1
+  },
+  {
+   "default": "60",
+   "description": "A lot counts up to this many days in the lead time. Longer waits are lots that waited for planning or were moved to other items.",
+   "fieldname": "lead_time_max_lot_days",
+   "fieldtype": "Int",
+   "label": "Max Days for a Lot in Lead Time",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "cb_lead_time_rol",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "AX:97, AY:95, AZ:93, BX:95, BY:93, BZ:90, CX:92, CY:90, CZ:85",
+   "description": "Service level % for each class of a sales item. A, B and C is the value of its demand in 12 months (top 80%, next 15%, last 5% of all items). X, Y and Z is its demand pattern (X smooth, Y erratic or intermittent, Z lumpy).",
+   "fieldname": "rol_service_levels",
+   "fieldtype": "Data",
+   "label": "ROL Service Levels"
+  },
+  {
+   "default": "3",
+   "description": "An order or conversion above the median plus this many robust deviations (1.4826 x MAD) is a big order. Its qty counts only up to that limit.",
+   "fieldname": "big_order_mad_multiple",
+   "fieldtype": "Float",
+   "label": "Big Order Limit (Deviations)",
+   "non_negative": 1
+  },
+  {
+   "default": "10",
+   "description": "The ROL does not change when the new ROL is within this percentage of the existing ROL.",
+   "fieldname": "rol_dead_band_percent",
+   "fieldtype": "Percent",
+   "label": "ROL Dead Band %",
+   "non_negative": 1
   }
  ],
  "issingle": 1,
- "modified": "2026-11-29 12:00:00.000000",
+ "modified": "2026-12-11 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "RIGPL ERPNext",
  "name": "RIGPL Settings",

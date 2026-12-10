@@ -6,6 +6,10 @@ frappe.ui.form.on("Item", {
         erpnext.item.rig_setup_btns( frm );
         erpnext.item.rig_setup_attributes_table( frm );
         erpnext.item.rig_setup_restriction_table( frm );
+        if (!frm.doc.__islocal) {
+            frm.add_custom_button(__("Lead Time and ROL Help"), () => rigpl_erpnext.show_user_guide(
+                "reorder_level", __("Lead Time and Re Order Level")), __("View"));
+        }
         /* Disable the attribute table if the item is saved */
         if (frappe.user.has_role("System Manager")) {
             frm.fields_dict.attributes.grid.df.read_only = frm.doc.__islocal ? false: true;

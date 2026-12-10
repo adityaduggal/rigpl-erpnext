@@ -156,6 +156,32 @@ def bulk_insert_versions(doctype: str, diffs: Dict[str, Dict]):
     bulk_insert_rows("Version", VERSION_FIELDS, rows)
 
 
+def write_preview_csv(file_name: str, header: List[str], rows: List[List]) -> str:
+    """
+    Writes the changes of a dry run to file_name in the site folder for a review before they
+    are applied. Returns the path.
+    """
+    import csv
+
+    path = frappe.get_site_path(file_name)
+    with open(path, "w", newline="") as csv_file:
+        writer = csv.writer(csv_file)
+        writer.writerow(header)
+        writer.writerows(rows)
+    return path
+
+
+def read_preview_csv(file_name: str) -> List[Dict]:
+    """
+    Returns the rows of a preview CSV of the site folder as dicts. The reviewer can delete the
+    rows of the changes that are not approved.
+    """
+    import csv
+
+    with open(frappe.get_site_path(file_name), newline="") as csv_file:
+        return list(csv.DictReader(csv_file))
+
+
 def clear_document_cache(doctype: str, names: Iterable[str]):
     """Removes the cached docs like frappe.db.set_value does (Redis only, no DB query)."""
     for name in names:

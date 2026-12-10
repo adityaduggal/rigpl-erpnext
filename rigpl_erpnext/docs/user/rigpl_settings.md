@@ -180,21 +180,29 @@ Pairs of `quantity:percent`, separated by commas. The same limit as **ROL Value 
 
 Periods in months, separated by commas, for example `12,18,24`. They apply to items that are not sold, whose Re Order Level comes from purchases or consumption. Empty means `12,18,24,30,36`. The website sales rank uses the shortest period.
 
-## Reorder Level: ROL Safety Factor
+## Lead Time and ROL: Default Lead Time Days
 
-The safety stock factor for sales items that are ordered often. The Re Order Level is the demand in the lead time plus this factor x the variation of that demand. The default 1.65 gives about 95% of lead times without a stock-out.
+The lead time of a variant whose template has Lead Time Days 0. The Lead Time Days of a template is the minimum lead time of its variants. Empty or `0` means 30. See the guide **Lead Time and Re Order Level**.
 
-## Reorder Level: ROL Consumption Safety Factor
+## Lead Time and ROL: Lead Time Template Weight
 
-The same factor for items whose Re Order Level comes from consumption with Stock Entries. The default is 1.
+The weight k of the template lead time. An item with n lots gets (n x measured + k x template) / (n + k). A higher value pulls the items with few lots closer to the template. Empty or `0` means 5.
 
-## Reorder Level: Big Order Multiple for ROL
+## Lead Time and ROL: Max Days for a Lot in Lead Time
 
-An order line above this number of times the median order quantity of the item counts only up to that limit. One large order then does not raise the Re Order Level much. The default is 5.
+A lot counts in the lead time for at most this many days. A longer wait is a lot that waited for planning or was moved to other items. Empty or `0` means 60.
 
-## Reorder Level: Max Transactions for Lead Time to Consider
+## Lead Time and ROL: ROL Service Levels
 
-The lead time of an item uses only this number of its latest Purchase Orders or Process Sheets. Empty or `0` means 10.
+The service level % of a sales item for each pair of its ABC class (value of its demand) and its XYZ class (demand pattern), for example `AX:97, AY:95, AZ:93, BX:95, BY:93, BZ:90, CX:92, CY:90, CZ:85`. Empty means these values. A missing pair uses 90%.
+
+## Lead Time and ROL: Big Order Limit (Deviations)
+
+An order or conversion line above the median plus this many robust deviations (1.4826 x MAD) counts only up to that limit. Empty or `0` means 3.
+
+## Lead Time and ROL: ROL Dead Band %
+
+The ROL does not change when the new ROL is within this percentage of the existing ROL. Empty or `0` means 10.
 
 ## Website: Website Stock Cap
 

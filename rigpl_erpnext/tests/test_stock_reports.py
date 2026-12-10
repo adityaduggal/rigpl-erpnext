@@ -146,15 +146,18 @@ class TestDealerStockStatus(ReportTestCase):
 class TestItemLeadTimes(ReportTestCase):
     def test_summary_attributes_and_detail_needs_item(self):
         insert_stock_item(ITEM, "6")
-        filters = frappe._dict(from_date="2026-01-01", to_date="2026-10-31", bm=BM, tt=TT)
+        filters = frappe._dict(to_date="2026-10-31", bm=BM, tt=TT)
 
         data = item_lead_times.execute(filters)[1]
 
-        self.assertEqual([(row[0], row[10], row[13], row[15]) for row in data], [(ITEM, BM, TT, 6)])
-        # Neither manufactured nor purchased: the old report failed with KeyError no_of_trans
+        self.assertEqual([(row[0], row[18], row[21], row[23]) for row in data], [(ITEM, BM, TT, 6)])
+        # Neither manufactured nor purchased: no data, so the lead time of the template, which
+        # does not exist, so the Default Lead Time Days
         frappe.db.set_value("Item", ITEM, {"include_item_in_manufacturing": 0, "is_purchase_item": 0},
             update_modified=False)
-        self.assertEqual(item_lead_times.execute(filters)[1][0][2:5], ["Unknown", 0, 0])
+        row = item_lead_times.execute(filters)[1][0]
+        self.assertEqual(row[2:5], ["None", None, None])
+        self.assertEqual((row[13], row[15]), (30, "Template"))
         self.assertRaises(frappe.ValidationError, item_lead_times.execute, frappe._dict(filters, detail=1))
 
 

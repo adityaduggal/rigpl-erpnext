@@ -18,6 +18,7 @@ from rohit_common.utils.rohit_common_utils import replace_java_chars
 
 from ...utils.item_attribute_utils import attribute_filters, chunks, get_attribute_rows
 from ...utils.item_utils import get_item_attributes
+from ...utils.lead_time_utils import get_default_lead_time
 from ...utils.other_utils import auto_round_down, auto_round_up, round_up, split_allowed_values
 from ...utils.sales_utils import get_pending_so_qty_from_soitem
 from ...utils.stock_utils import get_quantities_for_item
@@ -139,7 +140,7 @@ def get_qty_to_manufacture(it_doc, qty_dict=None, settings=None):
         qty_dict = get_quantities_for_item(it_doc)
     # print(qty_dict)
     calc_rol = qty_dict["calculated_rol"]
-    lead = qty_dict["lead_time"] if qty_dict["lead_time"] > 0 else 30
+    lead = qty_dict["lead_time"] if qty_dict["lead_time"] > 0 else get_default_lead_time()
     soq = qty_dict["on_so"]
     poq = qty_dict["on_po"]
     prd = qty_dict["reserved_for_prd"]

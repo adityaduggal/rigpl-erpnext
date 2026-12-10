@@ -1,196 +1,430 @@
 # -*- coding: utf-8 -*-
 # Copyright (c) 2021, Rohit Industries Group Pvt. Ltd. and contributors
 # For license information, please see license.txt
+"""
+Lead time of items for the Re Order Level. The method is in docs/user/reorder_level.md.
+
+- Manufactured items: the flow time from the first operation to the last operation counted in
+  the lead time, from the Process Job Cards of the item (cumulative flow and Little's law, in
+  flow_utils).
+- Purchased items: the days from each Purchase Order line to the receipt of 90% of its qty.
+
+The measured lead time of an item is shrunk toward the lead time of the most used variants of its
+template (empirical Bayes) and kept between 90% of the template Lead Time Days and the P90 of
+those variants.
+"""
 
 from __future__ import unicode_literals
-import copy
+import math
+import statistics
 import frappe
-from frappe.query_builder.functions import Sum
-from frappe.utils import cint, flt
+from frappe.query_builder.functions import Max, Sum
+from frappe.utils import add_months, cint, flt, getdate, nowdate
+from .flow_utils import SHARES, Z_P90, get_flow_delays, get_share_dates, percentile, summarize_days
 from .item_attribute_utils import chunks
-from ..manufacturing_rigpl.utils.process_sheet_utils import pick_last_operation
-from .purchase_utils import get_detailed_po_lead_times, get_avg_days_for_po_dict
-from .other_utils import get_weighted_average
+from .purchase_utils import get_base_po_creation, get_grn_for_po_items
+
+# Months of data: the first window with MIN_LOTS lots is used, else the last one
+LEAD_TIME_WINDOWS = (12, 24)
+MIN_LOTS = 5
+# A flow time at or below this is job cards entered together, not a measurement
+BULK_ENTRY_DAYS = 2
+# The template prior comes from the top share of the measured variants by ROL value
+TOP_SHARE = 0.2
+MIN_TOP_ITEMS = 5
+# No variant goes below this share of the template Lead Time Days
+FLOOR_SHARE = 0.9
+# A purchase lot is received when this share of its qty is received
+RECEIVED_SHARE = 0.9
+
+SETTINGS = (
+    # (field, default when empty or 0)
+    ("default_lead_time_days", 30),
+    ("lead_time_prior_weight", 5),
+    ("lead_time_max_lot_days", 60),
+)
 
 
-def get_item_lead_time(item_name='HR1XRE007Z4', frm_dt=None, to_dt=None):
+def get_lead_time_settings():
     """
-    This function gets the lead time for an item based on Purchase or Manufacture
+    Returns the lead time settings of RIGPL Settings with their defaults
     """
-    return get_items_lead_time([item_name], frm_dt=frm_dt, to_dt=to_dt)[item_name]
+    values = {}
+    for field, default in SETTINGS:
+        values[field] = flt(frappe.get_cached_value("RIGPL Settings", "RIGPL Settings", field)) or default
+    return frappe._dict(default_days=cint(values["default_lead_time_days"]),
+        weight=values["lead_time_prior_weight"], max_days=cint(values["lead_time_max_lot_days"]))
 
 
-def get_items_lead_time(item_names, frm_dt=None, to_dt=None):
+def get_default_lead_time():
     """
-    Returns {item name: lead time dict} based on Purchase or Manufacture for many items, with
-    a fixed number of queries for each chunk of items
+    Returns the lead time in days used for an item without one
     """
-    it_tab = frappe.qb.DocType("Item")
-    lead_times = {}
+    return get_lead_time_settings().default_days
+
+
+def get_item_lead_time(item_name, to_date=None):
+    """
+    Returns the lead time dict of get_items_lead_time for one item
+    """
+    return get_items_lead_time([item_name], to_date=to_date).get(item_name)
+
+
+def get_items_lead_time(item_names, to_date=None, with_detail=False):
+    """
+    Returns {item: lead time dict} for the items. The dict has lead_time (days), source, the
+    measurement (based_on, window, lots, flow, gap, p50, p90, sigma) and the template range
+    (template, t_min, prior, t_max). All enabled variants of the templates are measured too, for
+    the prior and the range of each template.
+    """
+    to_date = getdate(to_date or nowdate())
+    cfg = get_lead_time_settings()
+    items = get_lead_time_items(item_names)
+    templates = {itm.variant_of for itm in items.values() if itm.variant_of}
+    population = dict(get_template_variants(templates))
+    population.update(items)
+    measured = measure_items(population.values(), to_date, cfg.max_days, with_detail)
+    stats = get_template_stats(templates, population, measured, cfg)
+    return {name: get_lead_time(itm, measured.get(name), stats.get(itm.variant_of), cfg)
+        for name, itm in items.items()}
+
+
+def get_lead_time(itm, measure, stat, cfg):
+    """
+    Returns the lead time dict of an item from its measurement and the stats of its template
+    """
+    stat = stat or get_no_template_stat(cfg)
+    res = frappe._dict(item_name=itm.name, template=itm.variant_of, rol=flt(itm.rol),
+        rol_value=itm.rol_value, t_min=stat.t_min,
+        prior=stat.prior, t_max=stat.t_max, gap=stat.gap, based_on=get_based_on(itm),
+        window=None, lots=0, flow=None, p50=None, p90=None, rows=[])
+    if measure:
+        res.update(dict(based_on=measure.based_on, window=measure.window, lots=measure.lots,
+            flow=measure.flow, p50=measure.p50, p90=measure.p90, rows=measure.rows or []))
+    if measure and measure.reliable:
+        measured = measure.flow + stat.gap
+        res.measured = measured
+        value = shrink(measured, measure.lots, stat.prior, cfg.weight)
+        res.sigma = max(flt(measure.p90) - flt(measure.p50), 0) / Z_P90
+        source = "Measured"
+    else:
+        value = stat.prior
+        res.sigma = stat.sigma
+        source = "Bulk Entry, Template" if measure and measure.flow is not None else "Template"
+    floor = FLOOR_SHARE * stat.t_min
+    if value < floor:
+        value, source = floor, source + ", Raised to Minimum"
+    elif stat.t_max and value > stat.t_max:
+        value, source = stat.t_max, source + ", Cut to Template Max"
+    res.lead_time = max(int(round(value)), 1)
+    res.source = source
+    return res
+
+
+def shrink(measured, lots, prior, weight):
+    """
+    Returns the measured value pulled toward the prior: (n x measured + k x prior) / (n + k)
+    """
+    if lots + weight <= 0:
+        return measured
+    return (lots * measured + weight * prior) / (lots + weight)
+
+
+def get_based_on(itm):
+    if itm.include_item_in_manufacturing == 1:
+        return "Process Job Card"
+    if itm.is_purchase_item == 1:
+        return "Purchase Order"
+    return "None"
+
+
+def get_no_template_stat(cfg):
+    return frappe._dict(t_min=cfg.default_days, prior=cfg.default_days, t_max=None, gap=0, sigma=0,
+        reliable=0, top=0)
+
+
+def get_template_stats(templates, population, measured, cfg):
+    """
+    Returns {template: stats} with t_min (template Lead Time Days or the default), the prior and
+    t_max (median and P90 of the top variants by ROL value), the median gap after the last counted
+    operation and the median sigma of its measured variants
+    """
+    t_min = get_template_lead_times(templates)
+    by_template = {}
+    for itm in population.values():
+        if itm.variant_of in templates:
+            by_template.setdefault(itm.variant_of, []).append(itm)
+    stats = {}
+    for template in templates:
+        variants = by_template.get(template, [])
+        minimum = cint(t_min.get(template)) or cfg.default_days
+        gaps = [measured[v.name].gap for v in variants
+            if measured.get(v.name) and measured[v.name].gap is not None]
+        gap = statistics.median(gaps) if gaps else 0
+        reliable = [v for v in variants if measured.get(v.name) and measured[v.name].reliable]
+        stat = frappe._dict(t_min=minimum, prior=minimum, t_max=None, gap=gap, sigma=0,
+            reliable=len(reliable), top=0)
+        if len(reliable) >= MIN_TOP_ITEMS:
+            reliable.sort(key=lambda v: flt(v.rol_value), reverse=True)
+            top = reliable[:max(MIN_TOP_ITEMS, int(math.ceil(len(reliable) * TOP_SHARE)))]
+            values = [measured[v.name].flow + gap for v in top]
+            stat.update(dict(prior=max(statistics.median(values), FLOOR_SHARE * minimum),
+                t_max=max(percentile(values, 0.9), minimum), top=len(top),
+                sigma=statistics.median([max(flt(measured[v.name].p90) - flt(measured[v.name].p50), 0)
+                    / Z_P90 for v in top])))
+        stats[template] = stat
+    return stats
+
+
+def summarize(measure, delays):
+    """
+    Sets flow (mean), p50 and p90 of the delays on the measurement
+    """
+    if delays:
+        days = summarize_days(delays)
+        measure.update(dict(flow=days.mean, p50=days.p50, p90=days.p90))
+    return measure
+
+
+def measure_items(items, to_date, max_days, with_detail=False):
+    """
+    Returns {item: measurement} for manufactured and purchased items
+    """
+    items = list(items)
+    manuf = [itm.name for itm in items if itm.include_item_in_manufacturing == 1]
+    purchase = [itm.name for itm in items
+        if itm.include_item_in_manufacturing != 1 and itm.is_purchase_item == 1]
+    measured = get_manuf_measurements(manuf, to_date, max_days, with_detail)
+    measured.update(get_purchase_measurements(purchase, to_date, max_days, with_detail))
+    return measured
+
+
+def get_manuf_measurements(item_names, to_date, max_days, with_detail=False):
+    """
+    Returns {item: measurement} from the Process Job Cards of the items. The operations come from
+    the latest Process Sheet: the flow runs from its first operation to its last operation
+    counted in the lead time, and the gap from there to its last operation.
+    """
+    # process_sheet_utils imports stock_utils, which imports this module
+    from ..manufacturing_rigpl.utils.process_sheet_utils import pick_last_operation
+
+    measured = {}
+    from_date = add_months(to_date, -max(LEAD_TIME_WINDOWS))
     for chunk in chunks(item_names):
-        item_flags = (
-            frappe.qb.from_(it_tab)
-            .select(it_tab.name, it_tab.include_item_in_manufacturing, it_tab.is_purchase_item)
-            .where(it_tab.name.isin(chunk))
-            .run(as_dict=True)
-        )
-        manuf_items = [itm.name for itm in item_flags if itm.include_item_in_manufacturing == 1]
-        purchase_items = [itm.name for itm in item_flags
-            if itm.include_item_in_manufacturing != 1 and itm.is_purchase_item == 1]
-        manf_dict = get_detailed_manuf_lead_times(manuf_items, frm_dt, to_dt)
-        po_dict = get_detailed_po_lead_times(purchase_items, frm_dt, to_dt)
-        for itm in item_flags:
-            if itm.include_item_in_manufacturing == 1:
-                # Items which are used for Manufacturing would be taken from Process Sheet
-                lead_times[itm.name] = get_lead_time_summary(itm.name,
-                    manf_dict.get(itm.name, []), "Process Sheet")
-            elif itm.is_purchase_item == 1:
-                # Check the days between the PO and GRN if ZERO days then dont consider that
-                # set for calculations
-                lead_times[itm.name] = get_lead_time_summary(itm.name,
-                    po_dict.get(itm.name, []), "Purchase Order")
-            else:
-                # Neither manufactured nor purchased: no transactions, lead time 0. Same keys as
-                # get_lead_time_summary, so a report can read no_of_trans and total_qty.
-                lead_times[itm.name] = frappe._dict({"item_name": itm.name, "no_of_trans": 0, "avg_days_wt": 0,
-                    "total_qty": 0, "based_on": "Unknown"})
-    return lead_times
-
-
-def get_manuf_lead_time(item_name, frm_dt=None, to_dt=None):
-    """
-    Returns a dict with item_name and lead_times based on Production Orders or Work Orders
-    Lead Time Dict would have following keys: item_name, avg_days, no_of_trans, total_qty
-    min_days, max_days, avg_days_wt, tot_qty
-    avg_days_wt is the weighted average delivery time
-    """
-    manf_dict = get_detailed_manuf_lead_time_for_item(item_name, frm_dt, to_dt)
-    return get_lead_time_summary(item_name, manf_dict, "Process Sheet")
-
-
-def get_purchase_lead_times(item_name='RHP40XSQ00MG0', frm_dt=None, to_dt=None):
-    """
-    Returns a dictionary for an item in date range
-    Dictionary consists of PO Data and corresponding GRN and times
-    """
-    po_dict = get_detailed_po_lead_times([item_name], frm_dt, to_dt).get(item_name, [])
-    return get_lead_time_summary(item_name, po_dict, "Purchase Order")
-
-
-def get_lead_time_summary(item_name, trans_list, based_on):
-    """
-    Returns the lead time dict for the transactions of an item: no_of_trans, the weighted
-    average days (avg_days_wt), total_qty, min_days and max_days
-    """
-    ldt_dict = frappe._dict({})
-    ldt_dict["item_name"] = item_name
-    ldt_dict["no_of_trans"] = len(trans_list)
-    avg_days_wt, tot_qty, wt_key2 = get_weighted_average(list_of_data=trans_list,
-        avg_key="trans_avg_days", wt_key="trans_qty", wt_key2="trans_wt")
-    ldt_dict["based_on"] = based_on
-    ldt_dict["avg_days_wt"] = avg_days_wt
-    ldt_dict["total_qty"] = tot_qty
-    for trn in trans_list:
-        if trn.trans_min_days < ldt_dict.get("min_days", 9999):
-            ldt_dict["min_days"] = trn.trans_min_days
-        if trn.trans_max_days > ldt_dict.get("max_days", 0):
-            ldt_dict["max_days"] = trn.trans_max_days
-    return ldt_dict
-
-
-def get_detailed_manuf_lead_time_for_item(item_name, frm_dt=None, to_dt=None):
-    """
-    Returns a dictionary for an item in date range with details of Process Sheets and JCR
-    """
-    return get_detailed_manuf_lead_times([item_name], frm_dt, to_dt).get(item_name, [])
-
-
-def get_detailed_manuf_lead_times(item_names, frm_dt=None, to_dt=None):
-    """
-    Returns {item: list of Process Sheet dicts with their JCR} for many items. The latest
-    Process Sheets (max transactions in RIGPL Settings) are used for each item.
-    """
-    max_trans = cint(frappe.get_cached_value("RIGPL Settings", "RIGPL Settings",
-        "max_transactions_for_lead_time_to_consider")) or 10
-    detailed = {}
-    for chunk in chunks(item_names):
-        ps_by_item = get_process_sheets(chunk)
-        selected = {}
-        for item_name, ps_list in ps_by_item.items():
-            rows = [psn for psn in ps_list if psn.produced_qty > 0
-                and (not frm_dt or str(psn.date) >= str(frm_dt))
-                and (not to_dt or str(psn.date) <= str(to_dt))]
-            selected[item_name] = rows[:max_trans]
-        ps_names = [psn.name for rows in selected.values() for psn in rows]
-        if not ps_names:
+        latest = get_latest_process_sheets(chunk)
+        if not latest:
             continue
-        operations = get_ps_operations(ps_names)
-        op_flags, bt_flags = get_lead_time_operation_flags(
-            {psn.bom_template for rows in selected.values() for psn in rows})
-        first_jcr = get_first_jcr_for_ps(ps_names)
-        jcr_by_item = get_jcr_for_items(list(selected))
-
-        for item_name, rows in selected.items():
-            tps = sum(flt(psn.produced_qty) for psn in ps_by_item[item_name])
-            ps_dict = []
-            trans_wt = len(rows)
-            for psd in rows:
-                op_names = operations.get(psd.name, [])
-                last_op = pick_last_operation(op_names, op_flags,
-                    bt_flags.get(psd.bom_template, {}), no_cons_ld_time=1)
-                psn = frappe._dict({"trans_name": psd.name, "based_on": "Process Sheet",
-                    "creation": psd.creation, "date": psd.date, "quantity": psd.quantity,
-                    "produced_qty": psd.produced_qty, "amended_from": psd.amended_from})
-                psn["calc_trans_date"] = get_start_date_for_psheet(psd, op_names, last_op,
-                    first_jcr.get(psd.name, []))
-                psn["trans_wt"] = trans_wt
-                trans_wt -= 1
-                jcr_list = [jcr for jcr in jcr_by_item.get(item_name, [])
-                    if jcr.operation == last_op]
-                jcr_dict = get_jcr_for_ps(psd, ps_by_item[item_name], jcr_list, tps)
-                if jcr_dict and not psn.calc_trans_date:
-                    # No completed first operation so the start date is not known
-                    print(f"Process Sheet {psd.name} has no Start Date so it is not considered")
-                    jcr_dict = []
-                if jcr_dict:
-                    sub_trans_wt = 1
-                    for jcr in jcr_dict:
-                        jcr["sub_trans_wt"] = sub_trans_wt
-                        sub_trans_wt += 1
-                        jcr["days_diff"] = max((jcr.sub_trans_date - psn.calc_trans_date).days + 1, 1)
-                psn["sub_trans"] = jcr_dict
-                ps_dict.append(get_avg_days_for_po_dict(psn))
-            detailed[item_name] = ps_dict
-    return detailed
+        operations = get_ps_operations([psd.name for psd in latest.values()])
+        op_flags, bt_flags = get_lead_time_operation_flags({psd.bom_template for psd in latest.values()})
+        cards = get_job_cards(list(latest), from_date, to_date)
+        for name, psd in latest.items():
+            op_names = operations.get(psd.name, [])
+            end_op = pick_last_operation(op_names, op_flags, bt_flags.get(psd.bom_template, {}),
+                no_cons_ld_time=1)
+            if not end_op:
+                continue
+            gap_op = op_names[-1] if op_names[-1] != end_op else None
+            measured[name] = measure_flow(cards.get(name, []), op_names[0], end_op, gap_op, to_date,
+                max_days, with_detail)
+    return measured
 
 
-def get_process_sheets(item_names):
+def measure_flow(cards, start_op, end_op, gap_op, to_date, max_days, with_detail=False):
     """
-    Returns {item: submitted Process Sheets} ordered by date and name descending
+    Returns the measurement of the flow from start_op to end_op for the cards [(date, qty, op)]
+    """
+    for months in LEAD_TIME_WINDOWS:
+        from_date = add_months(to_date, -months)
+        in_window = [(getdate(dt), flt(qty), op) for dt, qty, op in cards if getdate(dt) >= from_date]
+        start = [(dt, qty) for dt, qty, op in in_window if op == start_op]
+        end = [(dt, qty) for dt, qty, op in in_window if op == end_op]
+        if len(start) >= MIN_LOTS and len(end) >= MIN_LOTS:
+            break
+    measure = frappe._dict(based_on="Process Job Card", window=months, lots=min(len(start), len(end)),
+        start_op=start_op, end_op=end_op, gap_op=gap_op, flow=None, gap=None, reliable=False, rows=[])
+    delays = get_flow_delays(start, end, max_days)
+    summarize(measure, delays)
+    measure.reliable = bool(delays) and measure.flow > BULK_ENTRY_DAYS
+    if gap_op:
+        gap_events = [(dt, qty) for dt, qty, op in in_window if op == gap_op]
+        if len(gap_events) >= MIN_LOTS and len(end) >= MIN_LOTS:
+            measure.gap = statistics.mean(get_flow_delays(end, gap_events, max_days))
+    if with_detail and delays:
+        starts, ends = get_share_dates(start), get_share_dates(end)
+        measure.rows = [frappe._dict(share=round(SHARES[idx] * 100), start_date=starts[idx],
+            end_date=ends[idx], days=delays[idx]) for idx in range(9, 100, 10)]
+    return measure
+
+
+def get_purchase_measurements(item_names, to_date, max_days, with_detail=False):
+    """
+    Returns {item: measurement} from the Purchase Order lines of the items: each line is a lot
+    and its days run from the first version of the Purchase Order to the receipt of 90% of the
+    received qty
+    """
+    measured = {}
+    from_date = add_months(to_date, -max(LEAD_TIME_WINDOWS))
+    for chunk in chunks(item_names):
+        po_rows = get_po_lines(chunk, from_date, to_date)
+        if not po_rows:
+            continue
+        base_creation = get_base_po_creation(po_rows)
+        grn_by_pod = get_grn_for_po_items([row.po_detail for row in po_rows])
+        lots_by_item = {}
+        for row in po_rows:
+            start = getdate(base_creation.get(row.trans_name) or row.creation)
+            received = get_received_date(grn_by_pod.get(row.po_detail, []))
+            if not received:
+                continue
+            days = min(max((getdate(received) - start).days + 1, 1), max_days)
+            lots_by_item.setdefault(row.item_code, []).append(frappe._dict(
+                po=row.trans_name, po_date=row.transaction_date, start_date=start,
+                end_date=received, qty=row.received_qty, days=days))
+        for item, lots in lots_by_item.items():
+            measured[item] = measure_lots(lots, to_date, with_detail)
+    return measured
+
+
+def measure_lots(lots, to_date, with_detail=False):
+    """
+    Returns the measurement of the purchase lots of an item in the first window with MIN_LOTS lots
+    """
+    for months in LEAD_TIME_WINDOWS:
+        from_date = add_months(to_date, -months)
+        in_window = [lot for lot in lots if getdate(lot.po_date) >= from_date]
+        if len(in_window) >= MIN_LOTS:
+            break
+    measure = frappe._dict(based_on="Purchase Order", window=months, lots=len(in_window), flow=None,
+        gap=None, reliable=bool(in_window), rows=in_window if with_detail else [])
+    return summarize(measure, [lot.days for lot in in_window])
+
+
+def get_received_date(grns):
+    """
+    Returns the date when RECEIVED_SHARE of the qty of the GRN rows (in date order) is received
+    """
+    total = sum(flt(grn.sub_trans_qty) for grn in grns)
+    cum = 0
+    for grn in grns:
+        cum += flt(grn.sub_trans_qty)
+        if total > 0 and cum >= RECEIVED_SHARE * total:
+            return grn.sub_trans_date
+    return None
+
+
+def get_lead_time_items(item_names):
+    """
+    Returns {item: row} with the fields for the lead time and the ROL value of the item
+    """
+    rows = {}
+    for chunk in chunks(list(item_names)):
+        for row in get_item_rows(chunk):
+            rows[row.name] = row
+    return {name: rows[name] for name in item_names if name in rows}
+
+
+def get_template_variants(templates):
+    """
+    Returns {item: row} of the enabled variants of the templates
+    """
+    if not templates:
+        return {}
+    it_tab = frappe.qb.DocType("Item")
+    names = [name for (name,) in frappe.qb.from_(it_tab).select(it_tab.name)
+        .where(it_tab.variant_of.isin(list(templates)) & (it_tab.disabled == 0)
+            & (it_tab.has_variants == 0)).run()]
+    return get_lead_time_items(names)
+
+
+def get_item_rows(item_names):
+    it_tab = frappe.qb.DocType("Item")
+    ro_tab = frappe.qb.DocType("Item Reorder")
+    rows = (
+        frappe.qb.from_(it_tab)
+        .left_join(ro_tab)
+        .on((ro_tab.parent == it_tab.name) & (ro_tab.parenttype == "Item")
+            & (ro_tab.parentfield == "reorder_levels"))
+        .select(it_tab.name, it_tab.variant_of, it_tab.include_item_in_manufacturing,
+            it_tab.is_purchase_item, it_tab.lead_time_days, it_tab.valuation_rate,
+            Max(ro_tab.warehouse_reorder_level).as_("rol"))
+        .where(it_tab.name.isin(item_names))
+        .groupby(it_tab.name)
+        .run(as_dict=True)
+    )
+    for row in rows:
+        row.rol_value = flt(row.rol) * flt(row.valuation_rate)
+    return rows
+
+
+def get_template_lead_times(templates):
+    if not templates:
+        return {}
+    it_tab = frappe.qb.DocType("Item")
+    return dict(frappe.qb.from_(it_tab).select(it_tab.name, it_tab.lead_time_days)
+        .where(it_tab.name.isin(list(templates))).run())
+
+
+def get_latest_process_sheets(item_names):
+    """
+    Returns {item: its latest submitted Process Sheet with produced qty}
     """
     ps_tab = frappe.qb.DocType("Process Sheet")
     rows = (
         frappe.qb.from_(ps_tab)
-        .select(
-            ps_tab.name,
-            ps_tab.production_item,
-            ps_tab.creation,
-            ps_tab.date,
-            ps_tab.quantity,
-            ps_tab.produced_qty,
-            ps_tab.amended_from,
-            ps_tab.bom_template,
-        )
-        .where((ps_tab.docstatus == 1) & ps_tab.production_item.isin(item_names))
+        .select(ps_tab.name, ps_tab.production_item, ps_tab.date, ps_tab.bom_template)
+        .where((ps_tab.docstatus == 1) & (ps_tab.produced_qty > 0)
+            & ps_tab.production_item.isin(item_names))
         .orderby(ps_tab.production_item)
-        .orderby(ps_tab.date, order=frappe.qb.desc)
-        .orderby(ps_tab.name, order=frappe.qb.desc)
+        .orderby(ps_tab.date)
+        .orderby(ps_tab.name)
         .run(as_dict=True)
     )
-    ps_by_item = {}
-    for row in rows:
-        ps_by_item.setdefault(row.production_item, []).append(row)
-    return ps_by_item
+    # The rows are in date order, so the last row of each item is its latest
+    return {row.production_item: row for row in rows}
+
+
+def get_job_cards(item_names, from_date, to_date):
+    """
+    Returns {item: [(posting date, completed qty, operation)]} of the submitted Process Job Cards
+    in date order
+    """
+    pjc = frappe.qb.DocType("Process Job Card RIGPL")
+    rows = (
+        frappe.qb.from_(pjc)
+        .select(pjc.production_item, pjc.posting_date, pjc.total_completed_qty, pjc.operation)
+        .where((pjc.docstatus == 1) & (pjc.total_completed_qty > 0)
+            & pjc.production_item.isin(item_names))
+        .where((pjc.posting_date >= from_date) & (pjc.posting_date <= to_date))
+        .orderby(pjc.posting_date)
+        .orderby(pjc.posting_time)
+        .run()
+    )
+    cards = {}
+    for item, posting_date, qty, operation in rows:
+        cards.setdefault(item, []).append((posting_date, qty, operation))
+    return cards
+
+
+def get_po_lines(item_names, from_date, to_date):
+    po_tab = frappe.qb.DocType("Purchase Order")
+    pod_tab = frappe.qb.DocType("Purchase Order Item")
+    return (
+        frappe.qb.from_(pod_tab)
+        .join(po_tab)
+        .on(pod_tab.parent == po_tab.name)
+        .select(
+            po_tab.name.as_("trans_name"),
+            po_tab.creation,
+            po_tab.transaction_date,
+            po_tab.amended_from,
+            pod_tab.name.as_("po_detail"),
+            pod_tab.item_code,
+            pod_tab.received_qty,
+        )
+        .where((po_tab.docstatus == 1) & (pod_tab.received_qty > 0) & pod_tab.item_code.isin(item_names))
+        .where((po_tab.transaction_date >= from_date) & (po_tab.transaction_date <= to_date))
+        .run(as_dict=True)
+    )
 
 
 def get_ps_operations(ps_names):
@@ -237,135 +471,34 @@ def get_lead_time_operation_flags(bom_templates):
     return op_flags, bt_flags
 
 
-def get_first_jcr_for_ps(ps_names):
+def get_so_to_dn_days(item_names, to_date=None):
     """
-    Returns {Process Sheet: completed submitted JCR ordered by posting date and time}
+    Returns {item: (delivered qty, P90 days, % of qty delivered more than 2 days after the Sales
+    Order)} for the Delivery Notes of the last 12 months. It shows when the stock was not there.
     """
-    pjc = frappe.qb.DocType("Process Job Card RIGPL")
-    jcr_by_ps = {}
-    for chunk in chunks(ps_names):
+    to_date = getdate(to_date or nowdate())
+    dn = frappe.qb.DocType("Delivery Note")
+    dni = frappe.qb.DocType("Delivery Note Item")
+    so = frappe.qb.DocType("Sales Order")
+    soi = frappe.qb.DocType("Sales Order Item")
+    lines = {}
+    for chunk in chunks(item_names):
         rows = (
-            frappe.qb.from_(pjc)
-            .select(pjc.name, pjc.process_sheet, pjc.operation, pjc.posting_date)
-            .where((pjc.docstatus == 1) & (pjc.total_completed_qty > 0))
-            .where(pjc.process_sheet.isin(chunk))
-            .orderby(pjc.posting_date)
-            .orderby(pjc.posting_time)
-            .run(as_dict=True)
+            frappe.qb.from_(dni)
+            .join(dn).on(dn.name == dni.parent)
+            .join(soi).on(soi.name == dni.so_detail)
+            .join(so).on(so.name == soi.parent)
+            .select(dni.item_code, so.transaction_date, dn.posting_date, dni.stock_qty)
+            .where((dn.docstatus == 1) & (so.docstatus == 1) & dni.item_code.isin(chunk))
+            .where((dn.posting_date > add_months(to_date, -12)) & (dn.posting_date <= to_date))
+            .run()
         )
-        for row in rows:
-            jcr_by_ps.setdefault(row.process_sheet, []).append(row)
-    return jcr_by_ps
-
-
-def get_jcr_for_items(item_names):
-    """
-    Returns {item: submitted JCR ordered by posting date and time} as sub transactions
-    """
-    pjc = frappe.qb.DocType("Process Job Card RIGPL")
-    rows = (
-        frappe.qb.from_(pjc)
-        .select(
-            pjc.name.as_("sub_trans_name"),
-            pjc.posting_date.as_("sub_trans_date"),
-            pjc.total_completed_qty.as_("sub_trans_qty"),
-            pjc.production_item,
-            pjc.operation,
-        )
-        .where((pjc.docstatus == 1) & pjc.production_item.isin(item_names))
-        .orderby(pjc.posting_date)
-        .orderby(pjc.posting_time)
-        .run(as_dict=True)
-    )
-    jcr_by_item = {}
-    for row in rows:
-        jcr = frappe._dict({"sub_trans_name": row.sub_trans_name,
-            "sub_trans_date": row.sub_trans_date, "sub_trans_type": "Process Job Card RIGPL",
-            "sub_trans_qty": row.sub_trans_qty, "production_item": row.production_item,
-            "operation": row.operation})
-        jcr_by_item.setdefault(row.production_item, []).append(jcr)
-    return jcr_by_item
-
-
-def get_jcr_for_ps(psd, item_ps_list, jcr_rows, tps):
-    """
-    Returns a dictionary for the JCR used for a Process Sheet based on FIFO
-    jcr_rows are the JCR of the last operation of the item and tps the total produced qty
-    of all its Process Sheets. The rows are copied since each Process Sheet changes the qty.
-    """
-    sub_trans = []
-    qty_compl_before_ps = get_total_completed_before_ps(psd, item_ps_list)
-    ps_comp = psd.produced_qty
-    jc_total = sum(flt(jcr.sub_trans_qty) for jcr in jcr_rows)
-    if jc_total > tps:
-        excess_qty = jc_total - tps
-    else:
-        excess_qty = 0
-    jcr_list = copy.deepcopy(jcr_rows)
-    ps_qty_left = ps_comp
-    # If Excess Qty of JCR is produced than Process Sheet then remove the same first
-    if excess_qty > 0:
-        for jcr in jcr_list:
-            if excess_qty >= jcr.sub_trans_qty:
-                excess_qty -= jcr.sub_trans_qty
-                jcr.sub_trans_qty = 0
-                jcr_list.remove(jcr)
-            else:
-                jcr.sub_trans_qty -= excess_qty
-                excess_qty = 0
-    for jcr in jcr_list:
-        if qty_compl_before_ps > 0:
-            if qty_compl_before_ps >= jcr.sub_trans_qty:
-                qty_compl_before_ps -= jcr.sub_trans_qty
-            else:
-                jcr.sub_trans_qty -= qty_compl_before_ps
-                qty_compl_before_ps = 0
-                ps_qty_left -= jcr.sub_trans_qty
-                sub_trans.append(jcr.copy())
-        else:
-            if ps_qty_left > 0:
-                if ps_qty_left >= jcr.sub_trans_qty:
-                    sub_trans.append(jcr.copy())
-                    ps_qty_left -= jcr.sub_trans_qty
-                else:
-                    jcr.sub_trans_qty = ps_qty_left
-                    ps_qty_left = 0
-                    sub_trans.append(jcr.copy())
-            else:
-                break
-    return sub_trans
-
-
-def get_total_completed_before_ps(psdoc, item_ps_list):
-    """
-    Returns the quantity completed before a Process Sheet which is completed for Last Operation
-    item_ps_list are the submitted Process Sheets of the same item
-    """
-    return sum(flt(psn.produced_qty) for psn in item_ps_list if psn.produced_qty > 0
-        and psn.date <= psdoc.date and psn.name != psdoc.name)
-
-
-def get_start_date_for_psheet(psd, op_names, last_op, ps_jcr_list):
-    """
-    This function returns the start date for a Process Sheet Name basically if there is a lag
-    between submission of Prodcess Sheet and completion of first process then it should send
-    the start date as the date of first operation completion. For Ex: Is PS is submitted on 1st Jan
-    but the first operation is completed on 20th Feb so item was in planning for around 50 days
-    which should not be included in calculation of lead time.
-    But if there is only 1 Process to be considered for the Production then it would take start
-    date as the date of creation of the Process Sheet
-    ps_jcr_list are the completed JCR of the Process Sheet ordered by posting date and time
-    """
-    first_op_name = op_names[0] if op_names else None
-    if first_op_name != last_op:
-        first_jcr = [jcr for jcr in ps_jcr_list if jcr.operation == first_op_name]
-        if first_jcr:
-            if first_jcr[0].posting_date > psd.date:
-                start_date = first_jcr[0].posting_date
-            else:
-                start_date = psd.date
-        else:
-            start_date = ""
-    else:
-        start_date = (psd.creation).date()
-    return start_date
+        for item, so_date, dn_date, qty in rows:
+            lines.setdefault(item, []).append((max((dn_date - so_date).days, 0), flt(qty)))
+    result = {}
+    for item, item_lines in lines.items():
+        total = sum(qty for _days, qty in item_lines)
+        late = sum(qty for days, qty in item_lines if days > 2)
+        result[item] = (total, percentile([days for days, _qty in item_lines], 0.9),
+            100 * late / total if total else 0)
+    return result
