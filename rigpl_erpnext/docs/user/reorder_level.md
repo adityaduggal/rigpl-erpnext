@@ -1,11 +1,13 @@
 # Lead Time and Re Order Level
 
-The **Lead Time Days** of an item is the time to make or buy a new lot. The **Re Order Level (ROL)** is the stock level at which the system asks to make or buy more. The ROL of a sales item uses its lead time, so the system calculates the lead time first.
+The **Lead Time Days** of an item is the time to make or buy a new lot. The **Re Order Level (ROL)** is the stock level at which the system asks to make or buy more. The ROL uses the lead time, so the system calculates the lead time first.
 
-Two jobs set these values. Both run every quarter, on 1 January, April, July and October at 3:15 AM:
+The job `auto_reorder` runs every quarter, on 1 January, April, July and October at 3:15 AM. For each item it saves the new Lead Time Days first, then the new ROL. The ROL changes stay within the limits of RIGPL Settings (see Limits on a change), so a big change takes more than one quarter. To make a big change at once, use the review workbook (next section).
 
-- `auto_calculate_lead_times` sets the Lead Time Days.
-- `auto_reorder` sets the ROL.
+An item can be a sales item, a purchase item and a manufactured item at the same time:
+
+- Its lead time comes from its Process Job Cards or its Purchase Orders. An item that is both manufactured and purchased uses the source that brought in more qty per month.
+- Its ROL comes from its Sales Orders plus its consumption when **Is Sales Item** is on. Else it comes from its consumption or its receipts, never both (see Re Order Level of items that are not sold).
 
 The reports below show the same calculation. Open this guide from each of them with **Lead Time and ROL Help**:
 
@@ -16,7 +18,7 @@ The reports below show the same calculation. Open this guide from each of them w
 
 ## Check and apply a change
 
-A change of a rule can change the lead time or the ROL of thousands of items. Check the result in one workbook before it is saved:
+A change of a rule can change the lead time or the ROL of thousands of items. Use the workbook to check the result before it is saved, or to make a bigger change than the quarterly job allows:
 
 1. Run the dry run. It saves nothing. It writes `lead_time_rol_review.xlsx` in the site folder.
 
@@ -25,8 +27,9 @@ A change of a rule can change the lead time or the ROL of thousands of items. Ch
    ```
 
 2. Open the workbook. Read the sheet **Instructions**.
-3. In the sheet **Items**, delete the row of each item whose change you do not approve. Keep the file name and the place.
-4. Apply the remaining rows:
+3. In the sheet **Items**, delete the row of each item whose change you do not approve.
+4. For a bigger change than the limits allow, type the value you want in **Applied ROL**, for example the **Calculated ROL**. You can also type a lead time in **Calculated Lead Time**. Keep the file name and the place.
+5. Apply the remaining rows:
 
    ```
    bench --site <site> execute rigpl_erpnext.rigpl_erpnext.scheduled_tasks.auto_reorder.execute --kwargs '{"apply_preview": 1}'
@@ -37,10 +40,11 @@ The sheet **Items** has all items, the highest existing ROL value (ROL x valuati
 - **Existing Lead Time**, **Existing ROL** and **Existing ROQ**: the values of the item now.
 - **Calculated Lead Time**: the lead time that the apply step saves.
 - **Calculated ROL** and **Calculated ROQ**: the result of the method below, without any limit of RIGPL Settings. They use the Calculated Lead Time.
-- **Applied ROL** and **Applied ROQ**: the values that the apply step saves, after the limits of RIGPL Settings (see Limits on a change).
+- **Calculated ROL with Settings Limits**: the Calculated ROL after the change limits and the Minimum ROL Value of RIGPL Settings (see Limits on a change).
+- **Applied ROL** and **Applied ROQ**: the values that the apply step saves. The Applied ROL is the Calculated ROL with Settings Limits, or the Existing ROL when the change is within the ROL Dead Band %.
 - **ROL Basis** and the lead time columns: the steps of the calculation.
 
-The apply step saves the lead times first, then the ROL and ROQ. It changes only the values that differ from the existing ones. It skips an item whose value changed after the dry run, and prints the skipped items.
+The apply step saves the lead times first, then the Applied ROL as it is in the workbook, with the ROQ for it. It changes only the values that differ from the existing ones. It skips an item whose value changed after the dry run, and prints the skipped items.
 
 ## Lead time
 
@@ -65,7 +69,11 @@ The **Item Lead Times** report with **Detail** shows the start and end dates at 
 
 ### Purchased items
 
-Each Purchase Order line is a lot. Its days run from the creation of the first version of the Purchase Order to the date of the Purchase Receipt that brings the received qty to 90%. The lead time is the mean of the lots. A lot counts for at most **Max Days for a Lot in Lead Time**.
+Each Purchase Order line is a lot. Each Purchase Receipt of the line counts with its own days and qty: the days run from the creation of the first version of the Purchase Order to the receipt. A line received in 3 Purchase Receipts gives 3 values. The lead time is the mean of all values, weighted by the qty received: a sample of 1 piece received in 2 days does not pull down the lead time of a lot of 400 pieces. A receipt counts for at most **Max Days for a Purchase Lot** (180 by default).
+
+### Items that are both manufactured and purchased
+
+The system measures both the Process Job Cards and the Purchase Orders of the item. It uses the one with more qty per month in its months of data: the way most of the stock comes in. The **Lead Time Based On** column shows which one.
 
 The **Item Lead Times** report with **Detail** shows each Purchase Order line.
 
@@ -77,13 +85,13 @@ The system uses the last 12 months when the item has 5 or more lots in them: 5 j
 
 The **Lead Time Days** of a template is the minimum lead time of its variants. When it is 0, the **Default Lead Time Days** of RIGPL Settings (30 if empty) is used.
 
-The system calculates a **template prior** and a **template max** from the variants of the template that have a real flow time:
+The system calculates a **template prior** from the variants of the template that have a real flow time:
 
 1. It sorts them by ROL value (ROL x valuation rate), the most used first.
 2. It takes the top 20%, and at least 5 items.
-3. The prior is the median lead time of these items. The max is their 90th percentile.
+3. The prior is the median lead time of these items.
 
-A template with fewer than 5 such variants has no max. Its prior is its minimum.
+A template with fewer than 5 such variants has its minimum as its prior.
 
 The lead time of an item is its measured lead time pulled toward the prior:
 
@@ -96,8 +104,9 @@ An item with many lots keeps nearly its own value. An item with 1 or 2 lots stay
 
 Then two limits apply:
 
-- No item goes below 90% of the template minimum. For a minimum of 10 days, an item can go down to 9 days.
-- No item goes above the template max.
+- No item goes below **Lead Time Min % of Template** (80 by default) of the template minimum. For a minimum of 10 days, an item can go down to 8 days.
+- No manufactured item goes above the template minimum plus **Lead Time Max % over Template** (50 by default). For a minimum of 30 days, an item can go up to 45 days. This is the **template max**.
+- A purchased item has no template max. The production cycle of the supplier differs from item to item in the same template.
 
 An item without data gets the prior. The **Source** column of the report shows which rule gave the value: Measured, Template, Bulk Entry, Raised to Minimum or Cut to Template Max.
 
@@ -105,38 +114,43 @@ An item without data gets the prior. The **Source** column of the report shows w
 
 The ROL also uses the variation of the lead time. It is (P90 - P50) / 1.28 of the flow times of the item, which is the standard deviation for normal data. An item without real data uses the median variation of the top variants of its template.
 
-## Re Order Level of sales items
+## Re Order Level
 
 ROL is a **quantity**: the stock that covers the demand until a new lot arrives, at the service level of the item.
 
 ### Order class and months of data
 
-The system counts the submitted Sales Orders and the customers of the last 12 months:
+The system counts the submitted Sales Orders, their customers and the consumption entries of the last 12 months. The demand is the Sales Order, not the Delivery Note or the Sales Invoice: a delivery waits for stock, so it shows when the stock was there, not when the customer asked.
 
-| Class | Orders in 12 months | Months of data |
+| Class | Orders, or consumption entries, in 12 months | Months of data |
 |---|---|---|
 | Fast | 53 or more | 6 |
 | Regular | 13 or more | 12 |
 | Occasional | 4 or more | 24 |
 | Rare | all other items | none |
 
-An item with orders from 1 or 2 customers needs at least 13 orders in 12 months to be in a class.
+An item with orders from 1 or 2 customers needs at least 13 orders in 12 months to be in a class. When the consumption entries give a more frequent class than the orders, the item uses that class.
 
-A Rare item gets ROL 0 at once. You make or buy it when a customer orders it. A Rare item keeps a ROL only when it is converted into other items regularly (next section).
+Few customers are a risk: when one customer stops buying, the stock goes dead. So the order demand of an item with few customers in 12 months is divided by the **ROL Customer Divisors** of RIGPL Settings. The default `1:0, 2:2, 3:1.5` means:
 
-### Demand: orders and conversions
+- 1 customer: the orders are not used. The item gets a ROL only from its consumption.
+- 2 customers: the order demand is divided by 2.
+- 3 customers: the order demand is divided by 1.5.
+- 4 or more customers: all the order demand is used.
 
-The demand is the Sales Order lines in the months of data.
+A Rare item gets ROL 0 at once. You make or buy it when a customer orders it.
 
-Conversions are added. A conversion is a **Repack** Stock Entry line that takes the item out of a Finished Stock or Work In Progress warehouse without a target warehouse, for example to make a coated item from it. This is dependent demand: the sales of the other item cause it. Material Issue, Dead Stock and Recoverable Stock lines are not demand.
+### Demand: orders and consumption
 
-Conversions count when the item has more than 3 conversion Stock Entries in the last 6 months, or more than 6 in the last 12 months. They come from the last 12 months.
+The demand is the Sales Order lines in the months of data, plus the **consumption** of the item.
 
-The orders and the conversions form one demand series. The system calculates one demand and one safety stock from it. Two separate safety stocks would add up to more than the variation of the total demand.
+Consumption is each Stock Entry line that takes the item out of a warehouse without a target warehouse, of any purpose (Repack or Material Issue). For example, a 4x100 round 1X is used to make a 3x100 punch 1X. This is dependent demand: the sales of the other item cause it. Lines out of a Dead Stock or Recoverable Stock warehouse are scrap or rejects, and are not demand.
+
+The orders and the consumption form one demand series. The system calculates one demand and one safety stock from it. Two separate safety stocks would add up to more than the variation of the total demand.
 
 ### Big orders
 
-One very big order must not raise the ROL. The system calculates a limit for the order lines and a separate limit for the conversion lines, because a conversion lot is often much bigger than an order. A line above its limit counts only up to it:
+One very big order must not raise the ROL. The system calculates a limit for the order lines and a separate limit for the consumption lines, because a consumption lot is often much bigger than an order. A line above its limit counts only up to it:
 
 > limit = median + m x 1.4826 x MAD
 
@@ -166,7 +180,7 @@ The cut-off values come from Syntetos, Boylan and Croston (2005).
 
 The service level is the share of lead times without a stock-out. It depends on two classes:
 
-- **ABC**: the value of the demand of the item in 12 months (Sales Orders plus conversions, at the valuation rate). The items with the top 80% of the value of all sales items are A, the next 15% are B and the rest are C.
+- **ABC**: the value of the demand of the item in 12 months (Sales Orders plus consumption, at the valuation rate). The items with the top 80% of the value of all sales items are A, the next 15% are B and the rest are C.
 - **XYZ**: the demand pattern.
 
 **ROL Service Levels** of RIGPL Settings gives the % for each pair. The default is `AX:97, AY:95, AZ:93, BX:95, BY:93, BZ:90, CX:92, CY:90, CZ:85`. A missing pair uses 90%.
@@ -187,7 +201,8 @@ L is the Lead Time Days of the item, d is the average daily demand, sd is the st
 
 When the months of data are shorter than 2 windows, the normal formula is used.
 
-The **Basis** column of the reports shows each step, for example: `Fast (148 Orders from 46 Customers in 12 months) + Conversion, Erratic AY 95%, Normal, LT 26 days, 6 months Data`.
+The **Basis** column of the reports shows each step, for example: `Fast (148 Orders from 46 Customers, 30 Consumptions in 12 months), Erratic AY 95%, Normal, LT 26 days, 6 months Data`.
+
 
 ### Limits on a change
 
@@ -199,9 +214,16 @@ The new ROL is not saved as it is:
 
 A Rare item goes to ROL 0 at once. These limits do not apply to it.
 
-## Items that are not sold
+### Re Order Level of items that are not sold
 
-Items that are not sales items get their ROL from their purchases or consumption in the periods of **ROL Calculation** in RIGPL Settings. This method did not change.
+An item that is not a sales item, for example a raw material, uses the same method with a different demand:
+
+1. The demand is its **consumption**, as for a sales item.
+2. An item with more receipts (Purchase Receipts or Invoices) than consumption entries in 12 months uses its **receipts** instead. These are items issued without Stock Entries. Receipts and consumption are never added: they are the same stock coming in and going out. For example, an item with 1 Purchase Order of 500 kg and 12 consumption entries of 1,000 kg in all uses the consumption.
+3. The number of these entries in 12 months gives the class, as the number of orders does for a sales item: Fast 53 or more, Regular 13 or more, Occasional 4 or more. An item with fewer is Rare and gets no ROL. One entry never gives a ROL.
+4. Big entries are capped as big orders are. The pattern, the service level and the formula are the same.
+
+The basis shows the source, for example: `Regular (32 Consumptions in 12 months), Intermittent AY 95%, Empirical 126 days, LT 113 days, 12 months Data`.
 
 ## Further reading
 

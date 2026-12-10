@@ -156,32 +156,40 @@ def bulk_insert_versions(doctype: str, diffs: Dict[str, Dict]):
     bulk_insert_rows("Version", VERSION_FIELDS, rows)
 
 
-def write_preview_workbook(file_name: str, sheets: List[Tuple[str, List[List]]]) -> str:
+HEADER_ROW_HEIGHT = 51.8
+# 1.6 cm in the character width of Excel and LibreOffice
+NARROW_COLUMN_WIDTH = 7.93
+# 2.5 cm
+WIDE_COLUMN_WIDTH = 12.79
+RUPEE_FORMAT = "[$₹-4009]#,##0.00;[RED]\\-[$₹-4009]#,##0.00"
+
+
+def write_preview_workbook(file_name: str, sheets: List[Tuple]) -> str:
     """
     Writes the result of a dry run to the workbook file_name (.xlsx) in the site folder for a
-    review before it is applied. sheets are [(sheet name, rows with the header first)], in the
-    order of the tabs. Returns the path.
+    review before it is applied. sheets are [(sheet name, rows with the header first, layout)] in
+    the order of the tabs. layout is optional, a dict with:
+    - widths: {header: column width}. Other columns get the width of their longest value.
+    - freeze: the cell of the freeze panes, default B2
+    - number_formats: {header: number format}
+    The header row is bold, centered and wrapped. Returns the path.
     """
     import openpyxl
     from openpyxl.styles import Alignment, Font
-    from openpyxl.utils import get_column_letter
 
     wb = openpyxl.Workbook()
     wb.remove(wb.active)
-    for sheet_name, rows in sheets:
+    for sheet_name, rows, *layout in sheets:
+        layout = layout[0] if layout else {}
         ws = wb.create_sheet(sheet_name)
         for row in rows:
             ws.append(row)
         if not rows:
             continue
         for cell in ws[1]:
-            cell.font = Font(bold=True)
-        for idx, column in enumerate(zip(*rows), 1):
-            ws.column_dimensions[get_column_letter(idx)].width = min(
-                max((len(str(value)) for value in column if value is not None), default=8) + 2, 60)
+            cell.font = Font(name="Cambria", bold=True)
         if len(rows[0]) > 1:
-            ws.freeze_panes = "B2"
-            ws.auto_filter.ref = ws.dimensions
+            set_preview_layout(ws, rows, layout)
         else:
             for row in ws.iter_rows():
                 row[0].alignment = Alignment(wrap_text=True, vertical="top")
@@ -189,6 +197,31 @@ def write_preview_workbook(file_name: str, sheets: List[Tuple[str, List[List]]])
     path = frappe.get_site_path(file_name)
     wb.save(path)
     return path
+
+
+def set_preview_layout(ws, rows, layout):
+    """
+    Sets the header style, column widths, number formats, freeze panes and filter of a table
+    sheet of write_preview_workbook
+    """
+    from openpyxl.styles import Alignment
+    from openpyxl.utils import get_column_letter
+
+    widths = layout.get("widths") or {}
+    number_formats = layout.get("number_formats") or {}
+    for cell in ws[1]:
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    ws.row_dimensions[1].height = HEADER_ROW_HEIGHT
+    for idx, column in enumerate(zip(*rows), 1):
+        letter = get_column_letter(idx)
+        header = column[0]
+        ws.column_dimensions[letter].width = widths.get(header) or min(
+            max((len(str(value)) for value in column[1:] if value is not None), default=8) + 2, 60)
+        if header in number_formats:
+            for (cell,) in ws.iter_rows(min_row=2, min_col=idx, max_col=idx):
+                cell.number_format = number_formats[header]
+    ws.freeze_panes = layout.get("freeze") or "B2"
+    ws.auto_filter.ref = ws.dimensions
 
 
 def read_preview_sheet(file_name: str, sheet_name: str) -> List[Dict]:

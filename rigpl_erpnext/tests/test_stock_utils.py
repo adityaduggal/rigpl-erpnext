@@ -14,7 +14,8 @@ from rigpl_erpnext.utils.flow_utils import (
     littles_law_time,
     littles_law_wip,
 )
-from rigpl_erpnext.utils.lead_time_utils import get_lead_time, shrink
+from rigpl_erpnext.utils.lead_time_utils import get_lead_time, get_weighted_days, measure_items, \
+    shrink
 from rigpl_erpnext.utils.stock_utils import (
     cancel_delete_ste_from_name,
     cap_big_orders,
@@ -23,8 +24,8 @@ from rigpl_erpnext.utils.stock_utils import (
     get_demand_pattern,
     get_empirical_lead_time_demand,
     get_existing_rol_for_item,
+    get_other_rol,
     get_sales_rol,
-    has_regular_conversion,
     limit_rol_change,
     round_roq,
 )
@@ -62,7 +63,8 @@ class TestStockUtilsQueries(FrappeTestCase):
         self.assertFalse(frappe.get_all("Stock Ledger Entry", filters={"voucher_no": ste_name}))
 
 
-CFG = frappe._dict(default_days=30, weight=5, max_days=60)
+CFG = frappe._dict(default_days=30, weight=5, max_days=60, purchase_max_days=180, min_share=0.8,
+    max_share=1.5)
 
 
 def lead_item(variant_of=TEMPLATE):
@@ -74,8 +76,8 @@ def template_stat(t_min=10, prior=20, t_max=30):
     return frappe._dict(t_min=t_min, prior=prior, t_max=t_max, gap=0, sigma=3)
 
 
-def measured(flow, lots, reliable=True):
-    return frappe._dict(based_on="Process Job Card", window=12, lots=lots, flow=flow, p50=flow,
+def measured(flow, lots, reliable=True, based_on="Process Job Card"):
+    return frappe._dict(based_on=based_on, window=12, lots=lots, flow=flow, p50=flow,
         p90=flow + 5, reliable=reliable, rows=[])
 
 
@@ -122,15 +124,28 @@ class TestLeadTime(FrappeTestCase):
         self.assertAlmostEqual(shrink(80, 1, 20, 5), 30)
         self.assertAlmostEqual(shrink(80, 95, 20, 5), 77)
 
-    def test_lead_time_floor_is_90_percent_of_template_minimum(self):
+    def test_lead_time_floor_is_80_percent_of_template_minimum(self):
         ldt = get_lead_time(lead_item(), measured(2.5 + 0.5, 50), template_stat(t_min=10, prior=10), CFG)
-        self.assertEqual(ldt.lead_time, 9)
+        self.assertEqual(ldt.lead_time, 8)
         self.assertIn("Raised to Minimum", ldt.source)
 
     def test_lead_time_is_cut_to_template_max(self):
         ldt = get_lead_time(lead_item(), measured(100, 50), template_stat(t_max=30), CFG)
         self.assertEqual(ldt.lead_time, 30)
         self.assertIn("Cut to Template Max", ldt.source)
+
+    def test_purchased_item_has_no_template_max(self):
+        ldt = get_lead_time(lead_item(), measured(110, 50, based_on="Purchase Order"),
+            template_stat(t_max=45), CFG)
+        self.assertEqual(ldt.lead_time, 102)
+        self.assertIsNone(ldt.t_max)
+
+    def test_purchase_lots_count_by_qty(self):
+        # 2 samples of 1 piece in 1 and 4 days, and 400 pieces in 110 days
+        days = get_weighted_days([(1, 1), (4, 1), (110, 400)])
+        self.assertAlmostEqual(days["flow"], 109.47, places=2)
+        self.assertEqual((days["p50"], days["p90"]), (110, 110))
+        self.assertEqual(get_weighted_days([(10, 0), (20, 0)])["flow"], 15)
 
     def test_bulk_entry_and_no_data_use_the_prior(self):
         bulk = get_lead_time(lead_item(), measured(1.5, 20, reliable=False), template_stat(), CFG)
@@ -158,14 +173,15 @@ def make_lines(count, customers=1, qty=10, day=date(2026, 5, 1)):
 
 
 def make_conversions(count, qty=10):
-    """count conversion Stock Entries, 1 each week before TO_DATE"""
+    """count consumption Stock Entries, 1 each week before TO_DATE"""
     return [(add_days(TO_DATE, -7 * (i + 1)), qty, f"STE-{i}") for i in range(count)]
 
 
-def compute(itm, order_lines, conversion_lines=()):
+def compute(itm, order_lines, consumption_lines=()):
     return compute_rol_for_items([itm], to_date=TO_DATE,
         order_lines={ITEM: order_lines} if order_lines else {},
-        conversion_lines={ITEM: list(conversion_lines)}, lead_times={}, abc_cuts=NO_ABC)[ITEM]
+        consumption_lines={ITEM: list(consumption_lines)}, receipt_lines={}, lead_times={},
+        abc_cuts=NO_ABC)[ITEM]
 
 
 class TestRareItemRol(FrappeTestCase):
@@ -189,6 +205,18 @@ class TestRareItemRol(FrappeTestCase):
         self.assertFalse(res.is_rare)
         self.assertIn("Regular", res.basis)
 
+    def test_orders_of_one_customer_are_not_used(self):
+        # 13 orders are Regular, but a single customer can stop buying
+        res = get_sales_rol(make_item(), make_lines(13, customers=1), [], TO_DATE, abc_cuts=NO_ABC)
+        self.assertEqual(res.rol, 0)
+        self.assertIn("Orders not used", res.basis)
+
+    def test_orders_of_two_customers_are_halved(self):
+        two = get_sales_rol(make_item(), make_lines(13, customers=2), [], TO_DATE, abc_cuts=NO_ABC)
+        four = get_sales_rol(make_item(), make_lines(13, customers=4), [], TO_DATE, abc_cuts=NO_ABC)
+        self.assertAlmostEqual(two.rol, four.rol / 2)
+        self.assertIn("Orders / 2", two.basis)
+
     def test_limits_do_not_keep_old_rol_of_rare_item(self):
         # The change limits would stop 32 from falling to 0
         itm = make_item(existing_rol=32)
@@ -201,24 +229,51 @@ class TestRareItemRol(FrappeTestCase):
         self.assertIn("Occasional", res.basis)
 
 
-class TestConversionRol(FrappeTestCase):
-    """Conversion into other items is demand of the item"""
+def make_entries(count, qty=10, prefix="STE"):
+    """count entries, 1 each week before TO_DATE"""
+    return [(add_days(TO_DATE, -7 * (i + 1)), qty, f"{prefix}-{i}") for i in range(count)]
 
-    def test_conversion_needs_more_than_3_entries_in_6_months(self):
-        self.assertFalse(has_regular_conversion(make_conversions(3), TO_DATE))
-        self.assertTrue(has_regular_conversion(make_conversions(4), TO_DATE))
 
-    def test_rare_item_with_little_conversion_gets_zero(self):
+class TestOtherItemRol(FrappeTestCase):
+    """Items that are not sold get their ROL from their consumption or receipts"""
+
+    def test_consumption_is_the_demand(self):
+        res = get_other_rol(make_item(), make_entries(20), make_entries(5, 100, "PR"), TO_DATE,
+            abc_cuts=NO_ABC)
+        self.assertIn("Regular (20 Consumptions in 12 months)", res.basis)
+        self.assertGreater(res.rol, 0)
+
+    def test_receipts_are_the_demand_without_consumption(self):
+        res = get_other_rol(make_item(), [], make_entries(6, 50, "PR"), TO_DATE, abc_cuts=NO_ABC)
+        self.assertIn("Occasional (6 Receipts in 12 months)", res.basis)
+
+    def test_rare_item_gets_no_rol(self):
+        res = get_other_rol(make_item(), make_entries(3), [], TO_DATE, abc_cuts=NO_ABC)
+        self.assertTrue(res.is_rare)
+        self.assertEqual(res.rol, 0)
+
+
+class TestSalesConsumptionRol(FrappeTestCase):
+    """Consumption of a sales item, for example to make other items, is demand of the item"""
+
+    def test_rare_item_with_little_consumption_gets_zero(self):
         new_rol, _basis, _ch = compute(make_item(), make_lines(2), make_conversions(3, qty=500))
         self.assertEqual(new_rol, 0)
 
-    def test_rare_item_with_regular_conversion_keeps_rol(self):
+    def test_item_without_orders_and_regular_consumption_keeps_rol(self):
         new_rol, basis, _ch = compute(make_item(existing_rol=70), [], make_conversions(8, qty=100))
         self.assertGreater(new_rol, 0)
-        self.assertIn("Conversion", basis)
+        self.assertIn("8 Consumptions", basis)
         self.assertNotIn("no ROL", basis)
 
-    def test_conversion_adds_to_the_sales_demand(self):
+    def test_consumption_gives_the_class_with_orders_of_one_customer(self):
+        res = get_sales_rol(make_item(), make_lines(13, customers=1), make_conversions(20),
+            TO_DATE, abc_cuts=NO_ABC)
+        self.assertIn("Regular", res.basis)
+        self.assertIn("Orders not used", res.basis)
+        self.assertGreater(res.rol, 0)
+
+    def test_consumption_adds_to_the_sales_demand(self):
         # Without the change limits, which would cap both ROLs at the same value
         itm = make_item(existing_rol=500)
         # 60 orders, 1 each 3 days: a Fast item with smooth demand
@@ -231,6 +286,23 @@ class TestConversionRol(FrappeTestCase):
             sales_only = compute(itm, lines)[0]
             both = compute(itm, lines, make_conversions(8, qty=100))[0]
         self.assertGreater(both, sales_only)
+
+
+class TestLeadTimeSource(FrappeTestCase):
+    """An item that is made and bought uses the source with more qty"""
+
+    def test_source_with_more_qty_per_month_wins(self):
+        itm = frappe._dict(name=VARIANT, include_item_in_manufacturing=1, is_purchase_item=1)
+        made = frappe._dict(based_on="Process Job Card", window=12, qty=100)
+        bought = frappe._dict(based_on="Purchase Order", window=24, qty=1000)
+        with patch("rigpl_erpnext.utils.lead_time_utils.get_manuf_measurements",
+                side_effect=lambda *args: {VARIANT: made}), \
+                patch("rigpl_erpnext.utils.lead_time_utils.get_purchase_measurements",
+                side_effect=lambda *args: {VARIANT: bought}):
+            self.assertEqual(measure_items([itm], TO_DATE, CFG)[VARIANT].based_on, "Purchase Order")
+            bought.qty = 100
+            self.assertEqual(measure_items([itm], TO_DATE, CFG)[VARIANT].based_on,
+                "Process Job Card")
 
 
 class TestDemandStatistics(FrappeTestCase):

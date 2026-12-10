@@ -7,11 +7,15 @@ Lead time of items for the Re Order Level. The method is in docs/user/reorder_le
 - Manufactured items: the flow time from the first operation to the last operation counted in
   the lead time, from the Process Job Cards of the item (cumulative flow and Little's law, in
   flow_utils).
-- Purchased items: the days from each Purchase Order line to the receipt of 90% of its qty.
+- Purchased items: the days from each Purchase Order line to each of its receipts, weighted by
+  the qty received.
+- An item that is both manufactured and purchased uses the source with more qty in its window.
 
 The measured lead time of an item is shrunk toward the lead time of the most used variants of its
-template (empirical Bayes) and kept between 90% of the template Lead Time Days and the P90 of
-those variants.
+template (empirical Bayes). It does not go below Lead Time Min % of Template of the template Lead
+Time Days. A manufactured item does not go above the template Lead Time Days plus Lead Time Max %
+over Template. A purchased item has no maximum: the production cycle of the supplier differs
+from item to item.
 """
 
 from __future__ import unicode_literals
@@ -32,16 +36,15 @@ BULK_ENTRY_DAYS = 2
 # The template prior comes from the top share of the measured variants by ROL value
 TOP_SHARE = 0.2
 MIN_TOP_ITEMS = 5
-# No variant goes below this share of the template Lead Time Days
-FLOOR_SHARE = 0.9
-# A purchase lot is received when this share of its qty is received
-RECEIVED_SHARE = 0.9
 
 SETTINGS = (
     # (field, default when empty or 0)
     ("default_lead_time_days", 30),
     ("lead_time_prior_weight", 5),
     ("lead_time_max_lot_days", 60),
+    ("lead_time_max_purchase_lot_days", 180),
+    ("lead_time_min_percent", 80),
+    ("lead_time_max_over_percent", 50),
 )
 
 
@@ -53,7 +56,10 @@ def get_lead_time_settings():
     for field, default in SETTINGS:
         values[field] = flt(frappe.get_cached_value("RIGPL Settings", "RIGPL Settings", field)) or default
     return frappe._dict(default_days=cint(values["default_lead_time_days"]),
-        weight=values["lead_time_prior_weight"], max_days=cint(values["lead_time_max_lot_days"]))
+        weight=values["lead_time_prior_weight"], max_days=cint(values["lead_time_max_lot_days"]),
+        purchase_max_days=cint(values["lead_time_max_purchase_lot_days"]),
+        min_share=values["lead_time_min_percent"] / 100,
+        max_share=1 + values["lead_time_max_over_percent"] / 100)
 
 
 def get_default_lead_time():
@@ -83,7 +89,7 @@ def get_items_lead_time(item_names, to_date=None, with_detail=False):
     templates = {itm.variant_of for itm in items.values() if itm.variant_of}
     population = dict(get_template_variants(templates))
     population.update(items)
-    measured = measure_items(population.values(), to_date, cfg.max_days, with_detail)
+    measured = measure_items(population.values(), to_date, cfg, with_detail)
     stats = get_template_stats(templates, population, measured, cfg)
     return {name: get_lead_time(itm, measured.get(name), stats.get(itm.variant_of), cfg)
         for name, itm in items.items()}
@@ -111,11 +117,14 @@ def get_lead_time(itm, measure, stat, cfg):
         value = stat.prior
         res.sigma = stat.sigma
         source = "Bulk Entry, Template" if measure and measure.flow is not None else "Template"
-    floor = FLOOR_SHARE * stat.t_min
+    floor = cfg.min_share * stat.t_min
+    # A purchased item has no maximum: the supplier cycle differs from item to item
+    t_max = None if res.based_on == "Purchase Order" else stat.t_max
+    res.t_max = t_max
     if value < floor:
         value, source = floor, source + ", Raised to Minimum"
-    elif stat.t_max and value > stat.t_max:
-        value, source = stat.t_max, source + ", Cut to Template Max"
+    elif t_max and value > t_max:
+        value, source = t_max, source + ", Cut to Template Max"
     res.lead_time = max(int(round(value)), 1)
     res.source = source
     return res
@@ -139,15 +148,15 @@ def get_based_on(itm):
 
 
 def get_no_template_stat(cfg):
-    return frappe._dict(t_min=cfg.default_days, prior=cfg.default_days, t_max=None, gap=0, sigma=0,
-        reliable=0, top=0)
+    return frappe._dict(t_min=cfg.default_days, prior=cfg.default_days,
+        t_max=cfg.max_share * cfg.default_days, gap=0, sigma=0, reliable=0, top=0)
 
 
 def get_template_stats(templates, population, measured, cfg):
     """
-    Returns {template: stats} with t_min (template Lead Time Days or the default), the prior and
-    t_max (median and P90 of the top variants by ROL value), the median gap after the last counted
-    operation and the median sigma of its measured variants
+    Returns {template: stats} with t_min (template Lead Time Days or the default), t_max (t_min
+    plus Lead Time Max % over Template), the prior (median of the top variants by ROL value), the
+    median gap after the last counted operation and the median sigma of its measured variants
     """
     t_min = get_template_lead_times(templates)
     by_template = {}
@@ -162,14 +171,14 @@ def get_template_stats(templates, population, measured, cfg):
             if measured.get(v.name) and measured[v.name].gap is not None]
         gap = statistics.median(gaps) if gaps else 0
         reliable = [v for v in variants if measured.get(v.name) and measured[v.name].reliable]
-        stat = frappe._dict(t_min=minimum, prior=minimum, t_max=None, gap=gap, sigma=0,
-            reliable=len(reliable), top=0)
+        stat = frappe._dict(t_min=minimum, prior=minimum, t_max=cfg.max_share * minimum, gap=gap,
+            sigma=0, reliable=len(reliable), top=0)
         if len(reliable) >= MIN_TOP_ITEMS:
             reliable.sort(key=lambda v: flt(v.rol_value), reverse=True)
             top = reliable[:max(MIN_TOP_ITEMS, int(math.ceil(len(reliable) * TOP_SHARE)))]
             values = [measured[v.name].flow + gap for v in top]
-            stat.update(dict(prior=max(statistics.median(values), FLOOR_SHARE * minimum),
-                t_max=max(percentile(values, 0.9), minimum), top=len(top),
+            stat.update(dict(prior=max(statistics.median(values), cfg.min_share * minimum),
+                top=len(top),
                 sigma=statistics.median([max(flt(measured[v.name].p90) - flt(measured[v.name].p50), 0)
                     / Z_P90 for v in top])))
         stats[template] = stat
@@ -186,17 +195,27 @@ def summarize(measure, delays):
     return measure
 
 
-def measure_items(items, to_date, max_days, with_detail=False):
+def measure_items(items, to_date, cfg, with_detail=False):
     """
-    Returns {item: measurement} for manufactured and purchased items
+    Returns {item: measurement} for manufactured and purchased items. Manufactured lots count up
+    to Max Days for a Lot in Lead Time, purchase lots up to Max Days for a Purchase Lot. An item
+    that is both manufactured and purchased gets the measurement with more qty for each month of
+    its window: the way most of its stock comes in.
     """
     items = list(items)
     manuf = [itm.name for itm in items if itm.include_item_in_manufacturing == 1]
-    purchase = [itm.name for itm in items
-        if itm.include_item_in_manufacturing != 1 and itm.is_purchase_item == 1]
-    measured = get_manuf_measurements(manuf, to_date, max_days, with_detail)
-    measured.update(get_purchase_measurements(purchase, to_date, max_days, with_detail))
+    purchase = [itm.name for itm in items if itm.is_purchase_item == 1]
+    measured = get_manuf_measurements(manuf, to_date, cfg.max_days, with_detail)
+    bought = get_purchase_measurements(purchase, to_date, cfg.purchase_max_days, with_detail)
+    for name, measure in bought.items():
+        made = measured.get(name)
+        if not made or get_monthly_qty(measure) > get_monthly_qty(made):
+            measured[name] = measure
     return measured
+
+
+def get_monthly_qty(measure):
+    return flt(measure.qty) / (measure.window or 1)
 
 
 def get_manuf_measurements(item_names, to_date, max_days, with_detail=False):
@@ -241,7 +260,8 @@ def measure_flow(cards, start_op, end_op, gap_op, to_date, max_days, with_detail
         if len(start) >= MIN_LOTS and len(end) >= MIN_LOTS:
             break
     measure = frappe._dict(based_on="Process Job Card", window=months, lots=min(len(start), len(end)),
-        start_op=start_op, end_op=end_op, gap_op=gap_op, flow=None, gap=None, reliable=False, rows=[])
+        start_op=start_op, end_op=end_op, gap_op=gap_op, flow=None, gap=None, reliable=False, rows=[],
+        qty=sum(qty for _dt, qty in end))
     delays = get_flow_delays(start, end, max_days)
     summarize(measure, delays)
     measure.reliable = bool(delays) and measure.flow > BULK_ENTRY_DAYS
@@ -258,9 +278,9 @@ def measure_flow(cards, start_op, end_op, gap_op, to_date, max_days, with_detail
 
 def get_purchase_measurements(item_names, to_date, max_days, with_detail=False):
     """
-    Returns {item: measurement} from the Purchase Order lines of the items: each line is a lot
-    and its days run from the first version of the Purchase Order to the receipt of 90% of the
-    received qty
+    Returns {item: measurement} from the Purchase Order lines of the items: each line is a lot.
+    Each receipt of a line counts with its qty, and its days run from the first version of the
+    Purchase Order to the receipt. A line received in 3 parts gives 3 values.
     """
     measured = {}
     from_date = add_months(to_date, -max(LEAD_TIME_WINDOWS))
@@ -273,13 +293,12 @@ def get_purchase_measurements(item_names, to_date, max_days, with_detail=False):
         lots_by_item = {}
         for row in po_rows:
             start = getdate(base_creation.get(row.trans_name) or row.creation)
-            received = get_received_date(grn_by_pod.get(row.po_detail, []))
-            if not received:
-                continue
-            days = min(max((getdate(received) - start).days + 1, 1), max_days)
-            lots_by_item.setdefault(row.item_code, []).append(frappe._dict(
-                po=row.trans_name, po_date=row.transaction_date, start_date=start,
-                end_date=received, qty=row.received_qty, days=days))
+            receipts = [frappe._dict(po=row.trans_name, po_date=row.transaction_date,
+                start_date=start, end_date=grn.sub_trans_date, qty=flt(grn.sub_trans_qty),
+                days=min(max((getdate(grn.sub_trans_date) - start).days + 1, 1), max_days))
+                for grn in grn_by_pod.get(row.po_detail, []) if flt(grn.sub_trans_qty) > 0]
+            if receipts:
+                lots_by_item.setdefault(row.item_code, []).append(receipts)
         for item, lots in lots_by_item.items():
             measured[item] = measure_lots(lots, to_date, with_detail)
     return measured
@@ -287,29 +306,45 @@ def get_purchase_measurements(item_names, to_date, max_days, with_detail=False):
 
 def measure_lots(lots, to_date, with_detail=False):
     """
-    Returns the measurement of the purchase lots of an item in the first window with MIN_LOTS lots
+    Returns the measurement of the purchase lots of an item in the first window with MIN_LOTS lots.
+    lots are the Purchase Order lines, each a list of its receipts. Each receipt counts by its
+    qty: a sample of 1 piece received in a day does not pull the lead time of the lots of hundreds
+    down.
     """
     for months in LEAD_TIME_WINDOWS:
         from_date = add_months(to_date, -months)
-        in_window = [lot for lot in lots if getdate(lot.po_date) >= from_date]
+        in_window = [lot for lot in lots if getdate(lot[0].po_date) >= from_date]
         if len(in_window) >= MIN_LOTS:
             break
+    receipts = [receipt for lot in in_window for receipt in lot]
     measure = frappe._dict(based_on="Purchase Order", window=months, lots=len(in_window), flow=None,
-        gap=None, reliable=bool(in_window), rows=in_window if with_detail else [])
-    return summarize(measure, [lot.days for lot in in_window])
+        gap=None, reliable=bool(in_window), rows=receipts if with_detail else [],
+        qty=sum(receipt.qty for receipt in receipts))
+    if receipts:
+        measure.update(get_weighted_days([(receipt.days, receipt.qty) for receipt in receipts]))
+    return measure
 
 
-def get_received_date(grns):
+def get_weighted_days(days_and_weights):
     """
-    Returns the date when RECEIVED_SHARE of the qty of the GRN rows (in date order) is received
+    Returns dict(flow, p50, p90) of [(days, weight)]: the weighted mean and percentiles. Without
+    any weight, each lot counts once.
     """
-    total = sum(flt(grn.sub_trans_qty) for grn in grns)
-    cum = 0
-    for grn in grns:
-        cum += flt(grn.sub_trans_qty)
-        if total > 0 and cum >= RECEIVED_SHARE * total:
-            return grn.sub_trans_date
-    return None
+    if sum(weight for _days, weight in days_and_weights) <= 0:
+        days_and_weights = [(days, 1) for days, _weight in days_and_weights]
+    total = sum(weight for _days, weight in days_and_weights)
+    ranked = sorted(days_and_weights)
+
+    def weighted_percentile(share):
+        cum = 0
+        for days, weight in ranked:
+            cum += weight
+            if cum >= share * total:
+                return days
+        return ranked[-1][0]
+
+    return dict(flow=sum(days * weight for days, weight in ranked) / total,
+        p50=weighted_percentile(0.5), p90=weighted_percentile(0.9))
 
 
 def get_lead_time_items(item_names):

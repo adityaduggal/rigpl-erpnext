@@ -18,9 +18,10 @@ def enqueue_job():
 
 def execute():
     """
-    Sets the Lead Time Days of all enabled variants which are not made to order, with the method of
-    docs/user/reorder_level.md. To check the changes first, use the review workbook of
-    auto_reorder.execute(dry_run=1), which has the lead times and the ROL.
+    Sets only the Lead Time Days of all enabled variants which are not made to order, with the
+    method of docs/user/reorder_level.md. The quarterly job auto_reorder.execute sets the lead
+    times and then the ROL: run this only to update the lead times alone. To check the changes
+    first, use the review workbook of auto_reorder.execute(dry_run=1).
     """
     st_time = time.time()
     old_lead_times = get_review_items()

@@ -144,14 +144,6 @@ The weight of the Age Factor in the rating points. The Age Factor is the time si
 
 The scheduled job makes a Process Sheet when the quantity to manufacture x Valuation Rate is this value or more. Below it, the job makes a Process Sheet only if the open Sales Orders need more than the stock and the production in progress. Empty means 10,000.
 
-## Reorder Level: ROL Multiplier
-
-Pairs of `multiplier:value`, separated by commas, for example `5:1000, 2.5:2000, 2:2500`. If Re Order Level x Valuation Rate is not above the largest value, the system multiplies the Re Order Level by the multiplier of the pair with the largest value. Above the largest value, the Re Order Level does not change. The other pairs have no effect. Empty means the example.
-
-## Reorder Level: Base ROL Multiplier
-
-The quantity to manufacture covers the calculated Re Order Level x this number x (lead time in days / 30). Empty or `0` means 1.
-
 ## Reorder Level: Max Months for Manufacturing Qty
 
 The maximum quantity to manufacture uses this number of times the quantity of **Base ROL Multiplier**. Empty or `0` means 3.
@@ -159,26 +151,6 @@ The maximum quantity to manufacture uses this number of times the quantity of **
 ## Reorder Level: Max Value Over Max Qty Allowed
 
 A Process Sheet can be above its maximum quantity only up to this value (excess quantity x Valuation Rate). Above it, the Process Sheet needs **Bypass all Qty Checks**. The check does not apply to items with a Valuation Rate of 1 or less.
-
-## Reorder Level: Minimum ROL Value
-
-A Re Order Level whose value (quantity x Valuation Rate) is not above this amount becomes 0, for items with a Valuation Rate. It also sets the smallest Re Order Quantity. Empty means 10,000. **ROL Value Percentages** must have a pair with this value.
-
-## Reorder Level: Max ROL Fluctuation
-
-The largest change in the value of a Re Order Level in one update. Empty means 1,00,000. No pair of **ROL Value Percentages** can give a larger change at its own value.
-
-## Reorder Level: ROL Value Percentages
-
-Pairs of `value:percent`, separated by commas. For an item with a Valuation Rate, the Re Order Level can change by the percent of the pair with the largest value that is not above its present Re Order Level value. Below all values, the change is 100%. A percent cannot be above 100.
-
-## Reorder Level: ROL Qty Percentages
-
-Pairs of `quantity:percent`, separated by commas. The same limit as **ROL Value Percentages**, by quantity, for items with no Valuation Rate. Pairs for the quantities `0` and `1` are needed.
-
-## Reorder Level: ROL Calculation
-
-Periods in months, separated by commas, for example `12,18,24`. They apply to items that are not sold, whose Re Order Level comes from purchases or consumption. Empty means `12,18,24,30,36`. The website sales rank uses the shortest period.
 
 ## Lead Time and ROL: Default Lead Time Days
 
@@ -188,9 +160,47 @@ The lead time of a variant whose template has Lead Time Days 0. The Lead Time Da
 
 The weight k of the template lead time. An item with n lots gets (n x measured + k x template) / (n + k). A higher value pulls the items with few lots closer to the template. Empty or `0` means 5.
 
+Suggested values:
+
+- 3: for templates whose variants have very different lead times. 3 lots weigh as much as the template.
+- 5: the default, a balance.
+- 10: the items stay close to the template until they have many lots.
+
 ## Lead Time and ROL: Max Days for a Lot in Lead Time
 
 A lot counts in the lead time for at most this many days. A longer wait is a lot that waited for planning or was moved to other items. Empty or `0` means 60.
+
+## Lead Time and ROL: Max Days for a Purchase Lot
+
+A purchase lot (a Purchase Order line) counts in the lead time for at most this many days. Empty or `0` means 180.
+
+## Lead Time and ROL: Lead Time Min % of Template
+
+No variant gets a lead time below this percentage of the Lead Time Days of its template. Empty or `0` means 80.
+
+## Lead Time and ROL: Lead Time Max % over Template
+
+A manufactured variant gets a lead time of at most the Lead Time Days of its template plus this percentage. With 50, a template of 30 days allows 45 days. Purchased items have no maximum, because the production cycle of the supplier differs from item to item. Empty or `0` means 50.
+
+## Lead Time and ROL: ROL Calculation
+
+Periods in months, separated by commas, for example `12,18,24`. The website sales rank uses the shortest period. The Re Order Level no longer uses them.
+
+## Lead Time and ROL: Minimum ROL Value
+
+A Re Order Level whose value (quantity x Valuation Rate) is not above this amount becomes 0, for items with a Valuation Rate. It also sets the smallest Re Order Quantity. Empty means 10,000. **ROL Value Percentages** must have a pair with this value.
+
+## Lead Time and ROL: Max ROL Fluctuation
+
+The largest change in the value of a Re Order Level in one update. Empty means 1,00,000. No pair of **ROL Value Percentages** can give a larger change at its own value.
+
+## Lead Time and ROL: ROL Value Percentages
+
+Pairs of `value:percent`, separated by commas. For an item with a Valuation Rate, the Re Order Level can change by the percent of the pair with the largest value that is not above its present Re Order Level value. Below all values, the change is 100%. A percent cannot be above 100.
+
+## Lead Time and ROL: ROL Qty Percentages
+
+Pairs of `quantity:percent`, separated by commas. The same limit as **ROL Value Percentages**, by quantity, for items with no Valuation Rate. Pairs for the quantities `0` and `1` are needed.
 
 ## Lead Time and ROL: ROL Service Levels
 
@@ -203,6 +213,18 @@ An order or conversion line above the median plus this many robust deviations (1
 ## Lead Time and ROL: ROL Dead Band %
 
 The ROL does not change when the new ROL is within this percentage of the existing ROL. Empty or `0` means 10.
+
+## Lead Time and ROL: ROL Customer Divisors
+
+Pairs of `customers:divisor`, for example `1:0, 2:2, 3:1.5`. The order demand of a sales item with this number of customers in 12 months is divided by the divisor. `0` leaves the orders out. An item with more customers uses all its orders. Empty means `1:0, 2:2, 3:1.5`.
+
+## Lead Time and ROL: ROL Multiplier
+
+Pairs of `multiplier:value`, separated by commas, for example `5:1000, 2.5:2000, 2:2500`. If Re Order Level x Valuation Rate is not above the largest value, the system multiplies the Re Order Level by the multiplier of the pair with the largest value. Above the largest value, the Re Order Level does not change. The other pairs have no effect. Empty means the example.
+
+## Lead Time and ROL: Base ROL Multiplier
+
+The quantity to manufacture covers the calculated Re Order Level x this number x (lead time in days / 30). Empty or `0` means 1.
 
 ## Website: Website Stock Cap
 

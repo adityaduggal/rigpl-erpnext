@@ -6,7 +6,7 @@
   - `process_sheet_update`: batched reads, writes only what changed;
   - `create_new_job_cards`: short closes Job Cards of delivered or closed Sales Orders, and deletes Job Cards without a Sales Order that still have a zero qty. One batched Sales Order read;
   - `update_job_card_status`;
-  - `auto_calculate_lead_times` (quarterly): flow time from job cards or PO to GRN, shrunk toward the template (`lead_time_utils.get_items_lead_time`).
+  - `auto_reorder.execute` (quarterly) saves the lead times first (flow time from job cards, or PO to GRN weighted by qty, shrunk toward the template: `lead_time_utils.get_items_lead_time`), then the ROL. `auto_calculate_lead_times.execute` sets only lead times, for manual runs.
   - `utils/flow_utils.py`: Little's law and cumulative flow time for any start/end events (job cards, PO to GRN, SO to DN). Reuse it, do not copy the math.
   - `auto_reorder` (ROL, quarterly). Sales items: orders plus conversions, MAD cap, ADI/CV² pattern, ABC x XYZ service level (`stock_utils.get_sales_rol`). Rare sales items get ROL 0.
   - Review: `auto_reorder.execute(dry_run=1)` writes `lead_time_rol_review.xlsx` (sheets Instructions and Items, lead time and ROL per item) in the site folder. `apply_preview=1` saves the reviewed rows: lead times, then ROL. User guide: `rigpl_erpnext/docs/user/reorder_level.md`.

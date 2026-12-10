@@ -13,25 +13,29 @@
   "rm_excess_percent",
   "rm_max_qty_difference_percent",
   "rm_max_difference_value",
-  "rol_multiplier",
-  "rol_value_percentages",
-  "rol_qty_percentages",
   "cb1",
   "auto_process_sheet_value",
-  "rol_calculation",
-  "minimum_rol_value",
-  "max_rol_fluctuation",
-  "base_rol_multiplier",
   "max_months_for_manufacturing_qty",
   "max_value_over_max_qty_allowed",
   "sb_lead_time_rol",
   "default_lead_time_days",
   "lead_time_prior_weight",
   "lead_time_max_lot_days",
+  "lead_time_max_purchase_lot_days",
+  "lead_time_min_percent",
+  "lead_time_max_over_percent",
+  "rol_calculation",
+  "minimum_rol_value",
+  "max_rol_fluctuation",
+  "rol_value_percentages",
+  "rol_qty_percentages",
   "cb_lead_time_rol",
   "rol_service_levels",
   "big_order_mad_multiple",
   "rol_dead_band_percent",
+  "rol_customer_divisors",
+  "rol_multiplier",
+  "base_rol_multiplier",
   "sb2",
   "years_to_consider",
   "minimum_first_order",
@@ -134,6 +138,161 @@
    "label": "RM Max Difference Value"
   },
   {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "10000",
+   "description": "Total Value of Manufactured Items for which Process Sheet would be Automatically Created\nValue = Qty * Valuation Rate",
+   "fieldname": "auto_process_sheet_value",
+   "fieldtype": "Currency",
+   "label": "Auto Process Sheet Value"
+  },
+  {
+   "default": "5",
+   "fieldname": "max_months_for_manufacturing_qty",
+   "fieldtype": "Int",
+   "label": "Max Months for Manufacturing Qty"
+  },
+  {
+   "default": "10000",
+   "fieldname": "max_value_over_max_qty_allowed",
+   "fieldtype": "Int",
+   "label": "Max Value Over Max Qty Allowed"
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "sb_lead_time_rol",
+   "fieldtype": "Section Break",
+   "label": "Lead Time and Re Order Level"
+  },
+  {
+   "default": "30",
+   "description": "Lead time of a variant whose template has no Lead Time Days. The Lead Time Days of a template is the minimum lead time of its variants: no variant goes below 90% of it.",
+   "fieldname": "default_lead_time_days",
+   "fieldtype": "Int",
+   "label": "Default Lead Time Days",
+   "non_negative": 1
+  },
+  {
+   "default": "5",
+   "description": "k in (n x measured + k x template) / (n + k), n = lots of the item. Suggested 3 to 10. 3: 3 lots weigh as much as the template, for templates whose variants differ a lot. 5 (default): balanced. 10: items stay close to the template. Empty or 0 means 5.",
+   "fieldname": "lead_time_prior_weight",
+   "fieldtype": "Float",
+   "label": "Lead Time Template Weight",
+   "non_negative": 1
+  },
+  {
+   "default": "60",
+   "description": "A lot counts up to this many days in the lead time. Longer waits are lots that waited for planning or were moved to other items.",
+   "fieldname": "lead_time_max_lot_days",
+   "fieldtype": "Int",
+   "label": "Max Days for a Lot in Lead Time",
+   "non_negative": 1
+  },
+  {
+   "default": "180",
+   "description": "A purchase lot (Purchase Order line) counts in the lead time for at most this many days. Empty or 0 means 180.",
+   "fieldname": "lead_time_max_purchase_lot_days",
+   "fieldtype": "Int",
+   "label": "Max Days for a Purchase Lot",
+   "non_negative": 1
+  },
+  {
+   "default": "80",
+   "description": "No variant gets a lead time below this % of the Lead Time Days of its template. Empty or 0 means 80.",
+   "fieldname": "lead_time_min_percent",
+   "fieldtype": "Percent",
+   "label": "Lead Time Min % of Template",
+   "non_negative": 1
+  },
+  {
+   "default": "50",
+   "description": "A manufactured variant gets a lead time of at most the Lead Time Days of its template plus this %. With 50, a template of 30 days allows 45. Purchased items have no maximum. Empty or 0 means 50.",
+   "fieldname": "lead_time_max_over_percent",
+   "fieldtype": "Percent",
+   "label": "Lead Time Max % over Template",
+   "non_negative": 1
+  },
+  {
+   "description": "Periods in months, for example 12,18,24. The website sales rank uses the shortest. The ROL no longer uses them.",
+   "fieldname": "rol_calculation",
+   "fieldtype": "Data",
+   "label": "ROL Calculation"
+  },
+  {
+   "default": "10000",
+   "fieldname": "minimum_rol_value",
+   "fieldtype": "Currency",
+   "label": "Minimum ROL Value",
+   "description": "A ROL whose value (qty x Valuation Rate) is not above this becomes 0. It also sets the smallest ROQ. ROL Value Percentages needs a pair with this value."
+  },
+  {
+   "default": "100000",
+   "fieldname": "max_rol_fluctuation",
+   "fieldtype": "Currency",
+   "label": "Max ROL Fluctuation",
+   "description": "The largest change in the value of a ROL in one update."
+  },
+  {
+   "fieldname": "rol_value_percentages",
+   "fieldtype": "Data",
+   "label": "ROL Value Percentages",
+   "description": "value:percent pairs. The ROL can change by the percent of the pair with the largest value not above its present ROL value."
+  },
+  {
+   "fieldname": "rol_qty_percentages",
+   "fieldtype": "Data",
+   "label": "ROL Qty Percentages",
+   "description": "quantity:percent pairs. The same limit by quantity, for items without a Valuation Rate. Pairs for 0 and 1 are needed."
+  },
+  {
+   "fieldname": "cb_lead_time_rol",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "AX:97, AY:95, AZ:93, BX:95, BY:93, BZ:90, CX:92, CY:90, CZ:85",
+   "description": "Service level % for each class of a sales item. A, B and C is the value of its demand in 12 months (top 80%, next 15%, last 5% of all items). X, Y and Z is its demand pattern (X smooth, Y erratic or intermittent, Z lumpy).",
+   "fieldname": "rol_service_levels",
+   "fieldtype": "Data",
+   "label": "ROL Service Levels"
+  },
+  {
+   "default": "3",
+   "description": "An order or conversion above the median plus this many robust deviations (1.4826 x MAD) is a big order. Its qty counts only up to that limit.",
+   "fieldname": "big_order_mad_multiple",
+   "fieldtype": "Float",
+   "label": "Big Order Limit (Deviations)",
+   "non_negative": 1
+  },
+  {
+   "default": "10",
+   "description": "The ROL does not change when the new ROL is within this percentage of the existing ROL.",
+   "fieldname": "rol_dead_band_percent",
+   "fieldtype": "Percent",
+   "label": "ROL Dead Band %",
+   "non_negative": 1
+  },
+  {
+   "default": "1:0, 2:2, 3:1.5",
+   "description": "Customers:Divisor, for the customers of a sales item in 12 months. Its order demand is divided by the divisor, so that the stock does not go dead when a customer stops buying. 0 leaves the orders out. Items with more customers use all orders.",
+   "fieldname": "rol_customer_divisors",
+   "fieldtype": "Data",
+   "label": "ROL Customer Divisors"
+  },
+  {
+   "fieldname": "rol_multiplier",
+   "fieldtype": "Data",
+   "label": "ROL Multiplier",
+   "description": "multiplier:value pairs for the quantity to manufacture. A ROL whose value is not above the largest value is multiplied by the multiplier of that pair."
+  },
+  {
+   "fieldname": "base_rol_multiplier",
+   "fieldtype": "Float",
+   "label": "Base ROL Multiplier",
+   "description": "The quantity to manufacture covers the multiplied ROL x this number x (lead time days / 30)."
+  },
+  {
    "collapsible": 1,
    "fieldname": "sb2",
    "fieldtype": "Section Break",
@@ -152,12 +311,10 @@
    "label": "Minimum First Order"
   },
   {
-   "fieldname": "cb1",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "cb2",
-   "fieldtype": "Column Break"
+   "default": "1",
+   "fieldname": "minimum_orders_per_month",
+   "fieldtype": "Int",
+   "label": "Minimum Orders Per Month"
   },
   {
    "default": "1",
@@ -166,25 +323,16 @@
    "label": "Rating Divisor"
   },
   {
-   "default": "1",
-   "fieldname": "minimum_orders_per_month",
-   "fieldtype": "Int",
-   "label": "Minimum Orders Per Month"
+   "fieldname": "default_payment_terms",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Default Payment Terms for Zero Sales Rating",
+   "options": "Payment Terms Template",
+   "reqd": 1
   },
   {
-   "fieldname": "sales_weightage",
-   "fieldtype": "Percent",
-   "label": "Sales Weightage"
-  },
-  {
-   "fieldname": "payment_weightage",
-   "fieldtype": "Percent",
-   "label": "Payment Weightage"
-  },
-  {
-   "fieldname": "age_weightage",
-   "fieldtype": "Percent",
-   "label": "Age Weightage"
+   "fieldname": "cb2",
+   "fieldtype": "Column Break"
   },
   {
    "fieldname": "base_annual_sales",
@@ -207,69 +355,19 @@
    "mandatory_depends_on": "eval:doc.base_sales_from_company_sales"
   },
   {
-   "default": "10000",
-   "description": "Total Value of Manufactured Items for which Process Sheet would be Automatically Created\nValue = Qty * Valuation Rate",
-   "fieldname": "auto_process_sheet_value",
-   "fieldtype": "Currency",
-   "label": "Auto Process Sheet Value"
+   "fieldname": "sales_weightage",
+   "fieldtype": "Percent",
+   "label": "Sales Weightage"
   },
   {
-   "fieldname": "rol_multiplier",
-   "fieldtype": "Data",
-   "label": "ROL Multiplier"
+   "fieldname": "payment_weightage",
+   "fieldtype": "Percent",
+   "label": "Payment Weightage"
   },
   {
-   "fieldname": "base_rol_multiplier",
-   "fieldtype": "Float",
-   "label": "Base ROL Multiplier"
-  },
-  {
-   "default": "10000",
-   "fieldname": "minimum_rol_value",
-   "fieldtype": "Currency",
-   "label": "Minimum ROL Value"
-  },
-  {
-   "default": "100000",
-   "fieldname": "max_rol_fluctuation",
-   "fieldtype": "Currency",
-   "label": "Max ROL Fluctuation"
-  },
-  {
-   "fieldname": "rol_value_percentages",
-   "fieldtype": "Data",
-   "label": "ROL Value Percentages"
-  },
-  {
-   "fieldname": "rol_qty_percentages",
-   "fieldtype": "Data",
-   "label": "ROL Qty Percentages"
-  },
-  {
-   "default": "5",
-   "fieldname": "max_months_for_manufacturing_qty",
-   "fieldtype": "Int",
-   "label": "Max Months for Manufacturing Qty"
-  },
-  {
-   "default": "10000",
-   "fieldname": "max_value_over_max_qty_allowed",
-   "fieldtype": "Int",
-   "label": "Max Value Over Max Qty Allowed"
-  },
-  {
-   "description": "Enter Numbers separated by comma only",
-   "fieldname": "rol_calculation",
-   "fieldtype": "Data",
-   "label": "ROL Calculation"
-  },
-  {
-   "fieldname": "default_payment_terms",
-   "fieldtype": "Link",
-   "in_list_view": 1,
-   "label": "Default Payment Terms for Zero Sales Rating",
-   "options": "Payment Terms Template",
-   "reqd": 1
+   "fieldname": "age_weightage",
+   "fieldtype": "Percent",
+   "label": "Age Weightage"
   },
   {
    "collapsible": 1,
@@ -283,6 +381,14 @@
    "fieldname": "website_stock_cap",
    "fieldtype": "Int",
    "label": "Website Stock Cap",
+   "non_negative": 1
+  },
+  {
+   "default": "75",
+   "description": "The maximum number of characters in a website route, for example carbide/jobber-drills/c0gj-jobber-solid-carbide-drills-metric/cr0agbe00md1. Empty: 75. A template name in the route is cut to fit. A change applies on the next save of an Item Group.",
+   "fieldname": "website_route_max_length",
+   "fieldtype": "Int",
+   "label": "Website Route Max Length",
    "non_negative": 1
   },
   {
@@ -301,14 +407,6 @@
    "fieldname": "website_zero_stock_label",
    "fieldtype": "Data",
    "label": "Website Zero Stock Label"
-  },
-  {
-   "default": "75",
-   "description": "The maximum number of characters in a website route, for example carbide/jobber-drills/c0gj-jobber-solid-carbide-drills-metric/cr0agbe00md1. Empty: 75. A template name in the route is cut to fit. A change applies on the next save of an Item Group.",
-   "fieldname": "website_route_max_length",
-   "fieldtype": "Int",
-   "label": "Website Route Max Length",
-   "non_negative": 1
   },
   {
    "default": "2",
@@ -444,67 +542,10 @@
    "fieldtype": "Select",
    "label": "Department Approvers",
    "options": "Leave, Expense and Shift Same\nLeave and Shift Same, Expense Different\nAll Different"
-  },
-  {
-   "collapsible": 1,
-   "fieldname": "sb_lead_time_rol",
-   "fieldtype": "Section Break",
-   "label": "Lead Time and Re Order Level"
-  },
-  {
-   "default": "30",
-   "description": "Lead time of a variant whose template has no Lead Time Days. The Lead Time Days of a template is the minimum lead time of its variants: no variant goes below 90% of it.",
-   "fieldname": "default_lead_time_days",
-   "fieldtype": "Int",
-   "label": "Default Lead Time Days",
-   "non_negative": 1
-  },
-  {
-   "default": "5",
-   "description": "Weight (k) of the template lead time against the lead time measured for an item. An item with n lots gets (n x measured + k x template) / (n + k). A higher k pulls items with little data closer to the template.",
-   "fieldname": "lead_time_prior_weight",
-   "fieldtype": "Float",
-   "label": "Lead Time Template Weight",
-   "non_negative": 1
-  },
-  {
-   "default": "60",
-   "description": "A lot counts up to this many days in the lead time. Longer waits are lots that waited for planning or were moved to other items.",
-   "fieldname": "lead_time_max_lot_days",
-   "fieldtype": "Int",
-   "label": "Max Days for a Lot in Lead Time",
-   "non_negative": 1
-  },
-  {
-   "fieldname": "cb_lead_time_rol",
-   "fieldtype": "Column Break"
-  },
-  {
-   "default": "AX:97, AY:95, AZ:93, BX:95, BY:93, BZ:90, CX:92, CY:90, CZ:85",
-   "description": "Service level % for each class of a sales item. A, B and C is the value of its demand in 12 months (top 80%, next 15%, last 5% of all items). X, Y and Z is its demand pattern (X smooth, Y erratic or intermittent, Z lumpy).",
-   "fieldname": "rol_service_levels",
-   "fieldtype": "Data",
-   "label": "ROL Service Levels"
-  },
-  {
-   "default": "3",
-   "description": "An order or conversion above the median plus this many robust deviations (1.4826 x MAD) is a big order. Its qty counts only up to that limit.",
-   "fieldname": "big_order_mad_multiple",
-   "fieldtype": "Float",
-   "label": "Big Order Limit (Deviations)",
-   "non_negative": 1
-  },
-  {
-   "default": "10",
-   "description": "The ROL does not change when the new ROL is within this percentage of the existing ROL.",
-   "fieldname": "rol_dead_band_percent",
-   "fieldtype": "Percent",
-   "label": "ROL Dead Band %",
-   "non_negative": 1
   }
  ],
  "issingle": 1,
- "modified": "2026-12-11 12:00:00.000000",
+ "modified": "2026-12-11 20:00:00.000000",
  "modified_by": "Administrator",
  "module": "RIGPL ERPNext",
  "name": "RIGPL Settings",
