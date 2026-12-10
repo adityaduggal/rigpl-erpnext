@@ -626,10 +626,14 @@ class TestUserGuide(FrappeTestCase):
         self.assertEqual((one.count("</details>"), three.count("</details>")), (2, 1))
 
     def test_settings_guide_has_each_field(self):
+        # One collapsed section for each section of the form, with one for each field inside it
         html = get_user_guide("rigpl_settings")
-        layout = ("Section Break", "Column Break")
-        missing = [d.label for d in frappe.get_meta("RIGPL Settings").fields
-            if d.fieldtype not in layout and ": {0}</b>".format(escape_html(d.label)) not in html]
+        fields = frappe.get_meta("RIGPL Settings").fields
+        sections = [d.label for d in fields if d.fieldtype == "Section Break"]
+        missing = [label for label in sections
+            if "<details><summary><b>{0}</b>".format(escape_html(label)) not in html]
+        missing += [d.label for d in fields if d.fieldtype not in ("Section Break", "Column Break")
+            and '<details class="ml-3"><summary><b>{0}</b>'.format(escape_html(d.label)) not in html]
         self.assertEqual(missing, [])
 
 
