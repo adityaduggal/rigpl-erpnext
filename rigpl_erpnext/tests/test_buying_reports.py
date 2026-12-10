@@ -92,20 +92,20 @@ class TestPendingPurchaseOrders(ReportTestCase):
         self.assertEqual([(row[0], row[4], row[6], row[7], row[8], row[11], row[12]) for row in data],
             [(po, ITEM, 6, 10, 1, 2, "_Test RIGPL O'JC")])
 
-    def test_urgency_uses_calculated_rol(self):
+    def test_urgency_uses_the_rol(self):
         insert_purchase_item(ITEM, "6")
         insert_reorder(ITEM, 10)
         po = insert_po(ITEM, 10)
         insert_po(ITEM, 10, date="2026-02-10")
         qty = get_quantities_for_items([frappe.get_doc("Item", ITEM)])[ITEM]
-        self.assertGreater(qty.calculated_rol, 0)
+        self.assertGreater(qty.re_order_level, 0)
 
         data = self.assert_queries(4, lambda: pending_purchase_orders.execute(frappe._dict(subcontracting=0,
             date="2026-01-31", bm=BM, supplier=SUPPLIER))[1])
 
-        # The old report read calculated_rol from the PO row, so Min Qty was always empty here
+        # The old report read the ROL from the PO row, so Min Qty was always empty here
         self.assertEqual([row[0] for row in data], [po])
-        self.assertEqual(data[0][11:], ["Needed in Next 15~30 Days", auto_round_up(qty.calculated_rol)])
+        self.assertEqual(data[0][11:], ["Needed in Next 15~30 Days", auto_round_up(qty.re_order_level)])
 
 
 RM_WH = "_Test RIGPL O'RM WH"

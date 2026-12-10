@@ -95,7 +95,7 @@ def get_item_quantities(items):
 
 def get_urgency(row, qd):
     """(urgency, shortfall) of a PO row from the stock of its item"""
-    calc_rol = flt(qd.calculated_rol)
+    calc_rol = flt(qd.re_order_level)
     cur_stk = flt(qd.raw_material_qty) + flt(qd.dead_qty) + flt(qd.finished_qty) + flt(qd.wip_qty) - \
         flt(qd.on_so) - flt(qd.reserved_for_prd)
     months = cur_stk / (calc_rol + 1)

@@ -22,12 +22,14 @@ from rigpl_erpnext.utils.stock_utils import (
     compute_rol_for_items,
     get_abc_class,
     get_demand_pattern,
+    get_demand_rol,
     get_empirical_lead_time_demand,
     get_existing_rol_for_item,
     get_other_rol,
     get_sales_rol,
     limit_rol_change,
     round_roq,
+    round_to_min_order_qty,
 )
 
 # The quotes would break the old '%s' queries
@@ -306,6 +308,34 @@ class TestLeadTimeSource(FrappeTestCase):
 
 
 class TestDemandStatistics(FrappeTestCase):
+    def test_roq_is_a_multiple_of_the_min_order_qty(self):
+        self.assertEqual(round_to_min_order_qty(900, 400), 1200)
+        self.assertEqual(round_to_min_order_qty(800, 400), 800)
+        self.assertEqual(round_to_min_order_qty(900, 0), 900)
+        self.assertEqual(round_to_min_order_qty(0, 400), 0)
+
+    def test_lead_time_spread_is_capped(self):
+        # 52 weekly orders of 70: the window would be 26 + 1.645 x 30 = 75 days without the cap
+        lines = [(add_days(TO_DATE, -7 * (i + 1)), 70) for i in range(52)]
+        itm = frappe._dict(name=ITEM, valuation_rate=10, lead_time_days=26)
+        cfg = frappe._dict(service_levels={"CX": 95}, spread_share=0.5)
+        res = get_demand_rol(itm, lines, add_days(TO_DATE, -364), TO_DATE,
+            frappe._dict(sigma=30), NO_ABC, cfg)
+        self.assertTrue(res.spread_capped)
+        self.assertAlmostEqual(res.z * res.sigma_l, 13)
+        self.assertEqual(res.measured_sigma_l, 30)
+
+    def test_item_safety_stock_replaces_the_safety_part(self):
+        # 52 weekly orders of 70 are 10 a day: 260 in a lead time of 26 days
+        lines = [(add_days(TO_DATE, -7 * (i + 1)), 70) for i in range(52)]
+        itm = frappe._dict(name=ITEM, valuation_rate=10, lead_time_days=26, safety_stock=80)
+        cfg = frappe._dict(service_levels={"CX": 95}, spread_share=0.5)
+        res = get_demand_rol(itm, lines, add_days(TO_DATE, -364), TO_DATE, None, NO_ABC, cfg)
+        self.assertAlmostEqual(res.rol, res.lead_time_demand + 80)
+        self.assertIn("Item Safety Stock 80", res.steps)
+        itm.safety_stock = 0
+        res = get_demand_rol(itm, lines, add_days(TO_DATE, -364), TO_DATE, None, NO_ABC, cfg)
+        self.assertAlmostEqual(res.rol, res.lead_time_demand + res.formula_safety)
     def test_big_order_is_capped_at_median_plus_robust_deviations(self):
         lines = [(date(2026, 1, day), qty) for day, qty in enumerate([10, 12, 8, 10, 11, 9, 500], 1)]
         capped = [qty for _dt, qty in cap_big_orders(lines, 3)]

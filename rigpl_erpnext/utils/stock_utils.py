@@ -8,7 +8,7 @@ import statistics
 from datetime import date
 import frappe
 from frappe.query_builder.functions import Count, IfNull, Max, Sum
-from frappe.utils import nowdate, nowtime, add_months, cint, cstr, flt, get_time, getdate, now
+from frappe.utils import nowdate, nowtime, add_months, cint, cstr, flt, fmt_money, get_time, getdate, now
 from pypika.terms import Case, Criterion, Tuple
 from .batch_write_utils import bulk_insert_rows, bulk_insert_versions, clear_document_cache
 from .item_attribute_utils import chunks
@@ -37,8 +37,8 @@ def available_to_sell(qty_dict):
 
 
 QTY_FIELDS = ("on_so", "on_po", "on_indent", "planned_qty", "reserved_for_prd", "finished_qty",
-    "wip_qty", "consumeable_qty", "raw_material_qty", "dead_qty", "rejected_qty", "calculated_rol",
-    "lead_time", "re_order_level")
+    "wip_qty", "consumeable_qty", "raw_material_qty", "dead_qty", "rejected_qty", "lead_time",
+    "re_order_level")
 
 
 def get_quantities_for_item(it_doc, so_item=None):
@@ -80,7 +80,6 @@ def get_quantities_for_items(items):
     with 2 queries for each chunk. `items` are rows or docs with name, made_to_order,
     valuation_rate and lead_time_days. A made to order item gets all quantities 0.
     """
-    multipliers = get_rol_multipliers()
     default_lead_time = get_default_lead_time()
     result = {}
     stock_items = {}
@@ -100,7 +99,6 @@ def get_quantities_for_items(items):
         qty_dict["re_order_level"] = rol
         qty_dict["valuation_rate"] = flt(it.valuation_rate)
         qty_dict["lead_time"] = flt(it.lead_time_days) if flt(it.lead_time_days) > 0 else default_lead_time
-        qty_dict["calculated_rol"] = get_calculated_rol(rol, qty_dict["valuation_rate"], multipliers)
         for bnd in bins_by_item.get(name, []):
             qty_dict["on_so"] += flt(bnd.reserved_qty)
             qty_dict["on_po"] += flt(bnd.ordered_qty)
@@ -155,36 +153,6 @@ def get_bin_qty_by_wh_type(items):
         .groupby(bn.item_code, wh.warehouse_type)
         .run(as_dict=True)
     )
-
-
-def get_rol_multipliers():
-    """
-    Returns the ROL multipliers of RIGPL Settings, sorted by value
-    """
-    rol_text = cstr(frappe.get_cached_value("RIGPL Settings", "RIGPL Settings", "rol_multiplier"))
-    rol_text = rol_text.split(",")
-    if not rol_text[0]:
-        # Default Multipliers
-        rol_text = ["5:1000", "2.5:2000", "2:2500"]
-    rol_multi = []
-    for d in rol_text:
-        d = d.split(":")
-        rol_multi.append({"multiplier": flt(d[0]), "value": flt(d[1])})
-    return sorted(rol_multi, key=lambda i: i["value"])
-
-
-def get_calculated_rol(rol, val_rate, multipliers=None):
-    if multipliers is None:
-        multipliers = get_rol_multipliers()
-    rol_val_rate_prod = rol * val_rate
-    multiplied = 0
-    for multi in multipliers:
-        if rol_val_rate_prod <= multi.get("value"):
-            calc_rol = multi.get("multiplier") * rol
-            multiplied = 1
-    if multiplied == 0:
-        calc_rol = rol
-    return calc_rol
 
 
 def auto_compute_rol_for_item(item_doc):
@@ -250,7 +218,8 @@ def get_rol_settings():
             customer_divisors[cint(key)] = flt(value)
     return frappe._dict(mad_multiple=flt(get("big_order_mad_multiple")) or 3,
         dead_band=flt(get("rol_dead_band_percent")) or 10, service_levels=service_levels,
-        customer_divisors=customer_divisors)
+        customer_divisors=customer_divisors,
+        spread_share=(flt(get("lead_time_spread_max_percent")) or 50) / 100)
 
 
 def compute_rol_for_items(items, to_date=None, order_lines=None, lead_times=None, abc_cuts=None,
@@ -347,14 +316,17 @@ def get_sales_rol(itm, order_lines, consumption_lines, to_date, lead=None, abc_c
     from_date = add_months(to_date, -months)
     # Orders and consumption are capped each with its own median: a consumption lot is often
     # much bigger than an order line
-    lines = cap_big_orders([(getdate(line.transaction_date), flt(line.stock_qty))
+    orders = get_capped_lines([(getdate(line.transaction_date), flt(line.stock_qty))
         for line in order_lines if getdate(line.transaction_date) >= from_date], cfg.mad_multiple)
-    lines = [(dt, qty / divisor) for dt, qty in lines] if divisor else []
-    lines += cap_big_orders([(getdate(dt), flt(qty)) for dt, qty, _ste in consumption_lines
+    consumption = get_capped_lines([(getdate(dt), flt(qty)) for dt, qty, _ste in consumption_lines
         if getdate(dt) >= from_date], cfg.mad_multiple)
+    lines = [(dt, qty / divisor) for dt, qty in orders.lines] if divisor else []
+    lines += consumption.lines
     res = get_demand_rol(itm, lines, from_date, to_date, lead, abc_cuts, cfg)
     res.basis = f"{class_name} {orders_text}, {res.steps}, {months} months Data"
-    res.months = months
+    res.update(dict(months=months, class_name=class_name, no_of_orders=no_of_orders,
+        no_of_customers=no_of_customers, no_of_con=no_of_con, divisor=divisor, orders=orders,
+        consumption=consumption))
     return res
 
 
@@ -384,11 +356,12 @@ def get_other_rol(itm, consumption_lines, receipt_lines, to_date, lead=None, abc
         return frappe._dict(rol=0, is_rare=True, basis=f"Rare {text}, no ROL")
     class_name, _min_entries, months = rol_class
     from_date = add_months(to_date, -months)
-    lines = cap_big_orders([(getdate(dt), flt(qty)) for dt, qty, _vch in src_lines
+    source_lines = get_capped_lines([(getdate(dt), flt(qty)) for dt, qty, _vch in src_lines
         if getdate(dt) >= from_date], cfg.mad_multiple)
-    res = get_demand_rol(itm, lines, from_date, to_date, lead, abc_cuts, cfg)
+    res = get_demand_rol(itm, source_lines.lines, from_date, to_date, lead, abc_cuts, cfg)
     res.basis = f"{class_name} {text}, {res.steps}, {months} months Data"
-    res.months = months
+    res.update(dict(months=months, class_name=class_name, source=source, no_of_con=no_of_con,
+        no_of_rec=no_of_rec, source_lines=source_lines))
     return res
 
 
@@ -398,35 +371,65 @@ def get_demand_rol(itm, lines, from_date, to_date, lead=None, abc_cuts=None, cfg
     of an item from from_date to to_date:
     1. The pattern (Smooth, Erratic, Intermittent, Lumpy) comes from the weekly demand, and the
        service level from the ABC class of the demand value and the pattern.
-    2. Smooth demand: ROL = d x L + z x sqrt(L x sd^2 + d^2 x sL^2). Other patterns: the service
+    2. The lead time variation sL is cut so that z x sL is at most Lead Time Spread Max % of the
+       lead time L.
+    3. Smooth demand: ROL = d x L + z x sqrt(L x sd^2 + d^2 x sL^2). Other patterns: the service
        level quantile of the real demand in all windows of L + z x sL days.
+    4. An item with a Safety Stock uses it for the safety part: ROL = d x L + Safety Stock.
     """
     cfg = cfg or get_rol_settings()
     year_ago = add_months(to_date, -12)
     daily = get_daily_series(lines, from_date, to_date)
     buckets = get_buckets(daily, ROL_BUCKET_DAYS)
+    adi, cv2 = get_pattern_stats(buckets)
     pattern = get_demand_pattern(buckets)
-    abc = get_abc_class(sum(qty for dt, qty in lines if dt >= year_ago) * flt(itm.valuation_rate),
-        abc_cuts)
-    service = cfg.service_levels.get(abc + XYZ_BY_PATTERN[pattern], DEFAULT_SERVICE_LEVEL) / 100
+    abc_value = sum(qty for dt, qty in lines if dt >= year_ago) * flt(itm.valuation_rate)
+    abc = get_abc_class(abc_value, abc_cuts)
+    service_key = abc + XYZ_BY_PATTERN[pattern]
+    service = cfg.service_levels.get(service_key, DEFAULT_SERVICE_LEVEL) / 100
     service = min(max(service, 0.5), 0.999)
     z = statistics.NormalDist().inv_cdf(service)
 
     lead_time = flt(itm.lead_time_days) or get_default_lead_time()
-    sigma_l = flt(lead.sigma) if lead else 0
+    measured_sigma_l = sigma_l = flt(lead.sigma) if lead else 0
+    spread_share = cfg.get("spread_share") or 0.5
+    if z > 0 and z * sigma_l > spread_share * lead_time:
+        sigma_l = spread_share * lead_time / z
     daily_demand = sum(daily) / len(daily)
     daily_sigma = statistics.pstdev(buckets) / math.sqrt(ROL_BUCKET_DAYS)
     window = max(int(round(lead_time + z * sigma_l)), 1)
+    sigma_dl = None
     if pattern != "Smooth" and len(daily) >= 2 * window:
         rol, method = get_empirical_lead_time_demand(daily, window, service), f"Empirical {window} days"
     else:
         sigma_dl = math.sqrt(lead_time * daily_sigma ** 2 + daily_demand ** 2 * sigma_l ** 2)
         rol, method = daily_demand * lead_time + z * sigma_dl, "Normal"
+    lead_time_demand = daily_demand * lead_time
+    formula_safety = rol - lead_time_demand
+    safety_stock = flt(itm.get("safety_stock"))
+    if safety_stock > 0:
+        # The Safety Stock of the Item replaces the safety part of the formula
+        rol, method = lead_time_demand + safety_stock, f"Item Safety Stock {safety_stock:g}"
     steps = (f"{pattern} {abc}{XYZ_BY_PATTERN[pattern]} {round(service * 100)}%, {method}, "
         f"LT {cint(lead_time)} days")
     return frappe._dict(rol=rol, is_rare=False, steps=steps, pattern=pattern, abc=abc,
         service=service, method=method, daily_demand=daily_demand, daily_sigma=daily_sigma,
-        sigma_l=sigma_l)
+        sigma_l=sigma_l, measured_sigma_l=measured_sigma_l, spread_capped=sigma_l < measured_sigma_l,
+        adi=adi, cv2=cv2, abc_value=abc_value, service_key=service_key, z=z, lead_time=lead_time,
+        window=window, sigma_dl=sigma_dl, days=len(daily), from_date=from_date,
+        total_demand=sum(daily), lead_time_demand=lead_time_demand, formula_safety=formula_safety,
+        safety_stock=safety_stock)
+
+
+def get_capped_lines(lines, mad_multiple):
+    """
+    Returns frappe._dict(lines, cap, capped, raw_qty, qty): the lines of cap_big_orders, the cap
+    (None without one), the number of lines cut to it and the qty before and after
+    """
+    capped_lines = cap_big_orders(lines, mad_multiple)
+    caps = [qty for (_dt, qty), (_dt2, raw) in zip(capped_lines, lines) if qty < raw]
+    return frappe._dict(lines=capped_lines, cap=caps[0] if caps else None, capped=len(caps),
+        raw_qty=sum(qty for _dt, qty in lines), qty=sum(qty for _dt, qty in capped_lines))
 
 
 def cap_big_orders(lines, mad_multiple):
@@ -469,15 +472,23 @@ def get_demand_pattern(buckets):
     Returns Smooth, Erratic, Intermittent or Lumpy from the average demand interval (ADI) and the
     squared coefficient of variation (CV²) of the non-zero buckets (Syntetos, Boylan and Croston)
     """
-    non_zero = [qty for qty in buckets if qty > 0]
-    if not non_zero:
+    adi, cv2 = get_pattern_stats(buckets)
+    if adi is None:
         return "Lumpy"
-    adi = len(buckets) / len(non_zero)
-    mean = statistics.mean(non_zero)
-    cv2 = (statistics.pstdev(non_zero) / mean) ** 2 if mean else 0
     if adi < ADI_CUTOFF:
         return "Smooth" if cv2 < CV2_CUTOFF else "Erratic"
     return "Intermittent" if cv2 < CV2_CUTOFF else "Lumpy"
+
+
+def get_pattern_stats(buckets):
+    """
+    Returns (ADI, CV²) of the buckets, or (None, None) without demand
+    """
+    non_zero = [qty for qty in buckets if qty > 0]
+    if not non_zero:
+        return None, None
+    mean = statistics.mean(non_zero)
+    return len(buckets) / len(non_zero), (statistics.pstdev(non_zero) / mean) ** 2 if mean else 0
 
 
 def get_empirical_lead_time_demand(daily, window, service):
@@ -643,6 +654,49 @@ def get_limited_rol(itm, calc_rol, is_rare=False):
     return get_actual_rol_based_on_min_rol_value(itm, new_rol)
 
 
+def explain_rol_limits(itm, calc_rol, is_rare=False, cfg=None):
+    """
+    Returns frappe._dict(steps, limited, applied) with the steps of limit_rol_change for a
+    calculated ROL: [(step, value, why)]
+    """
+    cfg = cfg or get_rol_settings()
+    ex_rol = flt(itm.existing_rol)
+    steps = [("Existing ROL", ex_rol, f"value {fmt_money(ex_rol * flt(itm.valuation_rate))}")]
+    if is_rare and not calc_rol:
+        steps.append(("Applied ROL", 0, "Rare item: ROL 0 at once, the limits do not apply"))
+        return frappe._dict(steps=steps, limited=0, applied=0)
+    rounded = auto_round_down(calc_rol)
+    steps.append(("Calculated ROL, rounded down", rounded, f"from {flt(calc_rol, 2)}"))
+    mmd = get_min_max_rol_qty(itm, ex_rol=ex_rol)
+    steps.append(("Allowed range", f"{flt(mmd.min_allowed_rol_qty)} to {flt(mmd.max_allowed_rol_qty)}",
+        mmd.get("why") or ""))
+    limited = rounded
+    if rounded > mmd.max_allowed_rol_qty:
+        limited = auto_round_down(mmd.max_allowed_rol_qty)
+        steps.append(("Cut to the maximum", limited, "the change is above the allowed range"))
+    elif rounded < mmd.min_allowed_rol_qty:
+        limited = auto_round_down(mmd.min_allowed_rol_qty)
+        steps.append(("Raised to the minimum", limited, "the change is below the allowed range"))
+    min_value = get_minimum_rol_value()
+    final = get_actual_rol_based_on_min_rol_value(itm, limited)
+    if final != limited:
+        steps.append(("Minimum ROL Value", final, f"{limited} x {fmt_money(itm.valuation_rate)} is "
+            f"not above the Minimum ROL Value {fmt_money(min_value)}"))
+    steps.append(("Calculated ROL with Settings Limits", final, ""))
+    applied = final
+    if ex_rol > 0 and abs(rounded - ex_rol) * 100 < cfg.dead_band * ex_rol:
+        applied = ex_rol
+        steps.append(("ROL Dead Band %", applied, f"{rounded} is within {flt(cfg.dead_band):g}% of "
+            f"{ex_rol}: the existing ROL stays"))
+    steps.append(("Applied ROL", applied, ""))
+    return frappe._dict(steps=steps, limited=final, applied=applied)
+
+
+def get_minimum_rol_value():
+    return flt(frappe.get_cached_value("RIGPL Settings", "RIGPL Settings", "minimum_rol_value")) \
+        or 10000
+
+
 def get_order_lines_for_items(item_names, from_date, to_date):
     """
     Returns {item_code: submitted Sales Order lines in the period} with sales_order, customer,
@@ -721,11 +775,15 @@ def get_min_max_qty_zero_vr(item_doc, ex_rol):
     if ex_rol == 0:
         mmd["min_allowed_rol_qty"] = 0
         mmd["max_allowed_rol_qty"] = per_allowed
+        mmd["why"] = (f"no Valuation Rate and no ROL: up to {per_allowed:g}, the pair for qty 0 of "
+            "ROL Qty Percentages")
     else:
         min_rol_qty = ex_rol * (1 - per_allowed/100)
         max_rol_qty = ex_rol * (1 + per_allowed/100)
         mmd["min_allowed_rol_qty"] = min_rol_qty
         mmd["max_allowed_rol_qty"] = max_rol_qty
+        mmd["why"] = (f"no Valuation Rate: {per_allowed:g}% of the existing ROL {ex_rol:g}, from "
+            "ROL Qty Percentages")
     return mmd
 
 
@@ -764,15 +822,23 @@ def get_min_max_qty_with_vr(item_doc, ex_rol):
     if ex_rol == 0:
         mmd["min_allowed_rol_qty"] = 0
         mmd["max_allowed_rol_qty"] = auto_round_up(3*min_rol_value/vrate)
+        mmd["why"] = (f"no existing ROL: up to 3 x the Minimum ROL Value {fmt_money(min_rol_value)}"
+            f" / {fmt_money(vrate)}")
     else:
         e_val = ex_rol * vrate
         per_allowed = get_percentage_change_for_value(e_val)
+        why = (f"the existing ROL value {fmt_money(e_val)} may change by {per_allowed:g}% (ROL "
+            "Value Percentages)")
         if per_allowed * e_val / 100 > max_rol_flt:
             per_allowed = max_rol_flt/ e_val * 100
+            why += (f", cut to {per_allowed:.1f}% = Max ROL Fluctuation {fmt_money(max_rol_flt)}")
         min_rol = auto_round_down(ex_rol * (1 - per_allowed/100))
         max_rol = auto_round_down(ex_rol * (1 + per_allowed/100))
         mmd["min_allowed_rol_qty"] = get_actual_rol_based_on_min_rol_value(item_doc, min_rol)
         mmd["max_allowed_rol_qty"] = get_actual_rol_based_on_min_rol_value(item_doc, max_rol)
+        if mmd["min_allowed_rol_qty"] != min_rol:
+            why += f". The minimum {min_rol} is below the Minimum ROL Value, so it is 0"
+        mmd["why"] = why
     return mmd
 
 
@@ -898,7 +964,18 @@ def get_roq_from_rol(item_doc, rol):
             roq = rol
         else:
             roq = auto_round_up(min_rol_value/item_doc.valuation_rate)
-    return roq
+    return round_to_min_order_qty(roq, item_doc.get("min_order_qty"))
+
+
+def round_to_min_order_qty(roq, min_order_qty):
+    """
+    Returns the ROQ rounded up to a multiple of the Minimum Order Qty of the item, if it has one.
+    For a Minimum Order Qty of 400, an ROQ of 900 becomes 1,200.
+    """
+    min_order_qty = flt(min_order_qty)
+    if roq <= 0 or min_order_qty <= 0:
+        return roq
+    return math.ceil(flt(roq) / min_order_qty - 1e-9) * min_order_qty
 
 
 def round_roq(rol):
@@ -943,6 +1020,8 @@ def get_items_for_rol(item_names):
                 it_tab.is_sales_item,
                 it_tab.is_purchase_item,
                 it_tab.lead_time_days,
+                it_tab.min_order_qty,
+                it_tab.safety_stock,
             )
             .where(it_tab.name.isin(chunk))
             .run(as_dict=True)

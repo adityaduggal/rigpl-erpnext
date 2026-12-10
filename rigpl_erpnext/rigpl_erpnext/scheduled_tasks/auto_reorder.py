@@ -13,7 +13,7 @@ from ...utils.item_attribute_utils import chunks
 from ...utils.lead_time_utils import get_items_lead_time
 from ...utils.other_utils import auto_round_down
 from ...utils.stock_utils import compute_rol_for_items, get_abc_cuts, get_items_for_rol, \
-    get_roq_from_rol, round_roq, set_item_reorder_levels
+    get_roq_from_rol, round_roq, round_to_min_order_qty, set_item_reorder_levels
 
 REVIEW_FILE = "lead_time_rol_review.xlsx"
 ITEMS_SHEET = "Items"
@@ -198,7 +198,8 @@ def get_review_row(itm, info, ldt, existing_lead_time, calculated, limited, appl
     existing_roq = flt(itm.reorder_rows[0].warehouse_reorder_qty) if itm.reorder_rows else 0
     calc_rol = auto_round_down(flt(calculated))
     return [itm.name, info.description, info.variant_of, existing_lead_time, ldt.lead_time,
-        flt(itm.existing_rol), existing_roq, calc_rol, round_roq(calc_rol), flt(limited),
+        flt(itm.existing_rol), existing_roq, calc_rol,
+        round_to_min_order_qty(round_roq(calc_rol), itm.min_order_qty), flt(limited),
         applied_rol,
         get_roq_from_rol(itm, applied_rol) if applied_rol else 0, basis, ldt.source, ldt.based_on,
         ldt.window, ldt.lots, rounded(ldt.flow), rounded(ldt.gap), ldt.p50, ldt.p90, ldt.t_min,

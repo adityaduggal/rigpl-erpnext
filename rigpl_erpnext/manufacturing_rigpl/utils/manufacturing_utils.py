@@ -56,7 +56,7 @@ def get_priority_for_stock_prd(it_name, qty_dict, qty_before_process=0):
     factor = 0
     resd_prd = qty_dict["reserved_for_prd"]
     rol_vr_lead_factor = (
-        qty_dict["calculated_rol"]
+        qty_dict["re_order_level"]
         * (qty_dict["valuation_rate"] + 1)
         * qty_dict["lead_time"]
     )
@@ -139,7 +139,6 @@ def get_qty_to_manufacture(it_doc, qty_dict=None, settings=None):
     if qty_dict is None:
         qty_dict = get_quantities_for_item(it_doc)
     # print(qty_dict)
-    calc_rol = qty_dict["calculated_rol"]
     lead = qty_dict["lead_time"] if qty_dict["lead_time"] > 0 else get_default_lead_time()
     soq = qty_dict["on_so"]
     poq = qty_dict["on_po"]
@@ -148,10 +147,10 @@ def get_qty_to_manufacture(it_doc, qty_dict=None, settings=None):
     wipq = qty_dict["wip_qty"]
     plan = qty_dict["planned_qty"]
     rol = qty_dict["re_order_level"]
-    rol_multiplier = base_multiplier * calc_rol * lead / 30
+    rol_cover = base_multiplier * rol * lead / 30
     qty_on_docs = soq + prd - fgq - wipq - plan - poq
-    reqd_qty = max(rol_multiplier + qty_on_docs, 0)
-    max_reqd_qty = max((max_months * rol_multiplier) + qty_on_docs, 0)
+    reqd_qty = max(rol_cover + qty_on_docs, 0)
+    max_reqd_qty = max((max_months * rol_cover) + qty_on_docs, 0)
     if rol > 0:
         reqd_qty = auto_round_down(reqd_qty)
         max_reqd_qty = auto_round_up(max_reqd_qty)

@@ -2,8 +2,9 @@
 from __future__ import unicode_literals
 from rigpl_erpnext.utils.item_utils import *
 from datetime import date, datetime
-from frappe.utils import cint, getdate
+from frappe.utils import cint, flt, getdate
 from ...utils.lead_time_utils import get_item_lead_time
+from ...utils.stock_utils import round_to_min_order_qty
 from rohit_common.utils.rohit_common_utils import fn_check_digit, fn_next_string
 
 def validate(doc, method):
@@ -22,6 +23,7 @@ def validate(doc, method):
     validate_variants(doc)
     validate_attribute_numeric(doc)
     validate_reoder(doc)
+    sync_roq_with_min_order_qty(doc)
     web_catalog(doc)
     description, long_desc = generate_description(doc)
     doc.description = description
@@ -46,6 +48,16 @@ def validate(doc, method):
         doc.item_name = doc.name
         doc.item_code = doc.name
         doc.description = doc.name
+
+
+def sync_roq_with_min_order_qty(doc):
+    """
+    Keeps the Re Order Qty of each Re Order Level row a multiple of the Minimum Order Qty, and
+    not below the Re Order Level (docs/user/reorder_level.md)
+    """
+    for row in doc.get("reorder_levels") or []:
+        roq = max(flt(row.warehouse_reorder_qty), flt(row.warehouse_reorder_level))
+        row.warehouse_reorder_qty = round_to_min_order_qty(roq, doc.min_order_qty)
 
 
 def validate_pl_item_rule(doc):

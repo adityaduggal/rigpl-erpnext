@@ -150,7 +150,7 @@ Example, BT0000027: ROD Cutting (uses RM, makes WIP) > CNC Grinding > Coating (s
 
 The template does not set the quantity. The Process Sheet calculates it from the item:
 
-- **Minimum Qty to Manufacture** comes from the calculated re-order level of the item, the lead time, and **Base ROL Multiplier** in RIGPL Settings, less the stock and the open documents.
+- **Minimum Qty to Manufacture** comes from the re-order level of the item, the lead time, and **Base ROL Multiplier** in RIGPL Settings, less the stock and the open documents.
 - **Maximum Qty to Manufacture** uses **Max Months for Manufacturing Qty** in RIGPL Settings.
 - A larger quantity is allowed only when the extra value is less than **Max Value Over Max Qty Allowed**.
 - An item with dead stock cannot go into production.

@@ -22,8 +22,26 @@ frappe.ui.form.on("Item", {
 	onload: function ( frm ) {
 		erpnext.item.rig_set_ivr_rest_attr( frm );
 		erpnext.item.rig_set_attribute_queries( frm );
+	},
+	min_order_qty: function ( frm ) {
+		erpnext.item.rig_sync_roq_with_moq( frm );
 	}
 });
+
+// The Re Order Qty is a multiple of the Minimum Order Qty and not below the Re Order Level.
+// The server does the same on save (validations/item.py).
+erpnext.item.rig_sync_roq_with_moq = function ( frm ) {
+	const moq = flt( frm.doc.min_order_qty );
+	( frm.doc.reorder_levels || [] ).forEach( ( row ) => {
+		let roq = Math.max( flt( row.warehouse_reorder_qty ), flt( row.warehouse_reorder_level ) );
+		if ( moq > 0 && roq > 0 ) {
+			roq = Math.ceil( roq / moq - 1e-9 ) * moq;
+		}
+		if ( roq !== flt( row.warehouse_reorder_qty ) ) {
+			frappe.model.set_value( row.doctype, row.name, "warehouse_reorder_qty", roq );
+		}
+	} );
+};
 
 frappe.ui.form.on( "Item Variant Attribute", {
 	on_load_post_render: function ( frm ) {

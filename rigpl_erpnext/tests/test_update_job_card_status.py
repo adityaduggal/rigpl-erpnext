@@ -120,10 +120,10 @@ class TestJobCardCalculations(FrappeTestCase):
 
     def test_qty_text_has_all_lines(self):
         qdict = d(on_so=5, on_po=1, reserved_for_prd=2, finished_qty=3, dead_qty=0, wip_qty=4,
-            re_order_level=6, calculated_rol=7)
+            re_order_level=6)
         text = jcu.get_job_card_qty_text(qdict)
         for part in ("SO = 5", "Needed for PRD = 2", "Finished Stock = 3", "Dead Stock = 0",
-                "Work In Progress = 4", "Calculated ROL = 7", "Minimum Qty to be Produced = 10",
+                "Work In Progress = 4", "ROL = 6", "Minimum Qty to be Produced = 9",
                 "Qty Needed for Order = 1"):
             self.assertIn(part, text)
 

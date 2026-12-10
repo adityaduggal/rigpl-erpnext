@@ -12,7 +12,7 @@ An item can be a sales item, a purchase item and a manufactured item at the same
 The reports below show the same calculation. Open this guide from each of them with **Lead Time and ROL Help**:
 
 - **Item Lead Times**: the lead time of each item and each step of its calculation.
-- **Calculate ROL**: the ROL of one item.
+- **Calculate ROL**: the ROL of one item, with each step of its calculation and the setting that changed it: lead time, demand, pattern and service level, formula, settings limits and ROQ.
 - **Calculate ROL Multiple Items**: the ROL of many items.
 - **Items For Production**, **Raw Material Needed**, **Pending Purchase Orders** and **Item Report RIGPL**: they use the ROL and the lead time.
 
@@ -114,6 +114,8 @@ An item without data gets the prior. The **Source** column of the report shows w
 
 The ROL also uses the variation of the lead time. It is (P90 - P50) / 1.28 of the flow times of the item, which is the standard deviation for normal data. An item without real data uses the median variation of the top variants of its template.
 
+A few very late lots give a big variation. So the extra days of the ROL window (z x variation) are at most **Lead Time Spread Max %** (50 by default) of the lead time. For a lead time of 26 days, the window is at most 39 days.
+
 ## Re Order Level
 
 ROL is a **quantity**: the stock that covers the demand until a new lot arrives, at the service level of the item.
@@ -201,6 +203,12 @@ L is the Lead Time Days of the item, d is the average daily demand, sd is the st
 
 When the months of data are shorter than 2 windows, the normal formula is used.
 
+**Safety Stock of the Item**: the ROL is the demand in the lead time plus a safety part. The formulas above calculate the safety part. When the Item has a **Safety Stock**, the system uses it as the safety part instead:
+
+> ROL = d x L + Safety Stock
+
+For example, an item sells 10 a day with a lead time of 20 days. With a Safety Stock of 80, its ROL is 200 + 80 = 280, whatever its pattern and service level. An Item without a Safety Stock uses the formula. The basis then shows `Item Safety Stock 80` in place of the method.
+
 The **Basis** column of the reports shows each step, for example: `Fast (148 Orders from 46 Customers, 30 Consumptions in 12 months), Erratic AY 95%, Normal, LT 26 days, 6 months Data`.
 
 
@@ -213,6 +221,12 @@ The new ROL is not saved as it is:
 - **Minimum ROL Value**: when ROL x valuation rate is below this value, the ROL is 0.
 
 A Rare item goes to ROL 0 at once. These limits do not apply to it.
+
+### Re Order Qty
+
+The ROQ is the ROL rounded up: to 200 above 1,000, to 100 above 500, to 50 above 100, else to 10. An item whose ROL value is not above the **Minimum ROL Value** gets the ROQ Minimum ROL Value / Valuation Rate.
+
+When the Item has a **Min Order Qty**, the ROQ is rounded up to a multiple of it. For a Min Order Qty of 400 and a ROL of 850, the ROQ is 1,200. The Item form does the same when you change the Min Order Qty, and on save: the ROQ of each row stays a multiple of the Min Order Qty and not below the ROL.
 
 ### Re Order Level of items that are not sold
 

@@ -24,6 +24,7 @@
   "lead_time_max_purchase_lot_days",
   "lead_time_min_percent",
   "lead_time_max_over_percent",
+  "lead_time_spread_max_percent",
   "rol_calculation",
   "minimum_rol_value",
   "max_rol_fluctuation",
@@ -34,7 +35,6 @@
   "big_order_mad_multiple",
   "rol_dead_band_percent",
   "rol_customer_divisors",
-  "rol_multiplier",
   "base_rol_multiplier",
   "sb2",
   "years_to_consider",
@@ -168,7 +168,7 @@
   },
   {
    "default": "30",
-   "description": "Lead time of a variant whose template has no Lead Time Days. The Lead Time Days of a template is the minimum lead time of its variants: no variant goes below 90% of it.",
+   "description": "Lead time of a variant whose template has Lead Time Days 0. Default 30. Range 1 to 365. See RIGPL Settings Guide > Lead Time and Re Order Level.",
    "fieldname": "default_lead_time_days",
    "fieldtype": "Int",
    "label": "Default Lead Time Days",
@@ -176,7 +176,7 @@
   },
   {
    "default": "5",
-   "description": "k in (n x measured + k x template) / (n + k), n = lots of the item. Suggested 3 to 10. 3: 3 lots weigh as much as the template, for templates whose variants differ a lot. 5 (default): balanced. 10: items stay close to the template. Empty or 0 means 5.",
+   "description": "k in (n x measured + k x template) / (n + k), n = lots of the item. Default 5. Range 1 to 20, suggested 3 (variants differ a lot) to 10 (stay near the template). See RIGPL Settings Guide > Lead Time and Re Order Level.",
    "fieldname": "lead_time_prior_weight",
    "fieldtype": "Float",
    "label": "Lead Time Template Weight",
@@ -184,7 +184,7 @@
   },
   {
    "default": "60",
-   "description": "A lot counts up to this many days in the lead time. Longer waits are lots that waited for planning or were moved to other items.",
+   "description": "A part of a manufactured lot counts for at most this many days. Default 60. Range 30 to 120. See RIGPL Settings Guide > Lead Time and Re Order Level.",
    "fieldname": "lead_time_max_lot_days",
    "fieldtype": "Int",
    "label": "Max Days for a Lot in Lead Time",
@@ -192,7 +192,7 @@
   },
   {
    "default": "180",
-   "description": "A purchase lot (Purchase Order line) counts in the lead time for at most this many days. Empty or 0 means 180.",
+   "description": "A purchase receipt counts for at most this many days. Default 180. Range 60 to 365, a little more than the slowest normal supplier. See RIGPL Settings Guide > Lead Time and Re Order Level.",
    "fieldname": "lead_time_max_purchase_lot_days",
    "fieldtype": "Int",
    "label": "Max Days for a Purchase Lot",
@@ -200,7 +200,7 @@
   },
   {
    "default": "80",
-   "description": "No variant gets a lead time below this % of the Lead Time Days of its template. Empty or 0 means 80.",
+   "description": "No variant goes below this % of the template Lead Time Days. Default 80. Range 50 to 100. See RIGPL Settings Guide > Lead Time and Re Order Level.",
    "fieldname": "lead_time_min_percent",
    "fieldtype": "Percent",
    "label": "Lead Time Min % of Template",
@@ -208,14 +208,22 @@
   },
   {
    "default": "50",
-   "description": "A manufactured variant gets a lead time of at most the Lead Time Days of its template plus this %. With 50, a template of 30 days allows 45. Purchased items have no maximum. Empty or 0 means 50.",
+   "description": "A manufactured variant goes at most this % above the template Lead Time Days: with 50, 30 days allows 45. Purchased items have no maximum. Default 50. Range 20 to 200. See RIGPL Settings Guide > Lead Time and Re Order Level.",
    "fieldname": "lead_time_max_over_percent",
    "fieldtype": "Percent",
    "label": "Lead Time Max % over Template",
    "non_negative": 1
   },
   {
-   "description": "Periods in months, for example 12,18,24. The website sales rank uses the shortest. The ROL no longer uses them.",
+   "default": "50",
+   "description": "The ROL window is the lead time L plus z x its variation. The extra days are at most this % of L. Default 50. Range 20 to 100. See RIGPL Settings Guide > Lead Time and Re Order Level.",
+   "fieldname": "lead_time_spread_max_percent",
+   "fieldtype": "Percent",
+   "label": "Lead Time Spread Max %",
+   "non_negative": 1
+  },
+  {
+   "description": "Periods in months, for example 12,18,24. Only the website sales rank uses them (the shortest). Default 12,18,24,30,36. See RIGPL Settings Guide > Lead Time and Re Order Level.",
    "fieldname": "rol_calculation",
    "fieldtype": "Data",
    "label": "ROL Calculation"
@@ -225,26 +233,26 @@
    "fieldname": "minimum_rol_value",
    "fieldtype": "Currency",
    "label": "Minimum ROL Value",
-   "description": "A ROL whose value (qty x Valuation Rate) is not above this becomes 0. It also sets the smallest ROQ. ROL Value Percentages needs a pair with this value."
+   "description": "A ROL worth (qty x Valuation Rate) not more than this becomes 0. It also sets the smallest ROQ. ROL Value Percentages needs a pair with this value. Default 10,000. Range 1,000 to 50,000. See RIGPL Settings Guide > Lead Time and Re Order Level."
   },
   {
    "default": "100000",
    "fieldname": "max_rol_fluctuation",
    "fieldtype": "Currency",
    "label": "Max ROL Fluctuation",
-   "description": "The largest change in the value of a ROL in one update."
+   "description": "The largest change of the value of a ROL in one quarterly run. Default 1,00,000. Range 50,000 to 5,00,000. See RIGPL Settings Guide > Lead Time and Re Order Level."
   },
   {
    "fieldname": "rol_value_percentages",
    "fieldtype": "Data",
    "label": "ROL Value Percentages",
-   "description": "value:percent pairs. The ROL can change by the percent of the pair with the largest value not above its present ROL value."
+   "description": "value:percent pairs. A ROL worth at least the value may change by the percent in one run. Default 500000:10, 100000:20, 50000:30, 25000:50, 10000:75, 5000:100. Percent 0 to 100. See RIGPL Settings Guide > Lead Time and Re Order Level."
   },
   {
    "fieldname": "rol_qty_percentages",
    "fieldtype": "Data",
    "label": "ROL Qty Percentages",
-   "description": "quantity:percent pairs. The same limit by quantity, for items without a Valuation Rate. Pairs for 0 and 1 are needed."
+   "description": "quantity:percent pairs: the same limit by qty, for items without a Valuation Rate. Pairs for 0 and 1 are needed. Default 1000:10, 500:20, 100:30, 50:50, 25:75, 1:100, 0:10. See RIGPL Settings Guide > Lead Time and Re Order Level."
   },
   {
    "fieldname": "cb_lead_time_rol",
@@ -252,14 +260,14 @@
   },
   {
    "default": "AX:97, AY:95, AZ:93, BX:95, BY:93, BZ:90, CX:92, CY:90, CZ:85",
-   "description": "Service level % for each class of a sales item. A, B and C is the value of its demand in 12 months (top 80%, next 15%, last 5% of all items). X, Y and Z is its demand pattern (X smooth, Y erratic or intermittent, Z lumpy).",
+   "description": "Service level % for each ABC (demand value) and XYZ (pattern) class. Default AX:97, AY:95, AZ:93, BX:95, BY:93, BZ:90, CX:92, CY:90, CZ:85. Range 80 to 99.5. See RIGPL Settings Guide > Lead Time and Re Order Level.",
    "fieldname": "rol_service_levels",
    "fieldtype": "Data",
    "label": "ROL Service Levels"
   },
   {
    "default": "3",
-   "description": "An order or conversion above the median plus this many robust deviations (1.4826 x MAD) is a big order. Its qty counts only up to that limit.",
+   "description": "An order or consumption line above the median + this x 1.4826 x MAD counts only up to that limit. Default 3. Range 2 to 5. See RIGPL Settings Guide > Lead Time and Re Order Level.",
    "fieldname": "big_order_mad_multiple",
    "fieldtype": "Float",
    "label": "Big Order Limit (Deviations)",
@@ -267,7 +275,7 @@
   },
   {
    "default": "10",
-   "description": "The ROL does not change when the new ROL is within this percentage of the existing ROL.",
+   "description": "The ROL does not change when the new ROL is within this % of the existing ROL. Default 10. Range 0 to 30. See RIGPL Settings Guide > Lead Time and Re Order Level.",
    "fieldname": "rol_dead_band_percent",
    "fieldtype": "Percent",
    "label": "ROL Dead Band %",
@@ -275,22 +283,16 @@
   },
   {
    "default": "1:0, 2:2, 3:1.5",
-   "description": "Customers:Divisor, for the customers of a sales item in 12 months. Its order demand is divided by the divisor, so that the stock does not go dead when a customer stops buying. 0 leaves the orders out. Items with more customers use all orders.",
+   "description": "customers:divisor pairs. The orders of a sales item with this many customers in 12 months are divided by the divisor, 0 leaves them out. Default 1:0, 2:2, 3:1.5. See RIGPL Settings Guide > Lead Time and Re Order Level.",
    "fieldname": "rol_customer_divisors",
    "fieldtype": "Data",
    "label": "ROL Customer Divisors"
   },
   {
-   "fieldname": "rol_multiplier",
-   "fieldtype": "Data",
-   "label": "ROL Multiplier",
-   "description": "multiplier:value pairs for the quantity to manufacture. A ROL whose value is not above the largest value is multiplied by the multiplier of that pair."
-  },
-  {
    "fieldname": "base_rol_multiplier",
    "fieldtype": "Float",
    "label": "Base ROL Multiplier",
-   "description": "The quantity to manufacture covers the multiplied ROL x this number x (lead time days / 30)."
+   "description": "The quantity to manufacture covers the ROL x this x (lead time days / 30). Default 1. Range 0.5 to 3. See RIGPL Settings Guide > Lead Time and Re Order Level."
   },
   {
    "collapsible": 1,
@@ -545,7 +547,7 @@
   }
  ],
  "issingle": 1,
- "modified": "2026-12-11 20:00:00.000000",
+ "modified": "2026-12-11 22:00:00.000000",
  "modified_by": "Administrator",
  "module": "RIGPL ERPNext",
  "name": "RIGPL Settings",

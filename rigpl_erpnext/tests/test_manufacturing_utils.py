@@ -884,20 +884,6 @@ class TestGetOperationValues(FrappeTestCase):
 
 
 class TestBatchQtyHelpers(FrappeTestCase):
-    MULTIPLIERS = [
-        {"multiplier": 5, "value": 1000},
-        {"multiplier": 2.5, "value": 2000},
-        {"multiplier": 2, "value": 2500},
-    ]
-
-    def test_calculated_rol_uses_the_last_band_that_fits(self):
-        from rigpl_erpnext.utils.stock_utils import get_calculated_rol
-
-        # The last band that fits wins, so the 5x and 2.5x bands are never used (old behavior)
-        self.assertEqual(get_calculated_rol(10, 50, self.MULTIPLIERS), 20)
-        self.assertEqual(get_calculated_rol(10, 220, self.MULTIPLIERS), 20)
-        self.assertEqual(get_calculated_rol(10, 300, self.MULTIPLIERS), 10)
-
     def test_so_lines_filter_by_so_detail(self):
         from rigpl_erpnext.utils.sales_utils import get_so_date_value
 
