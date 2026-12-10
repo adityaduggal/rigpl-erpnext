@@ -7,18 +7,60 @@ import frappe
 import time
 from frappe.utils import cint, flt, fmt_money
 from rohit_common.utils.background_doc_processing import enqueue_once
-from ...utils.batch_write_utils import read_preview_csv, write_preview_csv
+from ...utils.batch_write_utils import bulk_set_values, read_preview_sheet, write_preview_workbook
 from ...utils.item_attribute_utils import chunks
 from ...utils.lead_time_utils import get_items_lead_time
 from ...utils.other_utils import auto_round_down
 from ...utils.stock_utils import compute_rol_for_items, get_abc_cuts, get_items_for_rol, \
     get_roq_from_rol, round_roq, set_item_reorder_levels
 
-PREVIEW_FILE = "rol_preview.csv"
-# Calculated: the method of the guide without any limit of the settings. Applied: what the job
-# saves, after the change limits and the Minimum ROL Value of RIGPL Settings.
-PREVIEW_HEADER = ["Item Code", "Description", "Variant of", "Existing ROL", "Existing ROQ",
-    "Calculated ROL", "Calculated ROQ", "Applied ROL", "Applied ROQ", "Basis"]
+REVIEW_FILE = "lead_time_rol_review.xlsx"
+ITEMS_SHEET = "Items"
+INSTRUCTIONS_SHEET = "Instructions"
+# Calculated: the method of the guide without any limit of the settings. Applied: what the apply
+# step saves, after the change limits and the Minimum ROL Value of RIGPL Settings.
+ITEMS_HEADER = ["Item Code", "Description", "Variant of", "Existing Lead Time",
+    "Calculated Lead Time", "Existing ROL", "Existing ROQ", "Calculated ROL", "Calculated ROQ",
+    "Applied ROL", "Applied ROQ", "ROL Basis", "Lead Time Source", "Lead Time Based On",
+    "Window Months", "Lots", "Flow Days", "Gap Days", "P50 Days", "P90 Days", "Template Min",
+    "Template Prior", "Template Max", "Valuation Rate", "Existing ROL Value"]
+APPLY_COMMAND = ("bench --site <site> execute rigpl_erpnext.rigpl_erpnext.scheduled_tasks."
+    "auto_reorder.execute --kwargs '{\"apply_preview\": 1}'")
+INSTRUCTIONS = [
+    "Lead Time and Re Order Level review",
+    "This workbook is a dry run. Nothing is saved yet. The method is in the guide Lead Time and "
+    "Re Order Level (button Lead Time and ROL Help on the Item form and the ROL reports).",
+    "",
+    "How to review and apply",
+    "1. Open the sheet Items. The items with the highest Existing ROL Value are first.",
+    "2. Compare Existing Lead Time with Calculated Lead Time, and Existing ROL with Applied ROL.",
+    "3. Delete the row of each item whose change you do not approve. A deleted row changes nothing "
+    "for that item, for the lead time and for the ROL.",
+    "4. Do not change the other values. Do not rename the sheet or the columns.",
+    "5. Save the workbook as " + REVIEW_FILE + " in the site folder, in the same place.",
+    "6. Run: " + APPLY_COMMAND,
+    "7. The apply step saves the lead times first, then the ROL and ROQ. It skips an item whose "
+    "lead time or ROL changed after the dry run, and prints the skipped items.",
+    "",
+    "Columns of the sheet Items",
+    "Existing Lead Time, Existing ROL, Existing ROQ: the values of the item now.",
+    "Calculated Lead Time: the lead time that the apply step saves.",
+    "Calculated ROL, Calculated ROQ: the result of the method, without any limit of RIGPL "
+    "Settings. They use the Calculated Lead Time.",
+    "Applied ROL, Applied ROQ: the values that the apply step saves, after the change limits, the "
+    "ROL Dead Band % and the Minimum ROL Value of RIGPL Settings.",
+    "ROL Basis: the steps of the ROL: order class, conversions, demand pattern, ABC and XYZ class, "
+    "service level, formula, lead time and months of data.",
+    "Lead Time Source: Measured, Template, Bulk Entry (job cards entered together), Raised to "
+    "Minimum (90% of the template Lead Time Days) or Cut to Template Max.",
+    "Lead Time Based On: Process Job Card (manufactured) or Purchase Order (purchased).",
+    "Window Months, Lots: the months of data (12 or 24) and the number of lots in them.",
+    "Flow Days, Gap Days: the time from the first to the last counted operation, and from there to "
+    "the last operation (median of the template).",
+    "P50 Days, P90 Days: the median and the 90th percentile of the flow time.",
+    "Template Min, Template Prior, Template Max: the Lead Time Days of the template, the median and "
+    "the P90 of its most used variants.",
+]
 
 
 def enqueue_rol_job():
@@ -29,16 +71,17 @@ def execute(dry_run=0, apply_preview=0):
     """
     Sets the Re Order Level of all items which are not made to order, with the method of
     docs/user/reorder_level.md.
-    - dry_run: nothing is saved. All items go to rol_preview.csv in the site folder, by existing ROL
-      value, with the existing, the calculated and the applied ROL and ROQ.
-    - apply_preview: saves the Applied ROL of each row of rol_preview.csv that differs from the
-      Existing ROL. Delete the rows that are not approved first. A row is skipped when the ROL of
-      the item changed after the dry run.
+    - dry_run: nothing is saved. lead_time_rol_review.xlsx in the site folder gets all items, by
+      existing ROL value, with their lead time and their existing, calculated and applied ROL and
+      ROQ. The ROL uses the calculated lead time, and a sheet has the instructions.
+    - apply_preview: saves the lead times and the applied ROL of the rows of the workbook. Delete
+      the rows that are not approved first.
     """
     st_time = time.time()
     if cint(apply_preview):
-        return apply_rol_preview()
-    error_items, preview = [], []
+        return apply_review()
+    dry_run = cint(dry_run)
+    error_items, review = [], []
     item_list = frappe.db.sql("""SELECT it.name, it.description, it.variant_of,
     IFNULL(rol.warehouse_reorder_level, 0) as rol_qty,
     it.valuation_rate, (IFNULL(rol.warehouse_reorder_level, 0) * it.valuation_rate) as rol_value
@@ -52,7 +95,7 @@ def execute(dry_run=0, apply_preview=0):
     item_info = {it.name: it for it in item_list}
     names = list(dict.fromkeys(it.name for it in item_list))
     print(f"Total Items to be Checked = {len(names)}")
-    # Read once for all items: the lead time variation and the ABC classes
+    # Read once for all items: the lead times and the ABC classes
     lead_times = get_items_lead_time(names)
     abc_cuts = get_abc_cuts()
     print(f"Lead Times and ABC read in {int(time.time() - st_time)} seconds")
@@ -60,6 +103,11 @@ def execute(dry_run=0, apply_preview=0):
     # Each chunk is read with a fixed number of queries, written in one go and committed
     for chunk in chunks(names):
         items = get_items_for_rol(chunk)
+        existing_lead_times = {itm.name: cint(itm.lead_time_days) for itm in items}
+        if dry_run:
+            # The review shows the ROL with the lead time that the apply step saves
+            for itm in items:
+                itm.lead_time_days = lead_times[itm.name].lead_time
         calculated = {}
         new_rols = compute_rol_for_items(items, lead_times=lead_times, abc_cuts=abc_cuts,
             calculated=calculated)
@@ -68,15 +116,16 @@ def execute(dry_run=0, apply_preview=0):
             sno += 1
             ex_rol = itm.existing_rol
             new_rol, basis, ch_type = new_rols[itm.name]
-            if cint(dry_run):
-                preview.append(get_preview_row(itm, item_info[itm.name], calculated, new_rol, basis))
+            if dry_run:
+                review.append(get_review_row(itm, item_info[itm.name], lead_times[itm.name],
+                    existing_lead_times[itm.name], calculated, new_rol, basis))
                 continue
             if new_rol != ex_rol:
                 print(f"{sno}. Changing ROL for {itm.name} from {ex_rol} to New ROL= {new_rol} with "
                     f"Value Difference = {fmt_money(int(new_rol - ex_rol) * itm.valuation_rate)} "
                     f"with {ch_type} Type Change Based on {basis}")
                 item_rols.append((itm, new_rol))
-        if cint(dry_run):
+        if dry_run:
             print(f"Checked {sno} Items, Time Elapsed = {int(time.time() - st_time)}")
             continue
         skipped = set_item_reorder_levels(item_rols)
@@ -86,8 +135,8 @@ def execute(dry_run=0, apply_preview=0):
         print(f"Committing Changes to Database after {changes}, Total Time Elapsed = "
             f"{int(time.time() - st_time)}")
 
-    if cint(dry_run):
-        print_rol_preview(preview, len(names))
+    if dry_run:
+        write_review(review)
     if error_items:
         print(f"Unable to save Below Items since they have no Default Warehouse:\n\n {error_items}")
 
@@ -95,45 +144,57 @@ def execute(dry_run=0, apply_preview=0):
     print(f"Total Time Taken {tot_time} seconds")
 
 
-def get_preview_row(itm, info, calculated, applied_rol, basis):
+def get_review_row(itm, info, ldt, existing_lead_time, calculated, applied_rol, basis):
     """
-    Returns the preview row of an item: the existing ROL and ROQ, the calculated ones without the
-    limits of the settings, and the applied ones that the job saves
+    Returns the row of an item for the sheet Items, in the order of ITEMS_HEADER
     """
     existing_roq = flt(itm.reorder_rows[0].warehouse_reorder_qty) if itm.reorder_rows else 0
     calc_rol = auto_round_down(flt(calculated.get(itm.name)))
-    return [itm.name, info.description, info.variant_of, flt(itm.existing_rol), existing_roq,
-        calc_rol, round_roq(calc_rol), applied_rol,
-        get_roq_from_rol(itm, applied_rol) if applied_rol else 0, basis]
+    return [itm.name, info.description, info.variant_of, existing_lead_time, ldt.lead_time,
+        flt(itm.existing_rol), existing_roq, calc_rol, round_roq(calc_rol), applied_rol,
+        get_roq_from_rol(itm, applied_rol) if applied_rol else 0, basis, ldt.source, ldt.based_on,
+        ldt.window, ldt.lots, rounded(ldt.flow), rounded(ldt.gap), ldt.p50, ldt.p90, ldt.t_min,
+        rounded(ldt.prior), rounded(ldt.t_max), flt(itm.valuation_rate),
+        flt(itm.existing_rol) * flt(itm.valuation_rate)]
 
 
-def print_rol_preview(preview, total_items):
+def rounded(value):
+    return None if value is None else round(flt(value), 1)
+
+
+def write_review(review):
     """
-    Saves the dry run to rol_preview.csv in the site folder, in the order of the existing ROL
-    value, and prints a summary
+    Saves the review workbook in the site folder and prints a summary
     """
-    path = write_preview_csv(PREVIEW_FILE, PREVIEW_HEADER, preview)
-    changed = [row for row in preview if row[7] != row[3]]
-    print(f"\nDRY RUN, nothing is saved. {len(changed)} of {total_items} Items would change: "
-        f"{sum(1 for row in changed if row[7] > row[3])} up, "
-        f"{sum(1 for row in changed if row[7] < row[3])} down.")
+    path = write_preview_workbook(REVIEW_FILE, [
+        (INSTRUCTIONS_SHEET, [[line] for line in INSTRUCTIONS]),
+        (ITEMS_SHEET, [ITEMS_HEADER] + review),
+    ])
+    lead_changes = [row for row in review if row[4] != row[3]]
+    rol_changes = [row for row in review if row[9] != row[5]]
+    print(f"\nDRY RUN, nothing is saved. Of {len(review)} Items, {len(lead_changes)} lead times and "
+        f"{len(rol_changes)} ROLs would change: {sum(1 for row in rol_changes if row[9] > row[5])} "
+        f"ROLs up, {sum(1 for row in rol_changes if row[9] < row[5])} down.")
     print("Biggest changes of the applied ROL:")
-    for row in sorted(changed, key=lambda row: abs(row[7] - row[3]), reverse=True)[:20]:
-        print(f"  {row[0]}: ROL {row[3]} -> applied {row[7]}, calculated {row[5]} ({row[9]})")
-    print(f"All items are in {path}. Delete the rows which are not approved, then run with "
-        f"apply_preview=1")
+    for row in sorted(rol_changes, key=lambda row: abs(row[9] - row[5]), reverse=True)[:20]:
+        print(f"  {row[0]}: ROL {row[5]} -> applied {row[9]}, calculated {row[7]}, lead time "
+            f"{row[3]} -> {row[4]} ({row[11]})")
+    print(f"All items are in {path}. Read the sheet {INSTRUCTIONS_SHEET}, delete the rows which are "
+        f"not approved, then run with apply_preview=1")
 
 
-def apply_rol_preview():
+def apply_review():
     """
-    Saves the Applied ROL of the rows of rol_preview.csv that differ from the Existing ROL, when the
-    existing ROL of the item is still the Existing ROL of the row
+    Saves the Calculated Lead Time and then the Applied ROL of the rows of the review workbook, for
+    the items whose values are still the existing values of the row
     """
-    rows = {row["Item Code"]: row for row in read_preview_csv(PREVIEW_FILE)
+    rows = {row["Item Code"]: row for row in read_preview_sheet(REVIEW_FILE, ITEMS_SHEET)}
+    stale = apply_review_lead_times(rows)
+    item_rols = []
+    rol_rows = {name: row for name, row in rows.items()
         if flt(row["Applied ROL"]) != flt(row["Existing ROL"])}
-    item_rols, stale = [], []
-    for itm in get_items_for_rol(list(rows)):
-        row = rows[itm.name]
+    for itm in get_items_for_rol(list(rol_rows)):
+        row = rol_rows[itm.name]
         if flt(itm.existing_rol) != flt(row["Existing ROL"]):
             stale.append(itm.name)
             continue
@@ -145,8 +206,35 @@ def apply_rol_preview():
         error_items += skipped
         changes += len(batch) - len(skipped)
         frappe.db.commit()
-    print(f"Applied {changes} ROLs from {PREVIEW_FILE}.")
+    print(f"Applied {changes} ROLs from {REVIEW_FILE}.")
     if stale:
-        print(f"Skipped {len(stale)} Items whose ROL changed after the dry run: {stale[:50]}")
+        print(f"Skipped {len(stale)} changes of Items whose value changed after the dry run: "
+            f"{stale[:50]}")
     if error_items:
         print(f"Unable to save Below Items since they have no Default Warehouse:\n\n {error_items}")
+
+
+def apply_review_lead_times(rows):
+    """
+    Saves the Calculated Lead Time of the rows where it differs from the Existing Lead Time.
+    Returns the items that were skipped since their lead time changed after the dry run.
+    """
+    lead_rows = {name: row for name, row in rows.items()
+        if cint(row["Calculated Lead Time"]) != cint(row["Existing Lead Time"])}
+    current = {}
+    for chunk in chunks(list(lead_rows)):
+        current.update(dict(frappe.get_all("Item", filters={"name": ["in", chunk]},
+            fields=["name", "lead_time_days"], as_list=True)))
+    new, stale = {}, []
+    for name, row in lead_rows.items():
+        if name not in current or cint(current[name]) != cint(row["Existing Lead Time"]):
+            stale.append(name)
+            continue
+        new[name] = max(cint(row["Calculated Lead Time"]), 1)
+    changes = 0
+    for chunk in chunks(list(new)):
+        changes += len(bulk_set_values("Item", "lead_time_days", {name: new[name] for name in chunk},
+            {name: cint(current[name]) for name in chunk}))
+        frappe.db.commit()
+    print(f"Applied {changes} Lead Times from {REVIEW_FILE}.")
+    return stale

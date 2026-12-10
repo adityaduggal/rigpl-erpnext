@@ -156,30 +156,54 @@ def bulk_insert_versions(doctype: str, diffs: Dict[str, Dict]):
     bulk_insert_rows("Version", VERSION_FIELDS, rows)
 
 
-def write_preview_csv(file_name: str, header: List[str], rows: List[List]) -> str:
+def write_preview_workbook(file_name: str, sheets: List[Tuple[str, List[List]]]) -> str:
     """
-    Writes the changes of a dry run to file_name in the site folder for a review before they
-    are applied. Returns the path.
+    Writes the result of a dry run to the workbook file_name (.xlsx) in the site folder for a
+    review before it is applied. sheets are [(sheet name, rows with the header first)], in the
+    order of the tabs. Returns the path.
     """
-    import csv
+    import openpyxl
+    from openpyxl.styles import Alignment, Font
+    from openpyxl.utils import get_column_letter
 
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    for sheet_name, rows in sheets:
+        ws = wb.create_sheet(sheet_name)
+        for row in rows:
+            ws.append(row)
+        if not rows:
+            continue
+        for cell in ws[1]:
+            cell.font = Font(bold=True)
+        for idx, column in enumerate(zip(*rows), 1):
+            ws.column_dimensions[get_column_letter(idx)].width = min(
+                max((len(str(value)) for value in column if value is not None), default=8) + 2, 60)
+        if len(rows[0]) > 1:
+            ws.freeze_panes = "B2"
+            ws.auto_filter.ref = ws.dimensions
+        else:
+            for row in ws.iter_rows():
+                row[0].alignment = Alignment(wrap_text=True, vertical="top")
+            ws.column_dimensions["A"].width = 110
     path = frappe.get_site_path(file_name)
-    with open(path, "w", newline="") as csv_file:
-        writer = csv.writer(csv_file)
-        writer.writerow(header)
-        writer.writerows(rows)
+    wb.save(path)
     return path
 
 
-def read_preview_csv(file_name: str) -> List[Dict]:
+def read_preview_sheet(file_name: str, sheet_name: str) -> List[Dict]:
     """
-    Returns the rows of a preview CSV of the site folder as dicts. The reviewer can delete the
-    rows of the changes that are not approved.
+    Returns the rows of a sheet of a preview workbook of the site folder as dicts, by the header
+    row. The reviewer can delete the rows of the changes that are not approved.
     """
-    import csv
+    import openpyxl
 
-    with open(frappe.get_site_path(file_name), newline="") as csv_file:
-        return list(csv.DictReader(csv_file))
+    wb = openpyxl.load_workbook(frappe.get_site_path(file_name), read_only=True, data_only=True)
+    rows = list(wb[sheet_name].iter_rows(values_only=True))
+    if not rows:
+        return []
+    header = rows[0]
+    return [dict(zip(header, row)) for row in rows[1:] if any(value is not None for value in row)]
 
 
 def clear_document_cache(doctype: str, names: Iterable[str]):

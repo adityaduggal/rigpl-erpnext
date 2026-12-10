@@ -16,33 +16,31 @@ The reports below show the same calculation. Open this guide from each of them w
 
 ## Check and apply a change
 
-A change of a rule can change the lead time or the ROL of thousands of items. Check the result before it is saved:
+A change of a rule can change the lead time or the ROL of thousands of items. Check the result in one workbook before it is saved:
 
-1. Run the lead time job as a dry run. It saves nothing. It writes `lead_time_preview.csv` in the site folder, with one row for each item that would change.
-
-   ```
-   bench --site <site> execute rigpl_erpnext.rigpl_erpnext.scheduled_tasks.auto_calculate_lead_times.execute --kwargs '{"dry_run": 1}'
-   ```
-
-2. Open the file. Delete the rows that you do not approve.
-3. Apply the remaining rows:
+1. Run the dry run. It saves nothing. It writes `lead_time_rol_review.xlsx` in the site folder.
 
    ```
-   bench --site <site> execute rigpl_erpnext.rigpl_erpnext.scheduled_tasks.auto_calculate_lead_times.execute --kwargs '{"apply_preview": 1}'
+   bench --site <site> execute rigpl_erpnext.rigpl_erpnext.scheduled_tasks.auto_reorder.execute --kwargs '{"dry_run": 1}'
    ```
 
-4. Do the same for the ROL. The job is `rigpl_erpnext.rigpl_erpnext.scheduled_tasks.auto_reorder.execute` and the file is `rol_preview.csv`.
+2. Open the workbook. Read the sheet **Instructions**.
+3. In the sheet **Items**, delete the row of each item whose change you do not approve. Keep the file name and the place.
+4. Apply the remaining rows:
 
-`rol_preview.csv` has all items, the highest existing ROL value (ROL x valuation rate) first. Its columns are:
+   ```
+   bench --site <site> execute rigpl_erpnext.rigpl_erpnext.scheduled_tasks.auto_reorder.execute --kwargs '{"apply_preview": 1}'
+   ```
 
-- **Existing ROL** and **Existing ROQ**: the values of the item now.
-- **Calculated ROL** and **Calculated ROQ**: the result of the method below, without any limit of RIGPL Settings.
+The sheet **Items** has all items, the highest existing ROL value (ROL x valuation rate) first. Its main columns are:
+
+- **Existing Lead Time**, **Existing ROL** and **Existing ROQ**: the values of the item now.
+- **Calculated Lead Time**: the lead time that the apply step saves.
+- **Calculated ROL** and **Calculated ROQ**: the result of the method below, without any limit of RIGPL Settings. They use the Calculated Lead Time.
 - **Applied ROL** and **Applied ROQ**: the values that the apply step saves, after the limits of RIGPL Settings (see Limits on a change).
-- **Basis**: the steps of the calculation.
+- **ROL Basis** and the lead time columns: the steps of the calculation.
 
-The apply step saves only the rows where the Applied ROL is different from the Existing ROL.
-
-The apply step skips an item whose value changed after the dry run. It prints the skipped items. Apply the lead times before the ROL dry run, so the ROL uses the new lead times.
+The apply step saves the lead times first, then the ROL and ROQ. It changes only the values that differ from the existing ones. It skips an item whose value changed after the dry run, and prints the skipped items.
 
 ## Lead time
 
