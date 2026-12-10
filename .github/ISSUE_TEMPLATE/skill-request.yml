@@ -1,0 +1,26 @@
+name: Skill request
+description: Ask for a new agent skill, or a change to one
+title: "feat: skill for "
+labels: ["area:skills"]
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: Task the skill covers
+      description: Say what the agent does with the skill that it cannot do well without it.
+    validations:
+      required: true
+  - type: textarea
+    id: triggers
+    attributes:
+      label: Trigger phrases
+      description: What you type when you want this skill.
+    validations:
+      required: true
+  - type: textarea
+    id: existing
+    attributes:
+      label: Existing skill or script checked
+      description: Name the skill, plugin or script you tried first. A deterministic task needs a script, not a skill (rules/scripts-over-skills.md).
+    validations:
+      required: true
