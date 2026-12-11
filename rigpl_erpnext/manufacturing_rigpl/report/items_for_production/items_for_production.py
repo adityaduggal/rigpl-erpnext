@@ -132,6 +132,7 @@ def get_item_list(filters):
             it.is_purchase_item.as_("pur"),
             it.is_sales_item.as_("sale"),
             it.valuation_rate.as_("vr"),
+            it.lead_time_days.as_("lead"),
         )
         .where(IfNull(it.end_of_life, "2099-12-31") > nowdate())
         .where(attribute_filters(it.name, get_attribute_values(filters)))
@@ -188,6 +189,8 @@ def get_urgency(itd, whd):
         ROL = 2.5 * ROL
     elif 2000 < ROL * VR <= 5000:
         ROL = 1.5 * ROL
+    # The ROL covers the lead time. The bands below count months of demand
+    ROL = ROL * 30 / (flt(itd.get("lead")) or 30)
 
     if dead > 0:
         urg = "Dead Stock"

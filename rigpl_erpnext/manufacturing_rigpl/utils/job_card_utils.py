@@ -315,7 +315,6 @@ def get_job_card_qty_text(qdict):
         + qdict.on_so
         - qdict.on_po
         - ready
-        - qdict.dead_qty
         + qdict.re_order_level
     )
     return (
