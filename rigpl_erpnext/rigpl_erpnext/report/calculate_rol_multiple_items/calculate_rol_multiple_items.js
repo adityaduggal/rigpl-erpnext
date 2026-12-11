@@ -4,6 +4,7 @@
 
 frappe.query_reports["Calculate ROL Multiple Items"] = {
 	"formatter": rigpl_erpnext.report.blank_zero_formatter,
+	"onload": rigpl_erpnext.add_rol_guide_button,
 	"filters": [
 		{
 			"fieldname":"from_date",

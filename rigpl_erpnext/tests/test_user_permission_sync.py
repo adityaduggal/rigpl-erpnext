@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import frappe
@@ -5,6 +6,11 @@ from frappe.tests.utils import FrappeTestCase
 from rohit_common.utils.query_guard import assert_max_queries
 
 from rigpl_erpnext.rigpl_erpnext.scheduled_tasks import user_permission_sync as ups
+from rigpl_erpnext.utils.rigpl_perm import (
+    get_customer_allowed_ids,
+    load_value_permission_context,
+    plan_value_permissions,
+)
 
 USER = "_test_rigpl_ups@example.com"
 OTHER = "_test_rigpl_ups_other@example.com"
@@ -137,3 +143,65 @@ class TestSyncUserPermissions(FrappeTestCase):
             self.assertEqual(to_insert, [(USER, "Role", "Accounts User", "", 1)])
             self.assertTrue(frappe.db.exists("User Permission", {"user": USER, "allow": "Role"}))
             self.assertEqual(ups.sync_user_permissions(dry_run=True), ([], []))
+
+
+class TestValueRolePermissions(FrappeTestCase):
+    """The Customer, Contact and Address permissions that Customer on_update sets (#313)"""
+
+    VALUES = {"Customer": ["CUST"], "Contact": ["CON-1", "CON-2"], "Address": ["ADD-1"]}
+    RULES = [rule(dt, role="Sales User") for dt in ("Customer", "Contact", "Address")]
+
+    def plan(self, perms=(), roles=None, enabled=(USER,), allowed=(USER,)):
+        context = ctx(self.RULES, perms, roles or {USER: {"Sales User"}}, enabled)
+        return plan_value_permissions(self.VALUES, list(allowed), context)
+
+    def test_user_with_the_role_gets_each_value(self):
+        to_insert, to_delete = self.plan()
+        self.assertEqual(to_insert, [(USER, "Customer", "CUST", None, 1), (USER, "Contact", "CON-1", None, 1),
+            (USER, "Contact", "CON-2", None, 1), (USER, "Address", "ADD-1", None, 1)])
+        self.assertEqual(to_delete, [])
+
+    def test_existing_permission_is_not_added_again(self):
+        to_insert, _ = self.plan([perm("UP-1", USER, "Contact", "CON-1")])
+        self.assertNotIn((USER, "Contact", "CON-1", None, 1), to_insert)
+        self.assertEqual(len(to_insert), 3)
+
+    def test_user_without_the_role_gets_nothing_and_keeps_the_permission(self):
+        to_insert, to_delete = self.plan([perm("UP-1", USER, "Customer", "CUST")], roles={USER: set()})
+        self.assertEqual((to_insert, to_delete), ([], []))
+
+    def test_system_manager_and_disabled_user_lose_the_permission(self):
+        perms = [perm("UP-1", USER, "Customer", "CUST"), perm("UP-2", USER, "Address", "ADD-1")]
+        for roles, enabled in (({USER: {"Sales User", "System Manager"}}, (USER,)), (None, ())):
+            to_insert, to_delete = self.plan(perms, roles=roles, enabled=enabled)
+            self.assertEqual(to_insert, [])
+            self.assertEqual(keys(to_delete), ["UP-1", "UP-2"])
+
+    def test_permission_of_a_user_who_is_not_allowed_is_deleted(self):
+        _, to_delete = self.plan([perm("UP-1", OTHER, "Contact", "CON-1"), perm("UP-2", USER, "Contact", "CON-1")])
+        self.assertEqual(keys(to_delete), ["UP-1"])
+
+    def test_permission_of_another_value_is_left_alone(self):
+        _, to_delete = self.plan([perm("UP-1", OTHER, "Contact", "CON-9")])
+        self.assertEqual(to_delete, [])
+
+    def test_reads_do_not_grow_with_the_values(self):
+        def count(contacts):
+            values = {"Customer": ["CUST"], "Contact": contacts, "Address": ["ADD-1"]}
+            load_value_permission_context(values, [USER, OTHER])  # warms the meta
+            with assert_max_queries(1000, test_case=self) as guard:
+                load_value_permission_context(values, [USER, OTHER])
+            return guard.count
+
+        self.assertEqual(count(["CON-1"]), count([f"CON-{idx}" for idx in range(300)]))
+
+    def test_allowed_ids_reads_do_not_grow_with_the_sales_team(self):
+        def count(persons):
+            customer = SimpleNamespace(sales_team=[d(sales_person=name) for name in persons],
+                customer_login_id=None, default_sales_partner=None)
+            get_customer_allowed_ids("CUST", customer)  # warms the meta
+            with assert_max_queries(1000, test_case=self) as guard:
+                get_customer_allowed_ids("CUST", customer)
+            return guard.count
+
+        self.assertEqual(count(["SP-1"]), count([f"SP-{idx}" for idx in range(10)]))

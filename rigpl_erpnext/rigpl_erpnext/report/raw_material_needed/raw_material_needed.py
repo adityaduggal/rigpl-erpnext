@@ -9,6 +9,7 @@ from pypika.terms import Case
 from ....utils.item_attribute_utils import attribute_filters, get_item_sort_keys, chunks, get_attribute_map
 from ....utils.report_utils import blank_zeros
 from ....utils.stock_utils import get_first_reorder_levels
+from ....utils.warehouse_utils import RAW_MATERIAL, READY, get_listed_warehouses, get_stock_bucket
 
 TEXT = ["Is RM", "Brand", "{bm} Quality", "Special Treatment", "Tool Type"]
 NUMERIC = ["d1_mm", "w1_mm", "l1_mm"]
@@ -18,21 +19,26 @@ ATTRIBUTE_FILTERS = {"rm": "Is RM", "bm": "Base Material", "brand": "Brand", "qu
 # Bin sums: column
 BIN_FIELDS = {"so": "reserved_qty", "po": "ordered_qty", "plan": "planned_qty", "indent": "indented_qty",
     "prd": "reserved_qty_for_production"}
-# actual qty of a warehouse: column
-WAREHOUSES = {"brm": "RM-BGH655 - RIGPL", "drm": "RM-DEL20A - RIGPL", "bgh": "BGH655 - RIGPL",
-    "del20a": "DEL20A - RIGPL", "dead": "Dead Stock - RIGPL"}
+# The warehouses that get a column: the listed Raw Material and ready (Finished, Dead) ones
+COLUMN_BUCKETS = (RAW_MATERIAL, READY)
 BANDS = ["1<30 Days", "2<60 Days", "3<90 Days", "4<120 Days", "5<150 Days", "6<180 Days"]
 
 def execute(filters=None):
     if not filters:
         filters = {}
 
-    columns = get_columns()
-    data = get_items(filters)
+    warehouses = get_column_warehouses()
+    columns = get_columns(warehouses)
+    data = get_items(filters, warehouses)
 
     return columns, data
 
-def get_columns():
+def get_column_warehouses():
+    """The listed Raw Material and ready warehouses by listing serial. A new warehouse gets a column."""
+    return [wh for wh in get_listed_warehouses() if get_stock_bucket(wh.warehouse_type) in COLUMN_BUCKETS]
+
+
+def get_columns(warehouses):
     return [
             "Item:Link/Item:130",
             ###Below are attribute fields
@@ -44,11 +50,9 @@ def get_columns():
             "RO:Float:40", "SO:Float:40", "PO:Float:40",
             "PL:Float:40", "IND:Float:50", "PRD:Float:50",
             "Description::300",
-            "BRM:Float:50", "DRM:Float:50", "BGH:Float:50", "DEL:Float:50",
-            "Dead:Float:50",
-    ]
+    ] + ["{}:Float:50".format(wh.rig_short_code) for wh in warehouses]
 
-def get_items(filters):
+def get_items(filters, warehouses):
     """
     The purchase items of the filters that have Bins, with their stock and the stock bands. The
     attributes come from get_attribute_map and the stock from grouped Bin queries (#187), in place
@@ -60,7 +64,7 @@ def get_items(filters):
     text = [att.format(bm=bm) for att in TEXT]
     items = get_item_rows(filters, bm)
     names = [it.name for it in items]
-    stock = get_stock(names)
+    stock = get_stock(names, warehouses)
     rol_by_item = {}
     for chunk in chunks(names):
         rol_by_item.update(get_first_reorder_levels(chunk))
@@ -73,10 +77,10 @@ def get_items(filters):
         values = att_map.get(it.name, {})
         rol = flt(rol_by_item.get(it.name))
         so, po, plan, ind, prd = (flt(qty.get(key)) for key in BIN_FIELDS)
-        brm, drm, bgh, del20a, dead = (flt(qty.get(key)) for key in WAREHOUSES)
+        actual = [flt(qty.get(column_key(index))) for index in range(len(warehouses))]
 
-        total = (drm + brm + plan + po + ind + bgh + del20a + dead) - prd
-        stock_qty = drm + brm + bgh + del20a + dead - prd
+        total = sum(actual) + plan + po + ind - prd
+        stock_qty = sum(actual) - prd
         calc_rol = get_calc_rol(rol)
         fut_stock = "Raise More PO and Indent" if total < so else get_stock_band(total, so, calc_rol, rol)
         cur_stock = "NO STOCK" if stock_qty < calc_rol else get_stock_band(stock_qty, so, calc_rol, rol)
@@ -84,8 +88,7 @@ def get_items(filters):
         actual_data.append(blank_zeros(
             [it.name] + [values.get(att) or "-" for att in text]
             + [flt(values[att], 3) if values.get(att) is not None else None for att in NUMERIC]
-            + [fut_stock, cur_stock, it.lead_time_days, total, rol, so, po, plan, ind, prd, it.description,
-            brm, drm, bgh, del20a, dead]
+            + [fut_stock, cur_stock, it.lead_time_days, total, rol, so, po, plan, ind, prd, it.description] + actual
         ))
 
     return actual_data
@@ -134,12 +137,16 @@ def get_item_rows(filters, bm):
     return query.run(as_dict=1)
 
 
-def get_stock(items):
-    """{item: {column: qty}} of the Bin sums and the actual qty of each warehouse in WAREHOUSES"""
+def column_key(index):
+    return "wh{}".format(index)
+
+
+def get_stock(items, warehouses):
+    """{item: {column: qty}} of the Bin sums and the actual qty of each warehouse of `warehouses`"""
     bn = frappe.qb.DocType("Bin")
     sums = [Sum(getattr(bn, field)).as_(key) for key, field in BIN_FIELDS.items()]
-    actual = [Sum(Case().when(bn.warehouse == warehouse, bn.actual_qty).else_(0)).as_(key)
-        for key, warehouse in WAREHOUSES.items()]
+    actual = [Sum(Case().when(bn.warehouse == wh.name, bn.actual_qty).else_(0)).as_(column_key(index))
+        for index, wh in enumerate(warehouses)]
     stock = {}
     for chunk in chunks(items):
         rows = frappe.qb.from_(bn).select(bn.item_code, *sums, *actual).where(bn.item_code.isin(chunk)) \

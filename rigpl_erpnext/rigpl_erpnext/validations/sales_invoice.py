@@ -9,7 +9,7 @@ from rigpl_erpnext.rigpl_erpnext.shipping.accounts import BOOKING, NONE
 from rigpl_erpnext.rigpl_erpnext.shipping.registry import transporter_api
 from rigpl_erpnext.utils.so_rate_utils import check_dn_rates_match_so, copy_so_rates, ignore_pricing_rule_for_so_rows
 from rigpl_erpnext.utils.sales_utils import check_gst_rules, check_strict_po_rules, copy_address_and_check, \
-    copy_so_price_lists, get_item_price_rows, get_linked_so_data
+    copy_so_price_lists, get_item_price_rows, get_linked_so_data, validate_delivery_warehouses
 
 
 
@@ -29,6 +29,13 @@ def validate(doc, method):
     so_data = get_linked_so_data(doc)
     check_strict_po_rules(doc, so_data)
     copy_address_and_check(doc, so_data)
+    check_delivery_warehouses(doc)
+
+
+def check_delivery_warehouses(doc):
+    """A Sales Invoice that updates stock ships from the same warehouses as a Delivery Note (#306)."""
+    if doc.update_stock == 1 and getattr(doc, "_action", None) == "submit":
+        validate_delivery_warehouses(doc, doc.items)
 
 
 def on_submit(doc, method):

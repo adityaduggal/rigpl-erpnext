@@ -1,0 +1,37 @@
+name: Bug
+description: Something is broken
+title: "fix: "
+labels: ["type:bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Say what you saw. Paste the exact error.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: One action for each line.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+    validations:
+      required: true
+  - type: dropdown
+    id: frappe-version
+    attributes:
+      label: Frappe version
+      options:
+        - version-13
+        - version-14
+        - version-15
+        - version-16
+        - Not a Frappe app
+    validations:
+      required: true

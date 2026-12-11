@@ -10,7 +10,6 @@ from ...utils.sales_utils import compare_cust_pmt_terms
 
 
 def on_update(doc, method):
-    allowed_ids = []
     # Check if Customer Login ID is not Repeated
     if doc.customer_login_id:
         other_login_id = frappe.db.get_value("Customer", {"customer_login_id": doc.customer_login_id,
@@ -24,55 +23,12 @@ def on_update(doc, method):
         if other_lead:
             frappe.throw("Lead {0} already linked to Customer {1}".format(doc.lead_name, other_lead))
 
-    allowed_ids = get_customer_allowed_ids(doc.name)
-    for user in allowed_ids:
-        role_list = get_user_roles(user)
-        role_in_settings, apply_to_all_doctypes, applicable_for = \
-            check_role(role_list, "Customer", apply_to_all_doctypes="None")
-        if role_in_settings == 1:
-            create_new_user_perm(allow="Customer", for_value=doc.name, user=user,
-                                 apply_to_all_doctypes=apply_to_all_doctypes, applicable_for=applicable_for)
-
-    con_list = get_dl_parent(dt='Contact', linked_dt='Customer', linked_dn=doc.name)
-    for contact in con_list:
-        for user in allowed_ids:
-            role_list = get_user_roles(user)
-            role_in_settings, apply_to_all_doctypes, applicable_for = check_role(role_list, "Contact",
-                                                                                 apply_to_all_doctypes="None")
-            if role_in_settings == 1:
-                create_new_user_perm(allow="Contact", for_value=contact[0], user=user,
-                                     apply_to_all_doctypes=apply_to_all_doctypes, applicable_for=applicable_for)
-
-    add_list = get_dl_parent(dt='Address', linked_dt='Customer', linked_dn=doc.name)
-    for address in add_list:
-        for user in allowed_ids:
-            role_list = get_user_roles(user)
-            role_in_settings, apply_to_all_doctypes, applicable_for = \
-                check_role(role_list, "Address", apply_to_all_doctypes="None")
-            if role_in_settings == 1:
-                create_new_user_perm(allow="Address", for_value=address[0], user=user,
-                                     apply_to_all_doctypes=apply_to_all_doctypes, applicable_for=applicable_for)
-
-    cust_perm_list = get_permission(allow="Customer", for_value=doc.name)
-    con_perm_list = []
-    add_perm_list = []
-    if con_list:
-        for contact in con_list:
-            con_perm_list_temp = get_permission(allow="Contact", for_value=contact[0])
-            con_perm_list.extend(con_perm_list_temp)
-    if add_list:
-        for add in add_list:
-            add_perm_list_temp = get_permission(allow="Address", for_value=add[0])
-            add_perm_list.extend(add_perm_list_temp)
-    for perm in cust_perm_list:
-        if perm[3] not in allowed_ids:
-            delete_permission(perm[0])
-    for perm in add_perm_list:
-        if perm[3] not in allowed_ids:
-            delete_permission(perm[0])
-    for perm in con_perm_list:
-        if perm[3] not in allowed_ids:
-            delete_permission(perm[0])
+    allowed_ids = get_customer_allowed_ids(doc.name, doc)
+    sync_value_permissions({
+        "Customer": [doc.name],
+        "Contact": [row[0] for row in get_dl_parent(dt='Contact', linked_dt='Customer', linked_dn=doc.name)],
+        "Address": [row[0] for row in get_dl_parent(dt='Address', linked_dt='Customer', linked_dn=doc.name)],
+    }, allowed_ids)
 
 
 def validate(doc, method):

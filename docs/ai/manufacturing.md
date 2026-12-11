@@ -6,7 +6,10 @@
   - `process_sheet_update`: batched reads, writes only what changed;
   - `create_new_job_cards`: short closes Job Cards of delivered or closed Sales Orders, and deletes Job Cards without a Sales Order that still have a zero qty. One batched Sales Order read;
   - `update_job_card_status`;
-  - `auto_reorder` (ROL, quarterly). Rare sales items get ROL 0 and consumption with Stock Entries is added (`stock_utils.get_sales_rol`, `get_consumption_rol`, #219). User guide: `rigpl_erpnext/docs/user/reorder_level.md`.
+  - `auto_reorder.execute` (quarterly) saves the lead times first (flow time from job cards, or PO to GRN weighted by qty, shrunk toward the template: `lead_time_utils.get_items_lead_time`), then the ROL. `auto_calculate_lead_times.execute` sets only lead times, for manual runs.
+  - `utils/flow_utils.py`: Little's law and cumulative flow time for any start/end events (job cards, PO to GRN, SO to DN). Reuse it, do not copy the math.
+  - `auto_reorder` (ROL, quarterly). Sales items: orders plus conversions, MAD cap, ADI/CV² pattern, ABC x XYZ service level (`stock_utils.get_sales_rol`). Rare sales items get ROL 0.
+  - Review: `auto_reorder.execute(dry_run=1)` writes `lead_time_rol_review.xlsx` (sheets Instructions and Items, lead time and ROL per item) in the site folder. `apply_preview=1` saves the reviewed rows: lead times, then ROL. User guide: `rigpl_erpnext/docs/user/reorder_level.md`.
 - Batch read helpers: `utils/stock_utils.get_quantities_for_items`, `utils/sales_utils.get_open_so_lines` and `manufacturing_rigpl/utils/batch_qty_utils.py` (Bins, operations, Job Card rows, pending Process Sheet operations).
 - `update_job_card_status` calculates the `validate` fields of all draft Job Cards with these reads and writes only the changes (`bulk_set_fields`). A Job Card gets a full `save()` only when `total_qty`, `for_quantity` or its structure changes. The single-Job-Card functions in `job_card_utils.py` take the same pre-loaded inputs as optional arguments.
 - Size order: `utils/item_attribute_utils.get_size_sort_keys` sorts items as the website variant table does (template attributes with Use in Description, in table order). Process Sheet WIP rows use it, and `rank_rm_rows` uses it for RM rows with the same cost (#222).
@@ -20,3 +23,4 @@ Work in progress: epic #165, "Manufacturing crons and BOM Templates", a sub-issu
 - Target design: one 30-minute long-queue pipeline that replaces the `all` and hourly hooks.
 - BOM Templates get multi-value rules. Old templates are disabled, never deleted.
 - User guides: `rigpl_erpnext/docs/user/{bom_templates,process_sheet}.md`, shown in a desk dialog by `utils/guide_utils.get_user_guide` (login only, not a web page). Update them with each change to the BOM Template or Process Sheet flow (#186).
+- #306 Delivery Rule of a Warehouse (`rig_delivery_rule` Always / Item Rule / Never, `rig_deliver_made_to_order_items`, table `rig_delivery_rules` = Item Variant Restrictions with `item_number` as the Rule #). `utils/delivery_rules.py` (`DeliveryRules`, batched) replaces the Finished Stock type check on Delivery Note (`validate_made_to_order_items`), Sales Invoice with `update_stock` and Pick List (`validations/pick_list.py`). Blank rule defaults by type (Finished Stock, Dead Stock = Always). User guide: `rigpl_erpnext/docs/user/warehouse_delivery_rules.md` (Warehouse button).

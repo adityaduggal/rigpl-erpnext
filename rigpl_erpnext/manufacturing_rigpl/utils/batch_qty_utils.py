@@ -84,7 +84,7 @@ def get_bin_map(items):
             .select(
                 bn.item_code, bn.warehouse, bn.actual_qty, bn.stock_uom, bn.reserved_qty,
                 bn.ordered_qty, bn.planned_qty, bn.reserved_qty_for_production,
-                wh.is_subcontracting_warehouse,
+                wh.rig_is_subcontracting_warehouse,
             )
             .where(bn.item_code.isin(chunk))
             .run(as_dict=True)
@@ -96,7 +96,7 @@ def get_bin_map(items):
             tot.on_so += flt(row.reserved_qty)
             tot.on_po += flt(row.ordered_qty)
             tot.planned += flt(row.planned_qty)
-            if tot.subcon_qty is None and row.is_subcontracting_warehouse and row.actual_qty > 0:
+            if tot.subcon_qty is None and row.rig_is_subcontracting_warehouse and row.actual_qty > 0:
                 tot.subcon_qty = row.actual_qty
     return bins, totals
 

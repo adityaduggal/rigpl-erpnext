@@ -1,0 +1,27 @@
+name: Feature
+description: A new script, standard or capability
+title: "feat: "
+labels: ["type:feature"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: One or two sentences. What can you do after this that you cannot do now?
+    validations:
+      required: true
+  - type: textarea
+    id: tasks
+    attributes:
+      label: Tasks
+      description: A checklist. Each task is one commit.
+      placeholder: "- [ ] First task"
+    validations:
+      required: true
+  - type: textarea
+    id: done-when
+    attributes:
+      label: Done when
+      description: A check someone can run.
+    validations:
+      required: true

@@ -15,10 +15,10 @@ from rigpl_erpnext.manufacturing_rigpl.utils.process_sheet_utils import create_p
 
 
 def validate(doc, method):
-    validate_item_pack_size(doc, enforce=0)
-    validate_item_mov(doc, enforce=0)
-    validate_address_google_update(doc.customer_address)
-    validate_address_google_update(doc.shipping_address_name)
+    items = get_item_rules(doc)
+    validate_item_pack_size(doc, enforce=0, items=items)
+    validate_item_mov(doc, enforce=0, items=items)
+    validate_addresses_google_update([doc.customer_address, doc.shipping_address_name])
     add_list = [doc.customer_address, doc.shipping_address_name]
     for add in add_list:
         check_validated_gstin(add, doc)
@@ -41,7 +41,7 @@ def validate(doc, method):
     if cust_doc.sales_team is None:
         frappe.throw("Cannot Book Sales Order since Customer " + cust_doc.name +
                      " does not have a Sales Team Defined")
-    update_fields(doc)
+    update_fields(doc, cust_doc)
     check_gst_rules(doc, doc.customer_address, doc.taxes_and_charges)
     check_sales_taxes_integrity(doc)
     check_price_list(doc)
@@ -74,8 +74,7 @@ def check_price_list(doc):
                     f"To Proceed Correct the Price.")
 
 
-def update_fields(doc):
-    cust_doc = frappe.get_doc("Customer", doc.customer)
+def update_fields(doc, cust_doc):
     if cust_doc.follow_strict_po_rules == 1:
         doc.follow_strict_po_rules = 1
     # Adding the Sales Team data from Customer to the Sales Team of Sales Order.
@@ -103,13 +102,13 @@ def update_fields(doc):
                                           doc.taxes_and_charges, "letter_head")
     doc.letter_head = letter_head_tax
 
-    for items in doc.items:
-        get_hsn_code(items)
+    set_hsn_codes(doc.items)
 
 
 def on_submit(so, method):
-    validate_item_pack_size(so)
-    validate_item_mov(so)
+    items = get_item_rules(so)
+    validate_item_pack_size(so, items=items)
+    validate_item_mov(so, items=items)
     cust_doc = frappe.get_doc("Customer", so.customer)
     if so.bypass_credit_check != 1:
         check_overdue_receivables(cust_doc)
@@ -186,9 +185,11 @@ def after_submit(ex_dt, ex_dn, new_so_doc):
 
 
 def makes_process_sheet_if_needed(so):
+    item_codes = list({it.item_code for it in so.items})
+    mto_items = set(frappe.get_all("Item", filters={"name": ("in", item_codes), "made_to_order": 1},
+        pluck="name"))
     for it in so.items:
-        it_doc = frappe.get_doc("Item", it.item_code)
-        if it_doc.made_to_order == 1:
+        if it.item_code in mto_items:
             create_ps_from_so_item(it)
 
 

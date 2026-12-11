@@ -2,22 +2,19 @@
 from __future__ import unicode_literals
 from rigpl_erpnext.utils.item_utils import *
 from datetime import date, datetime
-from frappe.utils import cint, getdate
+from frappe.utils import cint, flt, getdate
 from ...utils.lead_time_utils import get_item_lead_time
-from ...utils.stock_utils import get_max_lead_times
+from ...utils.stock_utils import round_to_min_order_qty
 from rohit_common.utils.rohit_common_utils import fn_check_digit, fn_next_string
 
 def validate(doc, method):
     if doc.variant_of:
         template = frappe.get_doc("Item", doc.variant_of)
         if doc.lead_time_days == 0 and not doc.is_new():
+            # Measured, or the lead time of the template (docs/user/reorder_level.md)
             ldt_dict = get_item_lead_time(doc.name)
-            if ldt_dict.avg_days_wt == 0:
-                lead_time = get_max_lead_times(doc.name)
-                if lead_time > 0:
-                    doc.lead_time_days = lead_time
-            else:
-                doc.lead_time_days = ldt_dict.avg_days_wt
+            if ldt_dict:
+                doc.lead_time_days = ldt_dict.lead_time
         if doc.get("__islocal") == 1:
             check_item_defaults(template, doc)
         else:
@@ -26,6 +23,7 @@ def validate(doc, method):
     validate_variants(doc)
     validate_attribute_numeric(doc)
     validate_reoder(doc)
+    sync_roq_with_min_order_qty(doc)
     web_catalog(doc)
     description, long_desc = generate_description(doc)
     doc.description = description
@@ -50,6 +48,16 @@ def validate(doc, method):
         doc.item_name = doc.name
         doc.item_code = doc.name
         doc.description = doc.name
+
+
+def sync_roq_with_min_order_qty(doc):
+    """
+    Keeps the Re Order Qty of each Re Order Level row a multiple of the Minimum Order Qty, and
+    not below the Re Order Level (docs/user/reorder_level.md)
+    """
+    for row in doc.get("reorder_levels") or []:
+        roq = max(flt(row.warehouse_reorder_qty), flt(row.warehouse_reorder_level))
+        row.warehouse_reorder_qty = round_to_min_order_qty(roq, doc.min_order_qty)
 
 
 def validate_pl_item_rule(doc):

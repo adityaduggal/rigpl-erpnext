@@ -13,3 +13,9 @@ rigpl_erpnext.show_user_guide = function(guide, title) {
         dialog.show();
     });
 };
+
+// Help button for the reports that use the Lead Time or the Re Order Level (docs/user/reorder_level.md)
+rigpl_erpnext.add_rol_guide_button = function(report) {
+    report.page.add_inner_button(__("Lead Time and ROL Help"), () => rigpl_erpnext.show_user_guide(
+        "reorder_level", __("Lead Time and Re Order Level")));
+};

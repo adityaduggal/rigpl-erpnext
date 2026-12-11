@@ -59,10 +59,10 @@ class TestSRBookRate(FrappeTestCase):
 
     def test_warehouse_rules(self):
         self.assertEqual(sr.apply_warehouse_rule(170, None), 170)
-        self.assertEqual(sr.apply_warehouse_rule(170, frappe._dict(valuation_rule="")), 170)
-        fixed = frappe._dict(valuation_rule="Fixed Rate", valuation_rule_value=1)
+        self.assertEqual(sr.apply_warehouse_rule(170, frappe._dict(rig_valuation_rule="")), 170)
+        fixed = frappe._dict(rig_valuation_rule="Fixed Rate", rig_valuation_rule_value=1)
         self.assertEqual(sr.apply_warehouse_rule(170, fixed), 1)
-        pct = frappe._dict(valuation_rule="Percent of Rate", valuation_rule_value=25)
+        pct = frappe._dict(rig_valuation_rule="Percent of Rate", rig_valuation_rule_value=25)
         self.assertEqual(sr.apply_warehouse_rule(1000, pct), 250)
 
 

@@ -108,4 +108,5 @@ frappe.query_reports["Item Report RIGPL"] = {
 		}
 	],
 	"formatter": rigpl_erpnext.report.blank_zero_formatter,
+	"onload": rigpl_erpnext.add_rol_guide_button,
 }

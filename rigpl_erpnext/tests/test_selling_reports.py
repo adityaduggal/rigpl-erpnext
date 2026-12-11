@@ -46,6 +46,13 @@ def raw(doctype, **values):
     return doc.name
 
 
+def insert_warehouse(name, warehouse_type, serial=0, short_code=None, subcon=0, disabled=0):
+    """A test Warehouse with the fields that the stock reports and the warehouse helper read. Returns its name."""
+    return raw("Warehouse", name=name, warehouse_name=name, rig_short_code=short_code or name[-6:],
+        rig_listing_serial=serial, is_group=0, disabled=disabled, warehouse_type=warehouse_type,
+        rig_is_subcontracting_warehouse=subcon)
+
+
 def set_columns(doctype, name, **values):
     """Set columns that are not in the v13 meta (v12 data, for example Contact.customer)."""
     tab = frappe.qb.DocType(doctype)

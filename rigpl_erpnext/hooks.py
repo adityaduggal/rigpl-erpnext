@@ -142,6 +142,7 @@ doctype_js = {
     "Quotation": "public/js/sales_quantity_guide.js",
     "Sales Order": "public/js/sales_quantity_guide.js",
     "ToDo": "public/js/todo.js",
+    "Warehouse": "public/js/warehouse.js",
     "Website Theme": "public/js/website_theme.js",
 }
 
@@ -182,9 +183,18 @@ doc_events = {
         "autoname": "rigpl_erpnext.rigpl_erpnext.validations.bank_account.autoname",
     },
     "File": {
-        "validate": "rigpl_erpnext.website_rigpl.seo.locations.validate_hours_file",
-        "on_update": "rigpl_erpnext.website_rigpl.seo.locations.clear_hours_cache",
-        "on_trash": "rigpl_erpnext.website_rigpl.seo.locations.clear_hours_cache",
+        "validate": [
+            "rigpl_erpnext.website_rigpl.seo.locations.validate_hours_file",
+            "rigpl_erpnext.website_rigpl.seo.photos.validate_photo_file",
+        ],
+        "on_update": [
+            "rigpl_erpnext.website_rigpl.seo.locations.clear_hours_cache",
+            "rigpl_erpnext.website_rigpl.seo.photos.clear_photo_cache",
+        ],
+        "on_trash": [
+            "rigpl_erpnext.website_rigpl.seo.locations.clear_hours_cache",
+            "rigpl_erpnext.website_rigpl.seo.photos.clear_photo_cache",
+        ],
     },
     "Comment": {
         "on_update": "rigpl_erpnext.website_rigpl.seo.images.clear_alt_cache",
@@ -343,6 +353,7 @@ doc_events = {
     "Warehouse": {
         "validate": "rigpl_erpnext.rigpl_erpnext.validations.warehouse.validate"
     },
+    "Pick List": {"validate": "rigpl_erpnext.rigpl_erpnext.validations.pick_list.validate"},
     "About Us Settings": {"validate": "rigpl_erpnext.website_rigpl.seo.images.validate_images"},
     "Contact Us Settings": {"validate": "rigpl_erpnext.website_rigpl.seo.images.validate_images"},
     "Website Settings": {"validate": "rigpl_erpnext.website_rigpl.seo.images.validate_images"},
@@ -393,8 +404,7 @@ scheduler_events = {
         "15 3 01 */3 *": [
             "rigpl_erpnext.rigpl_erpnext.scheduled_tasks.customer_rating.enqueue_job",
             "rigpl_erpnext.rigpl_erpnext.scheduled_tasks.auto_reorder.enqueue_rol_job",
-            "rigpl_erpnext.website_rigpl.sales_rank.enqueue_sales_rank",
-            "rigpl_erpnext.rigpl_erpnext.scheduled_tasks.auto_calculate_lead_times.enqueue_job"
+            "rigpl_erpnext.website_rigpl.sales_rank.enqueue_sales_rank"
             # Runs on 1st Quarter End Jan, Apr, Jul, Oct at 3:15 AM
         ],
     },

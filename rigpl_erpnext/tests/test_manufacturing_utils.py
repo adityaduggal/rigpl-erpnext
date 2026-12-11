@@ -626,10 +626,14 @@ class TestUserGuide(FrappeTestCase):
         self.assertEqual((one.count("</details>"), three.count("</details>")), (2, 1))
 
     def test_settings_guide_has_each_field(self):
+        # One collapsed section for each section of the form, with one for each field inside it
         html = get_user_guide("rigpl_settings")
-        layout = ("Section Break", "Column Break")
-        missing = [d.label for d in frappe.get_meta("RIGPL Settings").fields
-            if d.fieldtype not in layout and ": {0}</b>".format(escape_html(d.label)) not in html]
+        fields = frappe.get_meta("RIGPL Settings").fields
+        sections = [d.label for d in fields if d.fieldtype == "Section Break"]
+        missing = [label for label in sections
+            if "<details><summary><b>{0}</b>".format(escape_html(label)) not in html]
+        missing += [d.label for d in fields if d.fieldtype not in ("Section Break", "Column Break")
+            and '<details class="ml-3"><summary><b>{0}</b>'.format(escape_html(d.label)) not in html]
         self.assertEqual(missing, [])
 
 
@@ -884,20 +888,6 @@ class TestGetOperationValues(FrappeTestCase):
 
 
 class TestBatchQtyHelpers(FrappeTestCase):
-    MULTIPLIERS = [
-        {"multiplier": 5, "value": 1000},
-        {"multiplier": 2.5, "value": 2000},
-        {"multiplier": 2, "value": 2500},
-    ]
-
-    def test_calculated_rol_uses_the_last_band_that_fits(self):
-        from rigpl_erpnext.utils.stock_utils import get_calculated_rol
-
-        # The last band that fits wins, so the 5x and 2.5x bands are never used (old behavior)
-        self.assertEqual(get_calculated_rol(10, 50, self.MULTIPLIERS), 20)
-        self.assertEqual(get_calculated_rol(10, 220, self.MULTIPLIERS), 20)
-        self.assertEqual(get_calculated_rol(10, 300, self.MULTIPLIERS), 10)
-
     def test_so_lines_filter_by_so_detail(self):
         from rigpl_erpnext.utils.sales_utils import get_so_date_value
 
@@ -921,8 +911,8 @@ class TestItemQuantityQueries(FrappeTestCase):
     def setUp(self):
         insert_stock_item(QTY_ITEM)
         for name, subcon in ((QTY_WH, 0), (SUBCON_WH, 1)):
-            frappe.get_doc(doctype="Warehouse", name=name, warehouse_name=name, short_code=name[-4:],
-                is_subcontracting_warehouse=subcon).db_insert()
+            frappe.get_doc(doctype="Warehouse", name=name, warehouse_name=name, rig_short_code=name[-4:],
+                rig_is_subcontracting_warehouse=subcon).db_insert()
 
     def tearDown(self):
         frappe.db.rollback()

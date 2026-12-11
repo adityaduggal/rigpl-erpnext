@@ -316,14 +316,14 @@ def get_job_card_qty_text(qdict):
         - qdict.on_po
         - ready
         - qdict.dead_qty
-        + qdict.calculated_rol
+        + qdict.re_order_level
     )
     return (
         f"SO = {qdict.on_so} \nPO = {qdict.on_po} \nNeeded for PRD = "
         f"{qdict.reserved_for_prd} \n Finished Stock = {qdict.finished_qty} \nDead Stock = "
-        f"{qdict.dead_qty} \n Work In Progress = {qdict.wip_qty} \nReal ROL = "
-        f"{qdict.re_order_level} But Calculated ROL = {qdict.calculated_rol} \nMinimum Qty to "
-        f"be Produced = {min_needed} AND Qty Needed for Order = {qty_for_order}"
+        f"{qdict.dead_qty} \n Work In Progress = {qdict.wip_qty} \nROL = "
+        f"{qdict.re_order_level} \nMinimum Qty to be Produced = {min_needed} AND Qty Needed for "
+        f"Order = {qty_for_order}"
     )
 
 

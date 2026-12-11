@@ -2,6 +2,7 @@
 Builds a ShipmentRequest from a Carrier Tracking (#168), so the adapters never read docs.
 About 6 queries for any number of packages and items.
 """
+from dataclasses import replace
 from typing import Dict, List, Optional
 
 import frappe
@@ -85,6 +86,29 @@ def load_commodities(doc) -> List[Commodity]:
             for i in items]
 
 
+def with_invoice_charges(doc, items: List[Commodity]) -> List[Commodity]:
+    """Freight and insurance of the Sales Invoice are part of the customs value: the lines
+    must total the invoice Grand Total, as the customs invoice PDF does."""
+    if not items or doc.document != "Sales Invoice" or not doc.document_name:
+        return items
+    return spread_charges(items, flt(frappe.db.get_value("Sales Invoice", doc.document_name, "grand_total")))
+
+
+def spread_charges(items: List[Commodity], grand_total: float) -> List[Commodity]:
+    """Share what the grand total has above the item lines over the lines by value. The last
+    line takes the rounding cents, so the lines total the grand total to the cent."""
+    values = [round(i.unit_price * i.quantity, 2) for i in items]
+    charges = round(grand_total - sum(values), 2)
+    if charges <= 0 or sum(values) <= 0:
+        return items
+    result, given = [], 0.0
+    for n, (item, value) in enumerate(zip(items, values)):
+        extra = round(charges - given, 2) if n == len(items) - 1 else round(charges * value / sum(values), 2)
+        given += extra
+        result.append(replace(item, unit_price=(value + extra) / item.quantity if item.quantity else 0.0))
+    return result
+
+
 def invoice_rows(invoice: str) -> list:
     """The item table that RIGPL Settings selects. The synopsis is the default: it hides item details."""
     table = frappe.get_cached_value("RIGPL Settings", "RIGPL Settings", "carrier_invoice_table") or "Item Synopsis"
@@ -103,11 +127,16 @@ def build_shipment_request(doc, service_code: str, test_marking: bool = False) -
     addresses = load_addresses([doc.from_address, doc.to_address], doc.contact_person, doc.to_address)
     if doc.from_address not in addresses or doc.to_address not in addresses:
         frappe.throw(f"From Address and To Address are needed in {frappe.get_desk_link(doc.doctype, doc.name)}")
+    origin, destination = addresses[doc.from_address], addresses[doc.to_address]
+    commodities = load_commodities(doc)
+    # The customs value of an export sale is the invoice Grand Total, not the item rows alone
+    if (doc.purpose or "SOLD") == "SOLD" and not doc.is_inward and origin.country_code != destination.country_code:
+        commodities = with_invoice_charges(doc, commodities)
     return ShipmentRequest(
         reference=doc.name,
         service_code=service_code,
-        origin=addresses[doc.from_address],
-        destination=addresses[doc.to_address],
+        origin=origin,
+        destination=destination,
         packages=load_packages(doc),
         declared_value=flt(doc.amount),
         currency=doc.currency or "INR",
@@ -117,7 +146,7 @@ def build_shipment_request(doc, service_code: str, test_marking: bool = False) -
         is_inward=bool(doc.is_inward),
         duties_payment_by=doc.duties_payment_by or "RECIPIENT",
         description=(doc.shipment_notes or "Cutting Tools")[:100],
-        commodities=load_commodities(doc),
+        commodities=commodities,
         ship_date=getdate(nowdate()),
         test_marking=test_marking,
     )

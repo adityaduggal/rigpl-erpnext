@@ -5,6 +5,7 @@
 from __future__ import unicode_literals
 import frappe
 from frappe.utils import cint
+from .item_attribute_utils import chunks
 
 
 def delete_redundant_custom_permissions():
@@ -158,26 +159,124 @@ def get_department_allowed_ids(dept_doc):
     return list(dict.fromkeys(allowed_ids))
 
 
-def get_customer_allowed_ids(customer):
+def get_all_in(doctype, field, values, fields, filters=None):
+    """
+    Returns the rows of the doctype whose `field` is in `values`, read in chunks
+    """
+    rows = []
+    for chunk in chunks([value for value in values if value]):
+        rows.extend(frappe.get_all(doctype, filters=dict(filters or {}, **{field: ["in", chunk]}), fields=fields))
+    return rows
+
+
+def get_customer_allowed_ids(customer, customer_doc=None):
+    """
+    Returns the users of the Sales Team, the login ID and the Sales Partner of the Customer.
+    Pass `customer_doc` when the caller has it already.
+    """
     allowed_ids = []
-    customer_doc = frappe.get_doc("Customer", customer)
-    for sperson in customer_doc.sales_team:
-        if sperson.sales_person:
-            s_person_emp = frappe.get_value("Sales Person", sperson.sales_person, "employee")
-            if s_person_emp:
-                emp_doc = frappe.get_doc("Employee", s_person_emp)
-                if emp_doc.status == "Active":
-                    if emp_doc.user_id:
-                        allowed_ids.extend([emp_doc.user_id])
+    customer_doc = customer_doc or frappe.get_doc("Customer", customer)
+    sales_persons = [row.sales_person for row in customer_doc.sales_team if row.sales_person]
+    employee_of = {row.name: row.employee for row in get_all_in("Sales Person", "name", sales_persons,
+        ["name", "employee"])}
+    employees = {row.name: row for row in get_all_in("Employee", "name", employee_of.values(),
+        ["name", "status", "user_id"])}
+    for sales_person in sales_persons:
+        emp = employees.get(employee_of.get(sales_person))
+        if emp and emp.status == "Active" and emp.user_id:
+            allowed_ids.append(emp.user_id)
     if customer_doc.customer_login_id:
-        allowed_ids.extend([customer_doc.customer_login_id])
+        allowed_ids.append(customer_doc.customer_login_id)
     if customer_doc.default_sales_partner:
-        s_partner = frappe.get_doc("Sales Partner", customer_doc.default_sales_partner)
-        if s_partner.user:
-            user = frappe.get_doc("User", s_partner.user)
-            if user.enabled == 1:
-                allowed_ids.extend([s_partner.user])
+        partner_user = frappe.get_value("Sales Partner", customer_doc.default_sales_partner, "user")
+        if partner_user and frappe.get_value("User", partner_user, "enabled") == 1:
+            allowed_ids.append(partner_user)
     return allowed_ids
+
+
+def load_value_permission_context(values_by_doctype, users):
+    """
+    Reads once what plan_value_permissions needs for the users and the values of each doctype:
+    the enabled users, their roles, the rules of the doctypes and the existing User Permissions.
+    """
+    from ..rigpl_erpnext.scheduled_tasks.user_permission_sync import RULE_FIELDS, UP_DOCTYPE, UP_FIELDS
+    ctx = frappe._dict(roles={}, perms=[])
+    ctx.enabled = {row.name for row in get_all_in("User", "name", users, ["name"], {"enabled": 1})}
+    for row in get_all_in("Has Role", "parent", users, ["parent", "role"], {"parenttype": "User"}):
+        ctx.roles.setdefault(row.parent, set()).add(row.role)
+    ctx.rules = get_all_in("User Permission Rules", "allow_doctype", values_by_doctype, RULE_FIELDS,
+        {"parent": "User Permission Settings", "parentfield": "rules"})
+    for doctype, values in values_by_doctype.items():
+        ctx.perms.extend(get_all_in(UP_DOCTYPE, "for_value", values, UP_FIELDS, {"allow": doctype, "docstatus": 0}))
+    return ctx
+
+
+def plan_value_permissions(values_by_doctype, allowed_ids, ctx):
+    """
+    Returns ([(user, doctype, value, applicable_for, apply_to_all_doctypes) to insert], [User
+    Permission rows to delete]) for the values of each doctype, with the rules of
+    create_new_user_perm and check_role:
+      - a user who has a role in the "all values" rules of the doctype gets the permission, but not a
+        System Manager or a disabled user, who lose the matching permissions instead;
+      - the permissions of the doctype and the values for any other user are deleted.
+    """
+    from ..rigpl_erpnext.scheduled_tasks.user_permission_sync import get_role_rule
+    to_insert, to_delete = [], {}
+    users = list(dict.fromkeys(allowed_ids))
+    for doctype, values in values_by_doctype.items():
+        for value in values:
+            perms = [perm for perm in ctx.perms if perm.allow == doctype and perm.for_value == value]
+            for user in users:
+                roles = ctx.roles.get(user, set())
+                rule = get_role_rule(ctx.rules, roles, doctype)
+                if not rule:
+                    continue
+                applicable_for = rule.applicable_for_doctype or None
+                all_doctypes = cint(rule.apply_to_all_doctypes)
+                existing = [perm for perm in perms if perm.user == user
+                    and (not applicable_for or perm.applicable_for == applicable_for)
+                    and (all_doctypes != 1 or cint(perm.apply_to_all_doctypes) == 1)]
+                if "System Manager" not in roles and user in ctx.enabled:
+                    if not existing:
+                        to_insert.append((user, doctype, value, applicable_for, all_doctypes))
+                else:
+                    to_delete.update({perm.name: perm for perm in existing})
+            to_delete.update({perm.name: perm for perm in perms if perm.user not in allowed_ids})
+    return to_insert, list(to_delete.values())
+
+
+def sync_value_permissions(values_by_doctype, allowed_ids):
+    """
+    Adds and deletes the User Permissions of the values of each doctype for the allowed users, with
+    a fixed number of reads. Same result as create_new_user_perm for each user and value, and
+    delete_permission for the other users.
+    """
+    ctx = load_value_permission_context(values_by_doctype, allowed_ids)
+    to_insert, to_delete = plan_value_permissions(values_by_doctype, allowed_ids, ctx)
+    for user, allow, for_value, applicable_for, apply_to_all_doctypes in to_insert:
+        new_perm = frappe.new_doc("User Permission")
+        new_perm.flags.ignore_permissions = True
+        new_perm.user = user
+        new_perm.allow = allow
+        new_perm.for_value = for_value
+        new_perm.apply_to_all_doctypes = apply_to_all_doctypes
+        new_perm.applicable_for = applicable_for
+        new_perm.insert()
+        frappe.msgprint("Added New Permission for {0}: {1} for User: {2}".format(allow, for_value, user))
+    delete_permissions(to_delete)
+
+
+def delete_permissions(perms):
+    """
+    Deletes the User Permission rows (name, user, allow, for_value) with one delete for each chunk
+    """
+    for chunk in chunks([perm.name for perm in perms]):
+        frappe.db.delete("User Permission", {"name": ("in", chunk)})
+    for user in {perm.user for perm in perms}:
+        frappe.cache().hdel("user_permissions", user)
+    for perm in perms:
+        frappe.msgprint("Deleted User Permission: {} for User: {} for Doctype: {} for Value: {}".format(
+            perm.name, perm.user, perm.allow, perm.for_value))
 
 
 def create_account_perms(acc_doc, user_dict):

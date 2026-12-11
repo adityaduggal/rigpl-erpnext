@@ -3,6 +3,7 @@
 
 frappe.query_reports["Raw Material Needed"] = {
 	"formatter": rigpl_erpnext.report.blank_zero_formatter,
+	"onload": rigpl_erpnext.add_rol_guide_button,
 	"filters": [
 		{
 			"fieldname":"rm",

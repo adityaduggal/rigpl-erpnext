@@ -51,7 +51,7 @@ There are two forms:
 |---|---|
 | `site.url`, `site.name` | The site address and the app name of Website Settings. |
 | `site.brand` | The title prefix of Website Settings, else the company name. |
-| `site.organization` | `legal_name`, `email`, `telephone`, `founding_date`, `logo`, `same_as` and `address` (`street`, `city`, `state`, `pincode`, `country_code`). See **Where the company data comes from**. |
+| `site.organization` | `legal_name`, `email`, `telephone`, `founding_date`, `logo`, `photos` (the photos of the primary location), `same_as` and `address` (`street`, `city`, `state`, `pincode`, `country_code`). See **Where the company data comes from**. |
 | `page.route`, `page.url`, `page.title`, `page.h1`, `page.parents` | The page. `page.title` has the title prefix of Website Settings, `page.h1` does not. `page.parents` is the breadcrumb list. |
 | `page.crumbs` | The items of the visible breadcrumb: `position`, `name`, `url`. It is empty on a page that shows no breadcrumb. |
 | `nav.top_bar` | The rows of the top bar that have a link: `position`, `name`, `url`. |
@@ -67,7 +67,7 @@ There are two forms:
 | `variants` | On a template page, one element for each row of the variant table: `id`, `sku`, `url`, `full`, `name`, `size`, `image`, `properties`, `offer`. |
 | `common` | On a template page, the specifications that all variants share: `name`, `value`. |
 | `post` | On a blog post: `image` (the **Meta Image**, else the first image of the post) and `author` (`name`, `description`, `image` of the **Blogger**). Empty on other pages. |
-| `locations` | One element for each company address of SEO Settings: `id`, `city`, `address`, `telephone`, `latitude`, `longitude`, `hours`, `area_served`. |
+| `locations` | One element for each company address of SEO Settings: `id`, `city`, `address`, `telephone`, `latitude`, `longitude`, `map_url`, `photos`, `hours`, `area_served`. |
 | `listing` | On a category page, the first page of products, else the sub-categories: `position`, `name`, `url`. |
 
 An `offer` has `price`, `currency`, `availability`, `condition`, `url`, `valid_until` and `shipping`. There is no offer when a visitor who is not logged in sees no price.
@@ -181,9 +181,25 @@ To see the property rows of a template, open it. Click **Preview** and type the 
 | Address | **SEO Settings** > Company Addresses: the primary one. Empty: the primary company address of the Company. |
 | Brand | **Website Settings** > Title Prefix |
 | Logo | **Website Settings** > Banner Image. A private file is not used. |
+| Photos | Public image files of the **Address**, named `photo_<address name>_<N>.jpg`. See **Location photos** in the SEO Settings help. The company uses the photos of the primary address, else the logo. |
 | Social profiles | **Website Settings** > footer items under the label `Social`. WhatsApp links are not used. |
 
 The email and phone of the Company are public on the website.
+
+## After an update of the app
+
+The default templates are created only when they do not exist. A new version of the app does not change a template that exists on the site. When a release adds a property to a default template, open the template in the desk and add the row by hand. The release notes of the issue name the row.
+
+Rows added after the first version:
+
+| Template | Property | Value | Why |
+|---|---|---|---|
+| `Return Policy` | `returnPolicyCountry` | `row.country` | Semrush and Google need it. Keep `applicableCountry` too. |
+| `Local Business` | `image` | `row.photos or site.organization.logo` | Google asks for an image of a local business. |
+| `Local Business` | `hasMap` | `row.map_url` | The map link of the location. |
+| `Company` | `image` | `site.organization.photos or site.organization.logo` | Google asks for an image of the organization. |
+
+After you edit a template, clear the cache: `bench --site <site> clear-cache` and `clear-website-cache`.
 
 ## Switch on the Page Type templates
 

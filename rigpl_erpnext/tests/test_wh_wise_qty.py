@@ -23,7 +23,7 @@ def add_bin(item_code, actual_qty=0, reserved_qty=0):
 class TestWhWiseQty(FrappeTestCase):
     def setUp(self):
         frappe.get_doc(
-            doctype="Warehouse", name=WAREHOUSE, warehouse_name=WAREHOUSE, short_code="WWQ"
+            doctype="Warehouse", name=WAREHOUSE, warehouse_name=WAREHOUSE, rig_short_code="WWQ"
         ).db_insert()
         add_bin(ITEM_1, actual_qty=5, reserved_qty=2)
         add_bin(ITEM_2)

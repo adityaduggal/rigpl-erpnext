@@ -8,7 +8,7 @@ from rigpl_erpnext.rigpl_erpnext.report.items_on_indent import items_on_indent
 from rigpl_erpnext.rigpl_erpnext.report.pending_purchase_orders import pending_purchase_orders
 from rigpl_erpnext.rigpl_erpnext.report.raw_material_needed import raw_material_needed
 from rigpl_erpnext.rigpl_erpnext.report.sub_contracting_mismatch import sub_contracting_mismatch
-from rigpl_erpnext.tests.test_selling_reports import ReportTestCase, raw
+from rigpl_erpnext.tests.test_selling_reports import ReportTestCase, insert_warehouse, raw
 from rigpl_erpnext.tests.test_stock_reports import BM, insert_bin, insert_stock_item
 from rigpl_erpnext.utils.other_utils import auto_round_up
 from rigpl_erpnext.utils.stock_utils import get_quantities_for_items
@@ -52,8 +52,7 @@ def insert_po(item_code, qty, received=0, subcontracted_item=None, supplier=SUPP
 
 
 def insert_subcontracting_warehouse(name):
-    raw("Warehouse", name=name, warehouse_name=name, short_code=name[-6:], listing_serial=99,
-        warehouse_type="Subcontracting", is_group=0, disabled=0, is_subcontracting_warehouse=1)
+    insert_warehouse(name, "Subcontracting", 99, subcon=1)
 
 
 class TestItemsOnIndent(ReportTestCase):
@@ -93,41 +92,46 @@ class TestPendingPurchaseOrders(ReportTestCase):
         self.assertEqual([(row[0], row[4], row[6], row[7], row[8], row[11], row[12]) for row in data],
             [(po, ITEM, 6, 10, 1, 2, "_Test RIGPL O'JC")])
 
-    def test_urgency_uses_calculated_rol(self):
+    def test_urgency_uses_the_rol(self):
         insert_purchase_item(ITEM, "6")
         insert_reorder(ITEM, 10)
         po = insert_po(ITEM, 10)
         insert_po(ITEM, 10, date="2026-02-10")
         qty = get_quantities_for_items([frappe.get_doc("Item", ITEM)])[ITEM]
-        self.assertGreater(qty.calculated_rol, 0)
+        self.assertGreater(qty.re_order_level, 0)
 
         data = self.assert_queries(4, lambda: pending_purchase_orders.execute(frappe._dict(subcontracting=0,
             date="2026-01-31", bm=BM, supplier=SUPPLIER))[1])
 
-        # The old report read calculated_rol from the PO row, so Min Qty was always empty here
+        # The old report read the ROL from the PO row, so Min Qty was always empty here
         self.assertEqual([row[0] for row in data], [po])
-        self.assertEqual(data[0][11:], ["Needed in Next 15~30 Days", auto_round_up(qty.calculated_rol)])
+        self.assertEqual(data[0][11:], ["Needed in Next 15~30 Days", auto_round_up(qty.re_order_level)])
+
+
+RM_WH = "_Test RIGPL O'RM WH"
 
 
 class TestRawMaterialNeeded(ReportTestCase):
     def test_sums_bands_and_filters(self):
         insert_purchase_item(ITEM, "6", extra=[("Brand", BRAND)])
         insert_purchase_item(ITEM_2, "3")
-        insert_bin(ITEM, "RM-BGH655 - RIGPL", actual=5)
+        insert_warehouse(RM_WH, "Raw Material", 98, "_TORM")
+        insert_bin(ITEM, RM_WH, actual=5)
         insert_bin(ITEM, "_Test RIGPL O'WH", ordered=3, reserved=2)
-        insert_bin(ITEM_2, "RM-BGH655 - RIGPL", actual=1)
+        insert_bin(ITEM_2, RM_WH, actual=1)
         # 2 reorder rows multiplied the old Bin sums
         insert_reorder(ITEM, 4, idx=1)
         insert_reorder(ITEM, 7, idx=2)
 
-        data = self.assert_queries(7, lambda: raw_material_needed.execute(frappe._dict(bm=BM, brand=BRAND))[1])
+        columns, data = self.assert_queries(8, lambda: raw_material_needed.execute(frappe._dict(bm=BM, brand=BRAND)))
 
         self.assertEqual(len(data), 1)
         row = data[0]
         self.assertEqual(row[:3], [ITEM, "-", BRAND])
         self.assertEqual(row[6:11], [6, None, None, "1<30 Days", "NO STOCK"])
         self.assertEqual(row[12:16], [8, 4, 2, 3])
-        self.assertEqual(row[20], 5)
+        # 1 column for each listed Raw Material or ready warehouse, titled by its short code
+        self.assertEqual(row[columns.index("_TORM:Float:50")], 5)
         self.assertRaises(frappe.ValidationError, raw_material_needed.execute, frappe._dict(brand=BRAND))
 
 

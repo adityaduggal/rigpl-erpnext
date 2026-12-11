@@ -11,7 +11,7 @@ from rigpl_erpnext.manufacturing_rigpl.report.production_and_planning_report_rig
 from rigpl_erpnext.manufacturing_rigpl.utils.job_card_utils import pick_last_jc
 from rigpl_erpnext.rigpl_erpnext.report.mto_stock_ledger import mto_stock_ledger
 from rigpl_erpnext.tests.test_buying_reports import insert_subcontracting_warehouse
-from rigpl_erpnext.tests.test_selling_reports import ReportTestCase, raw
+from rigpl_erpnext.tests.test_selling_reports import ReportTestCase, insert_warehouse, raw
 
 
 def job_card(name, idx, operation, docstatus=1, completed=10):
@@ -186,8 +186,7 @@ IFP_SHORT_ITEM, IFP_STOCKED_ITEM = "_Test RIGPL IFP Short", "_Test RIGPL IFP Sto
 
 class TestItemsForProduction(ReportTestCase):
     def test_without_base_material_only_1c_ord_rows(self):
-        raw("Warehouse", name=IFP_WH, warehouse_name=IFP_WH, short_code="_TIFP", listing_serial=99, is_group=0,
-            warehouse_type="Finished Stock")
+        insert_warehouse(IFP_WH, "Finished Stock", 99, "_TIFP")
         for item, actual in ((IFP_SHORT_ITEM, 0), (IFP_STOCKED_ITEM, 100)):
             raw("Item", name=item, item_code=item, item_name=item, item_group="All Item Groups", stock_uom="Nos")
             raw("Bin", item_code=item, warehouse=IFP_WH, actual_qty=actual, reserved_qty=10)
@@ -229,7 +228,7 @@ def insert_mto_job_card(date, s_warehouse, t_warehouse, qty):
 
 class TestMtoStockLedger(ReportTestCase):
     def test_in_out_and_subcontracting_receipt(self):
-        raw("Warehouse", name=MTO_WH, warehouse_name=MTO_WH, short_code="_TOMTO", listing_serial=99, is_group=0)
+        insert_warehouse(MTO_WH, None, 99, "_TOMTO")
         insert_subcontracting_warehouse(MTO_SUBCON_WH)
         jc_in = insert_mto_job_card("2026-01-03", None, MTO_WH, 10)
         jc_out = insert_mto_job_card("2026-01-02", MTO_WH, MTO_SUBCON_WH, 4)

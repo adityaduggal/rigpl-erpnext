@@ -7,6 +7,7 @@ from frappe.query_builder.functions import IfNull
 from frappe.utils import cint, flt, nowdate
 from ....utils.item_attribute_utils import attribute_filters, get_item_sort_keys, get_attribute_map
 from ....utils.stock_utils import get_wh_wise_qty_for_items
+from ....utils.warehouse_utils import READY, RECOVERABLE, get_listed_warehouses, get_stock_bucket
 
 TEXT = ["Series", "{bm} Quality", "Special Treatment", "Tool Type"]
 NUMERIC = ["d1_mm", "w1_mm", "l1_mm", "d2_mm", "l2_mm"]
@@ -26,16 +27,8 @@ def execute(filters=None):
 
 
 def get_warehouses():
-    """The listed warehouses that are not groups, disabled or subcontracting, by listing serial."""
-    wh = frappe.qb.DocType("Warehouse")
-    return (
-        frappe.qb.from_(wh)
-        .select(wh.name, wh.listing_serial, wh.short_code, wh.warehouse_type)
-        .where((wh.disabled == 0) & (wh.is_group == 0) & (wh.listing_serial != 0)
-            & (wh.is_subcontracting_warehouse == 0))
-        .orderby(wh.listing_serial)
-        .run(as_dict=1)
-    )
+    """The listed warehouses that are not subcontracting, by listing serial."""
+    return [wh for wh in get_listed_warehouses() if not wh.rig_is_subcontracting_warehouse]
 
 
 def get_columns():
@@ -92,10 +85,11 @@ def get_stock(qty_rows, wh_dict):
             actual_by_code[q.scode] = flt(q.actual)
     ready = 0
     for wh in wh_dict:
-        if wh.warehouse_type in ("Finished Stock", "Dead Stock"):
-            ready += actual_by_code.get(wh.short_code, 0)
-        elif wh.warehouse_type != "Recoverable Stock":
-            wip += actual_by_code.get(wh.short_code, 0)
+        bucket = get_stock_bucket(wh.warehouse_type)
+        if bucket == READY:
+            ready += actual_by_code.get(wh.rig_short_code, 0)
+        elif bucket != RECOVERABLE:
+            wip += actual_by_code.get(wh.rig_short_code, 0)
     return ready, wip, res
 
 

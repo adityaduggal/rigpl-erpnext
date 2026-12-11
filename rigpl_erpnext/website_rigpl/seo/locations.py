@@ -16,6 +16,7 @@ from frappe.utils import add_days, escape_html, flt, getdate, nowdate
 from frappe.website.render import clear_cache
 
 from .organization import get_address, get_company_name, get_location_names
+from .photos import get_photo_files
 
 FILE_PREFIX = "working_hours_"
 COLUMNS = ["day", "opens", "closes"]
@@ -25,6 +26,7 @@ TIME = re.compile(r"^([01]?\d|2[0-3]):[0-5]\d$")
 # holidays after these days are not output
 HOLIDAY_DAYS = 90
 CLOSED_TIME = "00:00"
+MAP_URL = "https://www.google.com/maps?q={},{}"
 
 
 def parse_hours(text: str) -> dict:
@@ -65,20 +67,24 @@ def get_locations() -> List[dict]:
         return []
     holidays = get_holidays()
     files = get_hours_files(names)
-    return [make_location(name, files.get(name), holidays) for name in names]
+    photos = get_photo_files(names)
+    return [make_location(name, files.get(name), holidays, photos.get(name) or []) for name in names]
 
 
-def make_location(name: str, file_name: Optional[str], holidays: dict) -> dict:
+def make_location(name: str, file_name: Optional[str], holidays: dict, photos: List[str]) -> dict:
     address = frappe.get_cached_doc("Address", name)
     hours = read_hours(name, file_name)
     postal = get_address(name)
+    latitude, longitude = flt(address.get("latitude")), flt(address.get("longitude"))
     return {
         "id": frappe.scrub(name),
         "city": postal["city"],
         "address": postal,
         "telephone": (address.phone or "").split(",")[0].strip(),
-        "latitude": flt(address.get("latitude")) or "",
-        "longitude": flt(address.get("longitude")) or "",
+        "latitude": latitude or "",
+        "longitude": longitude or "",
+        "map_url": MAP_URL.format(latitude, longitude) if latitude and longitude else "",
+        "photos": photos,
         "hours": make_opening_hours(hours.get("days") or {}, holidays),
         "area_served": hours.get("area_served") or [address.country],
     }

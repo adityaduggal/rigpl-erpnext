@@ -27,6 +27,14 @@ All wiring is in `rigpl_erpnext/hooks.py`. Read it first when you trace behaviou
 | `patches/` | old patches by date, plus `patches/v13/` for new ones |
 | `tests/` | app tests. See `testing.md` |
 
+## Custom Field names
+
+Every Custom Field that `rigpl_erpnext` creates is named `rig_<name>`. The fields sort together in a field list, and the name cannot clash with a standard ERPNext field (#308).
+
+- `tests/test_custom_field_naming.py` reads every `custom/*.json` and fails for a field without the prefix, unless its name is in `tests/legacy_custom_fields.txt`. That list holds today's unprefixed fields. It only gets shorter. Never add a line to it.
+- To migrate a doctype: add its fields to `RENAMES` (and a drop with its check to `DROPS`) in `patches/v13/rename_custom_fields.py`, add a new suffix to its line in `patches.txt` (no `_v2` file), rename the fields in `custom/<doctype>.json` and in the code, and delete the doctype lines from the legacy list.
+- Done: Warehouse. The patch renames the column in place, so no data is copied or lost.
+
 ## Configuration
 
 Runtime config is in the RIGPL Settings single (`rigpl_erpnext/rigpl_erpnext/doctype/rigpl_settings`) Check it, and the ERPNext settings, before you hard-code a value.

@@ -18,7 +18,8 @@ from rohit_common.utils.rohit_common_utils import replace_java_chars
 
 from ...utils.item_attribute_utils import attribute_filters, chunks, get_attribute_rows
 from ...utils.item_utils import get_item_attributes
-from ...utils.other_utils import auto_round_down, auto_round_up, round_up
+from ...utils.lead_time_utils import get_default_lead_time
+from ...utils.other_utils import auto_round_down, auto_round_up, round_up, split_allowed_values
 from ...utils.sales_utils import get_pending_so_qty_from_soitem
 from ...utils.stock_utils import get_quantities_for_item
 from .batch_qty_utils import get_bin_map
@@ -55,7 +56,7 @@ def get_priority_for_stock_prd(it_name, qty_dict, qty_before_process=0):
     factor = 0
     resd_prd = qty_dict["reserved_for_prd"]
     rol_vr_lead_factor = (
-        qty_dict["calculated_rol"]
+        qty_dict["re_order_level"]
         * (qty_dict["valuation_rate"] + 1)
         * qty_dict["lead_time"]
     )
@@ -138,8 +139,7 @@ def get_qty_to_manufacture(it_doc, qty_dict=None, settings=None):
     if qty_dict is None:
         qty_dict = get_quantities_for_item(it_doc)
     # print(qty_dict)
-    calc_rol = qty_dict["calculated_rol"]
-    lead = qty_dict["lead_time"] if qty_dict["lead_time"] > 0 else 30
+    lead = qty_dict["lead_time"] if qty_dict["lead_time"] > 0 else get_default_lead_time()
     soq = qty_dict["on_so"]
     poq = qty_dict["on_po"]
     prd = qty_dict["reserved_for_prd"]
@@ -147,10 +147,10 @@ def get_qty_to_manufacture(it_doc, qty_dict=None, settings=None):
     wipq = qty_dict["wip_qty"]
     plan = qty_dict["planned_qty"]
     rol = qty_dict["re_order_level"]
-    rol_multiplier = base_multiplier * calc_rol * lead / 30
+    rol_cover = base_multiplier * rol * lead / 30
     qty_on_docs = soq + prd - fgq - wipq - plan - poq
-    reqd_qty = max(rol_multiplier + qty_on_docs, 0)
-    max_reqd_qty = max((max_months * rol_multiplier) + qty_on_docs, 0)
+    reqd_qty = max(rol_cover + qty_on_docs, 0)
+    max_reqd_qty = max((max_months * rol_cover) + qty_on_docs, 0)
     if rol > 0:
         reqd_qty = auto_round_down(reqd_qty)
         max_reqd_qty = auto_round_up(max_reqd_qty)
@@ -796,11 +796,6 @@ def get_template_usage(items):
 FG_RULES_CACHE_KEY = "bom_template_fg_rules_v2"
 # Templates are indexed on the exact values of these FG attributes
 INDEX_ATTRIBUTES = ("Base Material", "Tool Type")
-
-
-def split_allowed_values(value):
-    """Returns the set of values of a non-numeric rule, one value on each line."""
-    return {line.strip() for line in (value or "").splitlines() if line.strip()}
 
 
 def get_fg_restriction_rules():

@@ -10,7 +10,7 @@ from rohit_common.utils.query_guard import assert_max_queries
 from rigpl_erpnext.utils.guide_utils import get_user_guide
 from rigpl_erpnext.website_rigpl import item_page
 from rigpl_erpnext.website_rigpl.doctype.seo_settings.seo_settings import create_records
-from rigpl_erpnext.website_rigpl.seo import builder, context, images, locations, meta, organization
+from rigpl_erpnext.website_rigpl.seo import builder, context, images, locations, meta, organization, photos
 from rigpl_erpnext.website_rigpl.doctype.seo_settings import seo_settings
 from rigpl_erpnext.website_rigpl.seo.sandbox import fit_phrases, render_text
 from rigpl_erpnext.website_rigpl.website_data.seo import importer, records
@@ -795,6 +795,96 @@ class TestLocations(SeedTestCase):
         )
         with self.assertRaises(frappe.ValidationError):
             locations.validate_hours_file(file)
+
+    def test_photo_file_name(self):
+        for name, address, number in (
+            ("photo_BGH-1_2.jpg", "BGH-1", 2),
+            ("photo_BGH-1_2a1b2c3.PNG", "BGH-1", 2),
+            ("photo_BGH-1_10.webp", "BGH-1", 10),
+            ("photo_BGH-1_1.jpg", "BGH", None),
+            ("photo_BGH-11.jpg", "BGH-1", None),
+            ("photo_BGH-1_0.jpg", "BGH-1", None),
+            ("photo_BGH-1_100.jpg", "BGH-1", None),
+            ("photo_BGH-1_1.gif", "BGH-1", None),
+        ):
+            self.assertEqual(photos.photo_number(name, address), number, name)
+
+    def test_bad_photo_upload_is_refused(self):
+        def file(name, private=0, doctype="Address"):
+            return frappe._dict(
+                attached_to_doctype=doctype, attached_to_name="BGH-1", file_name=name, is_private=private
+            )
+
+        for bad in (file("photo_BGH-1_1.jpg", private=1), file("photo_BGH-1_1.gif"), file("photo_BGH-1_0.jpg")):
+            with self.assertRaises(frappe.ValidationError):
+                photos.validate_photo_file(bad)
+        photos.validate_photo_file(file("photo_BGH-1_1.jpg"))
+        photos.validate_photo_file(file("brochure.pdf"))
+        photos.validate_photo_file(file("photo_x.gif", doctype="Item"))
+
+    def test_photos_are_public_and_in_the_order_of_n(self):
+        name = frappe.db.get_value("Address", {"is_your_company_address": 1, "disabled": 0})
+        other = frappe.db.get_value("Address", {"name": ["!=", name or ""]})
+        if not (name and other):
+            self.skipTest("The site needs two addresses")
+        for address, file_name, private in (
+            (name, "photo_{}_10.jpg".format(name), 0),
+            (name, "photo_{}_2.png".format(name), 0),
+            (name, "photo_{}_1.jpg".format(name), 1),
+            (name, "photo_{}_3.gif".format(name), 0),
+            (other, "photo_{}_1.jpg".format(other), 0),
+        ):
+            folder = "/private/files/" if private else "/files/"
+            frappe.get_doc(
+                {
+                    "doctype": "File",
+                    "name": frappe.generate_hash(length=10),
+                    "file_name": file_name,
+                    "file_url": folder + file_name,
+                    "attached_to_doctype": "Address",
+                    "attached_to_name": address,
+                    "is_private": private,
+                }
+            ).db_insert()
+        urls = photos.get_photo_files([name, other])
+        self.assertEqual([url.rsplit("/", 1)[1] for url in urls[name]], [
+            "photo_{}_2.png".format(name), "photo_{}_10.jpg".format(name)])
+        self.assertEqual(len(urls[other]), 1)
+        self.assertEqual(photos.get_photo_files([]), {})
+
+    def test_map_url_and_photos_of_a_location(self):
+        name = frappe.db.get_value("Address", {"is_your_company_address": 1, "disabled": 0})
+        if not name:
+            self.skipTest("The site has no company address")
+        frappe.db.set_value("Address", name, {"latitude": 30.9, "longitude": 75.85})
+        frappe.clear_document_cache("Address", name)
+        location = locations.make_location(name, None, {}, ["https://x/a.jpg"])
+        self.assertEqual(location["map_url"], "https://www.google.com/maps?q=30.9,75.85")
+        self.assertEqual(location["photos"], ["https://x/a.jpg"])
+        frappe.db.set_value("Address", name, {"latitude": 0, "longitude": 0})
+        frappe.clear_document_cache("Address", name)
+        self.assertEqual(locations.make_location(name, None, {}, [])["map_url"], "")
+
+    def test_organization_photos_come_from_the_primary_location(self):
+        with patch.object(photos, "get_photo_files", return_value={"A-1": ["https://x/a.jpg"]}), patch.object(
+            organization, "get_location_names", return_value=["A-1"]
+        ), patch.object(organization, "get_address", return_value={}):
+            self.assertEqual(organization.get_organization()["photos"], ["https://x/a.jpg"])
+        with patch.object(photos, "get_photo_files", return_value={}), patch.object(
+            organization, "get_location_names", return_value=["A-1"]
+        ), patch.object(organization, "get_address", return_value={}):
+            self.assertEqual(organization.get_organization()["photos"], [])
+
+    def test_templates_use_photos_and_fall_back_to_the_logo(self):
+        by_name = {record["template_name"]: record for record in SCHEMA_TEMPLATES}
+        local = {row["property"]: row.get("value") for row in by_name["Local Business"]["properties"]}
+        company = {row["property"]: row.get("value") for row in by_name["Company"]["properties"]}
+        returns = {row["property"]: row.get("value") for row in by_name["Return Policy"]["properties"]}
+        self.assertEqual(local["image"], "row.photos or site.organization.logo")
+        self.assertEqual(local["hasMap"], "row.map_url")
+        self.assertEqual(company["image"], "site.organization.photos or site.organization.logo")
+        self.assertEqual(returns["returnPolicyCountry"], "row.country")
+        self.assertEqual(returns["applicableCountry"], "row.country")
 
     def test_contact_page_has_each_location(self):
         delete_seed_records()
