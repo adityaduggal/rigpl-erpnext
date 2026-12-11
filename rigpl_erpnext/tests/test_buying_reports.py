@@ -11,9 +11,7 @@ from rigpl_erpnext.rigpl_erpnext.report.raw_material_needed import raw_material_
 from rigpl_erpnext.rigpl_erpnext.report.sub_contracting_mismatch import sub_contracting_mismatch
 from rigpl_erpnext.tests.test_selling_reports import ReportTestCase, insert_warehouse, raw
 from rigpl_erpnext.tests.test_stock_reports import BM, insert_bin, insert_stock_item
-from rigpl_erpnext.utils.lead_time_utils import get_default_lead_time
-from rigpl_erpnext.utils.other_utils import auto_round_up
-from rigpl_erpnext.utils.stock_utils import get_monthly_rol_demand, get_quantities_for_items
+from rigpl_erpnext.utils.stock_utils import get_quantities_for_items
 
 ITEM = "_Test RIGPL O'Brien Buying Item"
 ITEM_2 = "_Test RIGPL O'Brien Buying Item 2"
@@ -107,59 +105,50 @@ class TestPendingPurchaseOrders(ReportTestCase):
 
         # The old report read the ROL from the PO row, so Min Qty was always empty here
         self.assertEqual([row[0] for row in data], [po])
-        self.assertEqual(data[0][11:], ["Needed in Next 15~30 Days", auto_round_up(qty.re_order_level)])
+        self.assertEqual(data[0][11:], ["2 Urgent", qty.re_order_level])
 
 
 class TestPendingPurchaseOrderUrgency(FrappeTestCase):
-    def urgency(self, lead_time, stock=120):
-        qd = frappe._dict(re_order_level=100, lead_time=lead_time, raw_material_qty=stock, dead_qty=0,
-            finished_qty=0, wip_qty=0, on_so=0, reserved_for_prd=0)
-        return pending_purchase_orders.get_urgency(frappe._dict(pend_qty=10, qty=10), qd)[0]
+    def urgency(self, stock, pend_qty=10):
+        # The PO of 500 itself does not count: it is the one to chase
+        qd = frappe._dict(re_order_level=100, re_order_qty=40, raw_material_qty=stock, on_po=500)
+        return pending_purchase_orders.get_urgency(frappe._dict(pend_qty=pend_qty, qty=10), qd)
 
-    def test_a_month_of_demand_is_the_rol_per_lead_time(self):
-        # ROL 100 for 60 days is 50 a month: 120 pieces are 2.4 months. Read as 100 a month it was 1.2
-        self.assertEqual(self.urgency(60), "Needed After 60 Days")
-        self.assertEqual(self.urgency(30), "Need in Next 30~45 Days")
+    def test_urgency_is_the_stock_against_the_rol(self):
+        self.assertEqual(self.urgency(-5), ("1 Order for SO", 105))
+        self.assertEqual(self.urgency(40), ("2 Urgent", 60))
+        self.assertEqual(self.urgency(60), ("3 Order Now", 40))
+        self.assertEqual(self.urgency(120), ("4 OK", 0))
 
-    def test_short_stock_is_needed_now(self):
-        self.assertEqual(self.urgency(60, stock=-5), "Needed Now")
-
-    def test_no_lead_time_uses_the_default(self):
-        self.assertEqual(self.urgency(0), self.urgency(get_default_lead_time()))
-
-
-class TestMonthlyRolDemand(FrappeTestCase):
-    def test_month_of_demand(self):
-        self.assertEqual(get_monthly_rol_demand(600, 60), 300)
-        self.assertEqual(get_monthly_rol_demand(0, 60), 0)
-
-    def test_no_lead_time_uses_the_default(self):
-        self.assertEqual(get_monthly_rol_demand(600, 0), 600 * 30 / get_default_lead_time())
-        self.assertEqual(get_monthly_rol_demand(600, None), get_monthly_rol_demand(600, 0))
+    def test_almost_received_can_be_short_closed(self):
+        self.assertEqual(self.urgency(-5, pend_qty=0.5), ("Can be Short Closed", 0))
 
 
 RM_WH = "_Test RIGPL O'RM WH"
+RM_WH_2 = "_Test RIGPL O'RM WH 2"
 
 
 class TestRawMaterialNeeded(ReportTestCase):
-    def test_sums_bands_and_filters(self):
+    def test_sums_status_and_filters(self):
         insert_purchase_item(ITEM, "6", extra=[("Brand", BRAND)])
         insert_purchase_item(ITEM_2, "3")
         insert_warehouse(RM_WH, "Raw Material", 98, "_TORM")
         insert_bin(ITEM, RM_WH, actual=5)
-        insert_bin(ITEM, "_Test RIGPL O'WH", ordered=3, reserved=2)
+        insert_warehouse(RM_WH_2, "Raw Material", 97, "_TORM2")
+        insert_bin(ITEM, RM_WH_2, ordered=3, reserved=2)
         insert_bin(ITEM_2, RM_WH, actual=1)
         # 2 reorder rows multiplied the old Bin sums
         insert_reorder(ITEM, 4, idx=1)
         insert_reorder(ITEM, 7, idx=2)
 
-        columns, data = self.assert_queries(8, lambda: raw_material_needed.execute(frappe._dict(bm=BM, brand=BRAND)))
+        columns, data = self.assert_queries(9, lambda: raw_material_needed.execute(frappe._dict(bm=BM, brand=BRAND)))
 
         self.assertEqual(len(data), 1)
         row = data[0]
         self.assertEqual(row[:3], [ITEM, "-", BRAND])
-        self.assertEqual(row[6:11], [6, None, None, "1<30 Days", "NO STOCK"])
-        self.assertEqual(row[12:16], [8, 4, 2, 3])
+        # ROL 4: stock 5 + PO 3 - SO 2 = 6 is enough, without the PO 3 is below the ROL
+        self.assertEqual(row[6:12], [6, None, None, "4 OK", "3 Order Now", None])
+        self.assertEqual(row[13:17], [8, 4, 2, 3])
         # 1 column for each listed Raw Material or ready warehouse, titled by its short code
         self.assertEqual(row[columns.index("_TORM:Float:50")], 5)
         self.assertRaises(frappe.ValidationError, raw_material_needed.execute, frappe._dict(brand=BRAND))

@@ -26,7 +26,8 @@ from ...utils.item_attribute_utils import chunks
 from ...utils.item_utils import get_item_attributes
 from ...utils.other_utils import auto_round_down
 from ...utils.sales_utils import get_priority_for_so
-from ...utils.stock_utils import cancel_delete_ste_from_name, get_quantities_for_item
+from ...utils.stock_utils import cancel_delete_ste_from_name, get_quantities_for_item, \
+    get_stock_position
 from .batch_qty_utils import get_first_po_items, get_grn_rows
 from .manufacturing_utils import (
     calculate_scrap_qty,
@@ -310,13 +311,8 @@ def get_job_card_qty_text(qdict):
     """
     ready = qdict.finished_qty + qdict.dead_qty
     qty_for_order = qdict.on_so - ready - qdict.on_po
-    min_needed = (
-        qdict.reserved_for_prd
-        + qdict.on_so
-        - qdict.on_po
-        - ready
-        + qdict.re_order_level
-    )
+    min_needed = qdict.re_order_level - get_stock_position(qdict,
+        fields=("finished_qty", "dead_qty", "on_po"))
     return (
         f"SO = {qdict.on_so} \nPO = {qdict.on_po} \nNeeded for PRD = "
         f"{qdict.reserved_for_prd} \n Finished Stock = {qdict.finished_qty} \nDead Stock = "

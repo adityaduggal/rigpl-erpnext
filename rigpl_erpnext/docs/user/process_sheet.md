@@ -28,10 +28,10 @@ Only 1 draft Process Sheet is allowed for each item (or for each item and Sales 
 
 ## 3. Quantity
 
-- **Without a Sales Order:** the quantity is the **Minimum Qty to Manufacture**. It comes from the re-order level of the item, the lead time, the stock and the open documents.
+- **Without a Sales Order:** the quantity is the **Suggested Qty to Manufacture**. It is the Re Order Qty of the item when its stock and open documents are below the Re Order Level, else 0. **Minimum Qty to Manufacture** brings the stock up to the Re Order Level.
 - **With a Sales Order:** the quantity is the pending quantity of the Sales Order line.
 - To enter a different quantity, tick **Update Qty Manually**. The system shows the calculated quantity as a message.
-- The quantity cannot be more than **Maximum Qty to Manufacture**, unless the extra value is less than the limit in RIGPL Settings.
+- The quantity cannot be more than **Maximum Qty to Manufacture** (Re Order Level + Re Order Qty, less the stock and the open documents), unless the extra value is less than the limit in RIGPL Settings.
 - An item with stock in Dead Stock cannot go into production.
 - **Bypass all Qty Checks** stops these checks. Use it only with approval.
 

@@ -38,7 +38,7 @@ def available_to_sell(qty_dict):
 
 QTY_FIELDS = ("on_so", "on_po", "on_indent", "planned_qty", "reserved_for_prd", "finished_qty",
     "wip_qty", "consumeable_qty", "raw_material_qty", "dead_qty", "rejected_qty", "lead_time",
-    "re_order_level")
+    "re_order_level", "re_order_qty", "min_order_qty")
 
 
 def get_quantities_for_item(it_doc, so_item=None):
@@ -88,15 +88,17 @@ def get_quantities_for_items(items):
             result[it.name] = frappe._dict({key: 0 for key in QTY_FIELDS})
         else:
             stock_items[it.name] = it
-    rol_by_item, bins_by_item = {}, {}
+    reorder_rows, bins_by_item = {}, {}
     for chunk in chunks(stock_items):
-        rol_by_item.update(get_first_reorder_levels(chunk))
+        reorder_rows.update(get_first_reorder_rows(chunk))
         for row in get_bin_qty_by_wh_type(chunk):
             bins_by_item.setdefault(row.item_code, []).append(row)
     for name, it in stock_items.items():
         qty_dict = frappe._dict({key: 0 for key in QTY_FIELDS})
-        rol = flt(rol_by_item.get(name))
-        qty_dict["re_order_level"] = rol
+        reorder = reorder_rows.get(name) or {}
+        qty_dict["re_order_level"] = flt(reorder.get("warehouse_reorder_level"))
+        qty_dict["re_order_qty"] = flt(reorder.get("warehouse_reorder_qty"))
+        qty_dict["min_order_qty"] = flt(reorder.get("min_order_qty"))
         qty_dict["valuation_rate"] = flt(it.valuation_rate)
         qty_dict["lead_time"] = flt(it.lead_time_days) if flt(it.lead_time_days) > 0 else default_lead_time
         for bnd in bins_by_item.get(name, []):
@@ -112,23 +114,82 @@ def get_quantities_for_items(items):
     return result
 
 
-def get_first_reorder_levels(items):
+def get_first_reorder_rows(items):
     """
-    Returns {item: warehouse_reorder_level of its first Item Reorder row}
+    Returns {item: _dict(warehouse_reorder_level, warehouse_reorder_qty, min_order_qty)} of its
+    first Item Reorder row
     """
     rol = frappe.qb.DocType("Item Reorder")
+    it = frappe.qb.DocType("Item")
     rows = (
         frappe.qb.from_(rol)
-        .select(rol.parent, rol.warehouse_reorder_level)
+        .join(it).on(it.name == rol.parent)
+        .select(rol.parent, rol.warehouse_reorder_level, rol.warehouse_reorder_qty, it.min_order_qty)
         .where((rol.parenttype == "Item") & (rol.parentfield == "reorder_levels"))
         .where(rol.parent.isin(items))
         .orderby(rol.idx)
         .run(as_dict=True)
     )
-    levels = {}
+    first_rows = {}
     for row in rows:
-        levels.setdefault(row.parent, row.warehouse_reorder_level)
-    return levels
+        first_rows.setdefault(row.parent, row)
+    return first_rows
+
+
+# One rule for when to reorder and how much, for all reports and the Process Sheet. The rule is in
+# docs/user/reorder_level.md, section When to order and how much.
+STOCK_FIELDS = ("finished_qty", "wip_qty", "raw_material_qty", "dead_qty")
+ON_ORDER_FIELDS = ("on_po", "on_indent", "planned_qty")
+REORDER_SO, REORDER_URGENT, REORDER_NOW, REORDER_OK, REORDER_OVER = (
+    "1 Order for SO", "2 Urgent", "3 Order Now", "4 OK", "5 Over Stocked")
+
+
+def get_stock_position(qty_dict, fields=STOCK_FIELDS + ON_ORDER_FIELDS):
+    """
+    Returns the stock and the open orders less the Sales Orders and the qty reserved for
+    production, of a qty_dict of get_quantities_for_items. Pass fewer `fields` to leave out, for
+    example, the open orders.
+    """
+    return sum(flt(qty_dict.get(field)) for field in fields) - flt(qty_dict.get("on_so")) \
+        - flt(qty_dict.get("reserved_for_prd"))
+
+
+def get_reorder_plan(qty_dict, fields=STOCK_FIELDS + ON_ORDER_FIELDS):
+    """
+    Returns frappe._dict(position, status, min_qty, order_qty, max_qty) of a qty_dict of
+    get_quantities_for_items:
+    - order_qty: 0 at or above the ROL. Below it the ROQ, or the qty up to the ROL when that is more
+    - min_qty: the qty up to the ROL
+    - max_qty: the qty up to ROL + ROQ. The item is over stocked above that
+    """
+    position = get_stock_position(qty_dict, fields)
+    rol = max(flt(qty_dict.get("re_order_level")), 0)
+    # The ROQ of an item without ROL is not used: it is only made or bought for its orders
+    roq = (flt(qty_dict.get("re_order_qty")) or rol) if rol else 0
+    min_qty = max(ceil_qty(rol - position), 0)
+    order_qty = 0
+    if position < rol:
+        order_qty = max(roq, round_to_min_order_qty(min_qty, qty_dict.get("min_order_qty")))
+    max_qty = max(ceil_qty(rol + roq - position), order_qty, 0)
+    return frappe._dict(position=position, status=get_reorder_status(position, rol, roq),
+        min_qty=min_qty, order_qty=order_qty, max_qty=max_qty)
+
+
+def get_reorder_status(position, rol, roq):
+    if position < 0:
+        return REORDER_SO
+    if rol <= 0:
+        return ""
+    if position < rol / 2:
+        return REORDER_URGENT
+    if position < rol:
+        return REORDER_NOW
+    return REORDER_OVER if position > rol + roq else REORDER_OK
+
+
+def ceil_qty(qty):
+    """Returns the qty rounded up to a whole number, without the error of float sums"""
+    return math.ceil(qty - 1e-9)
 
 
 def get_bin_qty_by_wh_type(items):
@@ -194,6 +255,8 @@ XYZ_BY_PATTERN = {"Smooth": "X", "Erratic": "Y", "Intermittent": "Y", "Lumpy": "
 ABC_SHARES = (0.8, 0.95)
 DEFAULT_SERVICE_LEVELS = "AX:97, AY:95, AZ:93, BX:95, BY:93, BZ:90, CX:92, CY:90, CZ:85"
 DEFAULT_SERVICE_LEVEL = 90
+# The ROQ is the demand of this number of months, by ABC class
+DEFAULT_ROQ_MONTHS = "A:1, B:2, C:4"
 # The order demand of an item with few customers is divided, so that the stock does not go dead
 # when a customer stops buying. 0 leaves the orders out. More customers use all orders.
 DEFAULT_CUSTOMER_DIVISORS = "1:0, 2:2, 3:1.5"
@@ -209,7 +272,9 @@ def get_rol_settings():
     def get(field):
         return frappe.get_cached_value("RIGPL Settings", "RIGPL Settings", field)
 
-    service_levels = parse_service_levels(get("rol_service_levels") or DEFAULT_SERVICE_LEVELS)
+    service_levels = parse_class_values(get("rol_service_levels") or DEFAULT_SERVICE_LEVELS)
+    roq_months = parse_class_values(DEFAULT_ROQ_MONTHS)
+    roq_months.update(parse_class_values(get("roq_months_of_demand")))
     customer_divisors = {}
     for pair in cstr(get("rol_customer_divisors") or DEFAULT_CUSTOMER_DIVISORS).split(","):
         if ":" in pair:
@@ -217,13 +282,13 @@ def get_rol_settings():
             customer_divisors[cint(key)] = flt(value)
     return frappe._dict(mad_multiple=flt(get("big_order_mad_multiple")) or 3,
         dead_band=flt(get("rol_dead_band_percent")) or 10, service_levels=service_levels,
-        customer_divisors=customer_divisors,
+        customer_divisors=customer_divisors, roq_months=roq_months,
         spread_share=(flt(get("lead_time_spread_max_percent")) or 50) / 100)
 
 
-def parse_service_levels(text):
+def parse_class_values(text):
     """
-    Returns {class: %} of a text like AX:97, AY:95
+    Returns {class: value} of a text like AX:97, AY:95
     """
     pairs = (pair.split(":", 1) for pair in cstr(text).split(",") if ":" in pair)
     return {key.strip().upper(): flt(value) for key, value in pairs}
@@ -246,6 +311,7 @@ def compute_rol_for_items(items, to_date=None, order_lines=None, lead_times=None
     With a dict `calculated`, it also gets {item: calculated ROL}, before the limits of the
     settings. With a dict `limited`, it gets {item: ROL after the change limits and the Minimum
     ROL Value}, before the ROL Dead Band %.
+    Each item row gets daily_demand and abc, which get_roq_from_rol uses.
     """
     to_date = getdate(to_date or date.today())
     if not items:
@@ -273,6 +339,7 @@ def compute_rol_for_items(items, to_date=None, order_lines=None, lead_times=None
         else:
             res = get_other_rol(itm, consumption_lines.get(itm.name, []),
                 receipt_lines.get(itm.name, []), to_date, lead_times.get(itm.name), abc_cuts, cfg)
+        itm.daily_demand, itm.abc = flt(res.daily_demand), res.abc
         if calculated is not None:
             calculated[itm.name] = flt(res.rol)
         new_rols[itm.name] = limit_rol_change(itm, res.rol, res.basis, res.is_rare, cfg)
@@ -431,7 +498,7 @@ def get_demand_rol(itm, lines, from_date, to_date, lead=None, abc_cuts=None, cfg
     suggested_safety = 0
     if XYZ_BY_PATTERN[all_pattern] > XYZ_BY_PATTERN[pattern] and safety_stock <= 0:
         all_service = get_service_level(
-            frappe._dict(service_levels=parse_service_levels(DEFAULT_SERVICE_LEVELS)),
+            frappe._dict(service_levels=parse_class_values(DEFAULT_SERVICE_LEVELS)),
             abc + XYZ_BY_PATTERN[all_pattern])
         all_rol = get_formula_rol(all_pattern, all_service, daily, buckets, bucket_days,
             lead_time, measured_sigma_l, spread_share).rol
@@ -977,12 +1044,13 @@ def set_item_reorder_levels(item_rols):
         if not itm.default_warehouses:
             no_default_wh.append(itm.name)
             continue
+        level = get_actual_rol_based_on_min_rol_value(itm, rol)
         new_values = {
             "warehouse_group": itm.warehouse_group,
             # Item validate (validate_reoder) sets the warehouse of the last Item Default
             "warehouse": itm.default_warehouses[-1],
-            "warehouse_reorder_level": get_actual_rol_based_on_min_rol_value(itm, rol),
-            "warehouse_reorder_qty": get_roq_from_rol(itm, rol),
+            "warehouse_reorder_level": level,
+            "warehouse_reorder_qty": get_roq_from_rol(itm, level),
             "material_request_type": "Purchase" if itm.is_purchase_item == 1 else "Manufacture",
         }
         diff = {"row_changed": [], "added": []}
@@ -1026,29 +1094,39 @@ def get_actual_rol_based_on_min_rol_value(itd, rol):
             return rol
 
 
-def get_roq_from_rol(item_doc, rol):
+def get_roq_from_rol(itm, rol):
     """
-    Gets the Re Order Quantity based on the ROL value of an item
+    Returns the Re Order Quantity of an item row: see get_roq_steps. An item without ROL has none.
+    approved_roq on the row replaces it (the review workbook).
     """
-    min_rol_value = flt(frappe.get_cached_value("RIGPL Settings", "RIGPL Settings", "minimum_rol_value"))
-    if min_rol_value == 0:
-        min_rol_value = 10000
-    if rol * item_doc.valuation_rate > min_rol_value:
-        roq = round_roq(rol)
-    else:
-        if item_doc.valuation_rate == 0:
-            roq = rol
-        else:
-            roq = auto_round_up(min_rol_value/item_doc.valuation_rate)
-    return round_to_min_order_qty(roq, item_doc.get("min_order_qty"))
+    if flt(rol) <= 0:
+        return 0
+    return flt(itm.get("approved_roq")) or get_roq_steps(itm, rol).roq
 
 
-def get_monthly_rol_demand(rol, lead_time):
+def get_roq_steps(itm, rol):
     """
-    Returns the demand of a month from a ROL. The ROL is the demand of the lead time plus safety
-    stock, so a month is ROL x 30 / lead time days. A lead time of 0 uses the default lead time.
+    Returns frappe._dict(months, demand, min_qty, rounded, roq). The ROQ is the demand of the ROQ
+    Months of Demand of the ABC class, from daily_demand and abc of the item row, but worth at
+    least the Minimum ROL Value. It does not use the lead time, which is in the ROL already.
+    Without demand, for an ROL set by hand, it starts from the ROL.
     """
-    return flt(rol) * 30 / (flt(lead_time) or get_default_lead_time())
+    months = flt(get_rol_settings().roq_months.get(itm.get("abc"))) or 1
+    demand = flt(itm.get("daily_demand")) * 30 * months
+    rate = flt(itm.get("valuation_rate"))
+    min_qty = get_minimum_rol_value() / rate if rate else 0
+    rounded = round_roq(max(demand or flt(rol), min_qty))
+    return frappe._dict(months=months, demand=demand, min_qty=min_qty, rounded=rounded,
+        roq=round_to_min_order_qty(rounded, itm.get("min_order_qty")))
+
+
+def has_new_roq(itm, rol):
+    """
+    True if an item that keeps its ROL gets a different ROQ
+    """
+    if not itm.reorder_rows or rol <= 0 or get_actual_rol_based_on_min_rol_value(itm, rol) != rol:
+        return False
+    return get_roq_from_rol(itm, rol) != flt(itm.reorder_rows[0].warehouse_reorder_qty)
 
 
 def round_to_min_order_qty(roq, min_order_qty):
@@ -1064,7 +1142,7 @@ def round_to_min_order_qty(roq, min_order_qty):
 
 def round_roq(rol):
     """
-    Returns the Re Order Quantity for a ROL, rounded up by its size, without the settings
+    Returns a Re Order Quantity rounded up by its size
     """
     if rol > 1000:
         return round_up(rol, 200)

@@ -30,6 +30,8 @@ from rigpl_erpnext.utils.stock_utils import (
     get_empirical_lead_time_demand,
     get_existing_rol_for_item,
     get_other_rol,
+    get_roq_from_rol,
+    parse_class_values,
     get_sales_rol,
     limit_rol_change,
     round_roq,
@@ -331,6 +333,33 @@ class TestDemandStatistics(FrappeTestCase):
         self.assertEqual(round_to_min_order_qty(800, 400), 800)
         self.assertEqual(round_to_min_order_qty(900, 0), 900)
         self.assertEqual(round_to_min_order_qty(0, 400), 0)
+
+    def get_roq(self, rol=3400, **values):
+        itm = frappe._dict(dict(valuation_rate=1000, min_order_qty=0, abc="A", daily_demand=32.5),
+            **values)
+        cfg = frappe._dict(roq_months=parse_class_values("A:1, B:2, C:4"))
+        with patch("rigpl_erpnext.utils.stock_utils.get_rol_settings", return_value=cfg), \
+                patch("rigpl_erpnext.utils.stock_utils.get_minimum_rol_value", return_value=10000):
+            return get_roq_from_rol(itm, rol)
+
+    def test_roq_is_the_demand_of_the_months_of_the_class(self):
+        # 32.5 a day is 975 a month, rounded up
+        self.assertEqual([self.get_roq(abc=abc) for abc in "ABC"], [1000, 2000, 4000])
+
+    def test_roq_does_not_depend_on_the_rol(self):
+        self.assertEqual(self.get_roq(rol=200), self.get_roq(rol=9000))
+        self.assertEqual(self.get_roq(rol=0), 0)
+
+    def test_roq_is_worth_the_minimum_rol_value(self):
+        # 10000 / 10 = 1000 pieces, more than the 30 of a month
+        self.assertEqual(self.get_roq(daily_demand=1, valuation_rate=10), 1100)
+
+    def test_roq_without_demand_is_the_rol(self):
+        self.assertEqual(self.get_roq(rol=45, daily_demand=0), 50)
+
+    def test_roq_min_order_qty_and_approved_roq(self):
+        self.assertEqual(self.get_roq(min_order_qty=400), 1200)
+        self.assertEqual(self.get_roq(approved_roq=77), 77)
 
     def test_lead_time_spread_is_capped(self):
         # 52 weekly orders of 70: the window would be 26 + 1.645 x 30 = 75 days without the cap

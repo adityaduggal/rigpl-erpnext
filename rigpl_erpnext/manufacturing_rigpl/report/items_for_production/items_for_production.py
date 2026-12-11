@@ -7,9 +7,9 @@ from frappe.query_builder.functions import IfNull
 from frappe.utils import cint, flt, nowdate
 from ....utils.item_attribute_utils import attribute_filters, get_attribute_map, get_item_sort_keys
 from ....utils.report_utils import blank_zeros
-from ....utils.stock_utils import get_monthly_rol_demand, get_reorder_levels, get_wh_wise_qty_for_items
-from ....utils.warehouse_utils import (DEAD_STOCK, FINISHED_STOCK, RAW_MATERIAL, RECOVERABLE, get_listed_warehouses,
-    get_stock_bucket)
+from ....utils.stock_utils import REORDER_SO, get_quantities_for_items, get_reorder_plan, get_stock_position, \
+    get_wh_wise_qty_for_items
+from ....utils.warehouse_utils import get_listed_warehouses
 
 TEXT_COLUMNS = [
     ("is_rm", "Is RM"),
@@ -61,7 +61,7 @@ def get_columns(wh_dict):
 
 def get_items(filters, wh_dict):
     """
-    Returns the rows with the 1C ORD rows first. Without a Base Material it returns only those.
+    Returns the rows with the 1 Order for SO rows first. Without a Base Material it returns only those.
     """
     ordered, others = [], []
     bm = filters.get("bm")
@@ -71,7 +71,8 @@ def get_items(filters, wh_dict):
     # Without the filter, the Quality attribute comes from the Base Material of each item
     attributes = attributes + ["%s Quality" % bm] if bm else None
     att_map = get_attribute_map(names, attributes)
-    rol_dict = get_reorder_levels(names)
+    # No made_to_order in the rows: a made to order item shows its Bin quantities too
+    qty_by_item = get_quantities_for_items(items)
     qty_dicts = get_wh_wise_qty_for_items(names, non_zero=True)
     sort_keys = get_item_sort_keys(names)
     items.sort(key=lambda d: sort_keys[d.name])
@@ -85,7 +86,8 @@ def get_items(filters, wh_dict):
             d[column] = None if value is None else round(flt(value), 3)
         zn = values.get(ZN_ATT)
         d.zn = None if zn is None else cint(zn)
-        d.rol = rol_dict.get(d.name) or None
+        qd = qty_by_item[d.name]
+        d.rol = qd.re_order_level or None
         d.update({"on_so":0, "on_po":0, "plan":0, "prd":0, "total": 0})
         for q in qty_dicts.get(d.name, []):
             if q.subcon == 1:
@@ -96,11 +98,8 @@ def get_items(filters, wh_dict):
                 d["prd"] += flt(q.prd)
                 d["plan"] += flt(q.plan)
                 d[q.scode] = flt(q.actual)
-        for wh in wh_dict:
-            if get_stock_bucket(wh.warehouse_type) != RECOVERABLE:
-                d["total"] += d.get(wh.rig_short_code, 0)
-        d = get_urgency(itd=d, whd=wh_dict)
-        d["total"] += flt(d.on_po) + flt(d.plan) - flt(d.prd) - flt(d.on_so)
+        set_urgency(d, qd)
+        d["total"] = get_stock_position(qd)
         row = [d.name, d.is_rm, d.brand, d.series, d.qual, d.spl, d.tt, d.d1, d.w1, d.l1, d.d2, d.l2, d.zn,
             d.cut_urg, d.prd_urg, d.total if d.get("total", 0) > 0 else None,
             d.rol if flt(d.get("rol", 0)) > 0 else None,
@@ -114,7 +113,7 @@ def get_items(filters, wh_dict):
             if wh.rig_listing_serial >= 10:
                 row += [d.get(wh.rig_short_code, 0) if d.get(wh.rig_short_code, 0) > 0 else None]
         row += [d.jw if d.jw > 0 else None, d.pur if d.pur > 0 else None, d.sale if d.sale > 0 else None]
-        (ordered if d.cut_urg.startswith("1C ORD") else others).append(blank_zeros(row))
+        (ordered if d.cut_urg.startswith(REORDER_SO) else others).append(blank_zeros(row))
     return ordered + others if bm else ordered
 
 
@@ -131,14 +130,14 @@ def get_item_list(filters):
             it.is_job_work.as_("jw"),
             it.is_purchase_item.as_("pur"),
             it.is_sales_item.as_("sale"),
-            it.valuation_rate.as_("vr"),
-            it.lead_time_days.as_("lead"),
+            it.valuation_rate,
+            it.lead_time_days,
         )
         .where(IfNull(it.end_of_life, "2099-12-31") > nowdate())
         .where(attribute_filters(it.name, get_attribute_values(filters)))
     )
     if not filters.get("bm"):
-        # Only an item with an open Sales Order qty can be 1C ORD. These are few
+        # Only an item with an open Sales Order qty can be 1 Order for SO. These are few
         on_order = frappe.get_all("Bin", filters={"reserved_qty": (">", 0)}, pluck="item_code")
         if not on_order:
             return []
@@ -152,113 +151,27 @@ def get_item_list(filters):
     return query.run(as_dict=True)
 
 
-def split_stock(itd, whd):
+def set_urgency(itd, qd):
     """
-    (finished stock, WIP qty, dead stock) of 1 item over the listed warehouses. A Raw Material item counts
-    Raw Material warehouses as stock and ignores the WIP ones. Recoverable stock is never counted.
+    Sets cut_urg (start a Process Sheet) and prd_urg (finish the WIP) of the item row from its
+    quantities (get_quantities_for_items)
     """
-    stock = prd_qty = dead = 0
+    plan = get_reorder_plan(qd)
     is_rm = itd.is_rm == "Yes"
-    for wh in whd:
-        qty = flt(itd.get(wh.rig_short_code))
-        bucket = get_stock_bucket(wh.warehouse_type)
-        if wh.warehouse_type == DEAD_STOCK:
-            dead += qty
-        elif wh.warehouse_type == FINISHED_STOCK or (is_rm and bucket == RAW_MATERIAL):
-            stock += qty
-        elif not is_rm and bucket != RECOVERABLE:
-            prd_qty += qty
-    return stock, prd_qty, dead
+    # A Raw Material item counts Raw Material warehouses as finished stock, other items as WIP
+    ready = ("finished_qty", "dead_qty") + (("raw_material_qty",) if is_rm else ())
+    wip_qty = flt(qd.wip_qty) + (0 if is_rm else flt(qd.raw_material_qty))
+    finish = get_reorder_plan(qd, fields=ready)
+    if flt(qd.dead_qty) > 0:
+        # No Process Sheet can be made for an item with Dead Stock
+        itd.cut_urg = itd.prd_urg = "Dead Stock"
+        return
+    itd.cut_urg = get_urgency_text(plan.status, plan.order_qty)
+    itd.prd_urg = get_urgency_text(finish.status, min(finish.order_qty, wip_qty))
 
 
-def get_urgency(itd, whd):
-    ROL = flt(itd.rol)
-    SO = flt(itd.on_so)
-    PO = flt(itd.on_po)
-    PLAN = flt(itd.plan)
-    PRD_RES = flt(itd.prd)
-    VR = flt(itd.vr)
-    urg = ""
-    prd = ""
-    stock, prd_qty, dead = split_stock(itd, whd)
-    total = stock + prd_qty + dead + PLAN + PO - PRD_RES
-
-    if 0 <= ROL * VR <= 1000:
-        ROL = 5 * ROL
-    elif 1000 < ROL * VR <= 2000:
-        ROL = 2.5 * ROL
-    elif 2000 < ROL * VR <= 5000:
-        ROL = 1.5 * ROL
-    # The ROL covers the lead time. The bands below count months of demand
-    ROL = get_monthly_rol_demand(ROL, itd.get("lead"))
-
-    if dead > 0:
-        urg = "Dead Stock"
-    elif total < SO:
-        if SO > 0:
-            urg = "1C ORD"
-        else:
-            urg = "1C For Production"
-    elif total < SO + (0.3 * ROL):
-        urg = "2C STK"
-    elif total < SO + (0.6 * ROL):
-        urg = "3C STK"
-    elif total < SO + (1 * ROL):
-        urg = "4C STK"
-    elif total < SO + (1.4 * ROL):
-        urg = "5C STK"
-    elif total < SO + (1.8 * ROL):
-        urg = "6C STK"
-    elif total > (SO + 2.5 * ROL):
-        if ROL > 0:
-            urg = "7 Over"
-        else:
-            urg = ""
-    else:
-        urg = ""
-
-    # Cutting Quantity
-    if urg != "":
-        c_qty = ((2 * ROL) + SO - total)
-        urg = urg + " Qty= " + str(int(c_qty))
-
-    if dead > 0:
-        prd = "Dead Stock"
-    elif stock < SO:
-        if SO > 0:
-            prd = "1P ORD"
-        else:
-            prd = "1P for Production"
-    elif stock < SO + ROL:
-        prd = "2P STK"
-    elif stock < SO + 1.2 * ROL:
-        prd = "3P STK"
-    elif stock < SO + 1.4 * ROL:
-        prd = "4P STK"
-    elif stock < SO + 1.6 * ROL:
-        prd = "5P STK"
-    elif stock < SO + 1.8 * ROL:
-        prd = "6P STK"
-    elif stock < SO + 2 * ROL:
-        prd = "7P STK"
-    elif stock > SO + 2.5 * ROL:
-        if ROL > 0:
-            prd = "9 OVER"
-        else:
-            prd = ""
-    else:
-        prd = ""
-
-    # Production Quantity
-    if prd != "":
-        shortage = (2 * ROL) - stock - dead
-        if shortage < prd_qty:
-            prd = prd + " Qty= " + str(int(shortage))
-        else:
-            prd = prd + " Qty = " + str(int(prd_qty))
-    itd["cut_urg"] = urg
-    itd["prd_urg"] = prd
-    return itd
+def get_urgency_text(status, qty):
+    return "%s Qty= %s" % (status, int(qty)) if qty >= 1 else status
 
 
 def get_attribute_values(filters):

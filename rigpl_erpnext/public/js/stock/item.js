@@ -28,12 +28,12 @@ frappe.ui.form.on("Item", {
 	}
 });
 
-// The Re Order Qty is a multiple of the Minimum Order Qty and not below the Re Order Level.
+// The Re Order Qty is a multiple of the Minimum Order Qty. An empty one starts from the Re Order Level.
 // The server does the same on save (validations/item.py).
 erpnext.item.rig_sync_roq_with_moq = function ( frm ) {
 	const moq = flt( frm.doc.min_order_qty );
 	( frm.doc.reorder_levels || [] ).forEach( ( row ) => {
-		let roq = Math.max( flt( row.warehouse_reorder_qty ), flt( row.warehouse_reorder_level ) );
+		let roq = flt( row.warehouse_reorder_qty ) || flt( row.warehouse_reorder_level );
 		if ( moq > 0 && roq > 0 ) {
 			roq = Math.ceil( roq / moq - 1e-9 ) * moq;
 		}

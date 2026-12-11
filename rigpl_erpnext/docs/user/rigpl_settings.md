@@ -96,11 +96,7 @@ Example: a calculated value of 10,00,000 with a difference of 30,000 (3%) needs 
 
 ### Auto Process Sheet Value
 
-The scheduled job makes a Process Sheet when the quantity to manufacture x Valuation Rate is this value or more. Below it, the job makes a Process Sheet only if the open Sales Orders need more than the stock and the production in progress. Empty means 10,000.
-
-### Max Months for Manufacturing Qty
-
-The maximum quantity to manufacture is the minimum quantity plus the demand of this number of months, less the first month (the ROL covers the lead time). A month of demand is ROL x 30 / lead time days. Empty or `0` means 3.
+The scheduled job makes a Process Sheet when the Suggested Qty to Manufacture x Valuation Rate is this value or more. Below it, the job makes a Process Sheet only if the open Sales Orders need more than the stock and the production in progress. Empty means 10,000.
 
 ### Max Value Over Max Qty Allowed
 
@@ -118,8 +114,7 @@ The guide **Lead Time and Re Order Level** explains the method. The report **Cal
 | 2. Calculated ROL | Lead Time Spread Max %, ROL Service Levels, Big Order Limit (Deviations), ROL Customer Divisors, and the **Safety Stock** of the Item |
 | 3. Calculated ROL with Settings Limits | ROL Value Percentages, ROL Qty Percentages, Max ROL Fluctuation, Minimum ROL Value |
 | 4. Applied ROL | ROL Dead Band % |
-| 5. Re Order Qty | Minimum ROL Value, and the **Min Order Qty** of the Item |
-| Quantity to manufacture | Base ROL Multiplier |
+| 5. Re Order Qty | ROQ Months of Demand, Minimum ROL Value, and the **Min Order Qty** of the Item |
 
 A change of a setting changes the ROL of many items at the next quarterly run. Check the result first with the review workbook (guide **Lead Time and Re Order Level**, section Check and apply a change).
 
@@ -205,7 +200,7 @@ The ROL does not use them. The website sales rank uses the shortest period.
 
 **Default** 10,000. **Range** 1,000 to 50,000. **Suggested** the value below which you make or buy only to order.
 
-A ROL whose value (ROL x Valuation Rate) is not above this amount becomes 0, for items with a Valuation Rate. It also sets the smallest ROQ: the ROQ of such an item is this value / Valuation Rate. **ROL Value Percentages** must have a pair with this value.
+A ROL whose value (ROL x Valuation Rate) is not above this amount becomes 0, for items with a Valuation Rate. It also sets the smallest ROQ: this value / Valuation Rate. **ROL Value Percentages** must have a pair with this value.
 
 **Effect**: a higher value removes the ROL of more cheap or slow items.
 
@@ -279,15 +274,15 @@ The order demand of a sales item with this number of customers in 12 months is d
 
 **Example**: an item with 26 orders from 2 customers and 55,000 pieces counts 27,500 pieces.
 
-### Base ROL Multiplier
+### ROQ Months of Demand
 
-**Default** 1. **Range** 0.5 to 3.
+**Default** `A:1, B:2, C:4`. Pairs of `ABC class:months`. **Range** 0.5 to 12.
 
-The quantity to manufacture covers the ROL x this number. The ROL is the demand of the lead time plus safety stock, so the lead time is not used again. Empty or `0` means 1.
+The Re Order Qty (ROQ) of an item is its demand of this number of months. A missing class uses its default.
 
-**Effect**: raise this number when the lots become too small.
+**Effect**: a lower number gives smaller and more frequent lots, with less money in stock. A higher number gives fewer setups and orders.
 
-**Example**: ROL 50 and 1 give 50 pieces. With 2, they give 100.
+**Example**: an A item with a demand of 974 a month gets the ROQ 1,000. With `A:2`, it gets 2,000.
 
 ## Customer Rating Settings
 

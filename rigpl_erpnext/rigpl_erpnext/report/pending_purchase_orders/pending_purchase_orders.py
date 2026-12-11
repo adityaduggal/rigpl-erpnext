@@ -6,9 +6,8 @@ import frappe
 from frappe.query_builder.functions import IfNull
 from frappe.utils import cint, flt
 from ....utils.item_attribute_utils import attribute_filters, chunks
-from ....utils.other_utils import auto_round_up
 from ....utils.report_utils import blank_zeros
-from ....utils.stock_utils import get_monthly_rol_demand, get_quantities_for_items
+from ....utils.stock_utils import STOCK_FIELDS, get_quantities_for_items, get_reorder_plan
 
 
 def execute(filters=None):
@@ -94,22 +93,11 @@ def get_item_quantities(items):
 
 
 def get_urgency(row, qd):
-    """(urgency, shortfall) of a PO row from the stock of its item"""
-    calc_rol = flt(qd.re_order_level)
-    cur_stk = flt(qd.raw_material_qty) + flt(qd.dead_qty) + flt(qd.finished_qty) + flt(qd.wip_qty) - \
-        flt(qd.on_so) - flt(qd.reserved_for_prd)
-    # The ROL covers the lead time, so the demand of a month is the ROL / lead time x 30
-    months = cur_stk / (get_monthly_rol_demand(calc_rol, qd.lead_time) + 1)
+    """
+    (urgency, qty needed up to the ROL) of a PO row. Both come from the stock without the open
+    orders: they say how urgent the PO is.
+    """
     if row.pend_qty / row.qty < 0.1:
         return "Can be Short Closed", 0
-    if months < 0:
-        return "Needed Now", auto_round_up(cur_stk * (-1) + int(calc_rol))
-    if months < 1:
-        urgency = "Needed in Next 15~30 Days"
-    elif months < 1.5:
-        urgency = "Need in Next 30~45 Days"
-    elif months < 2:
-        urgency = "Needed in Next 45~60 Days"
-    else:
-        urgency = "Needed After 60 Days"
-    return urgency, auto_round_up(calc_rol)
+    plan = get_reorder_plan(qd, fields=STOCK_FIELDS)
+    return plan.status, plan.min_qty

@@ -60,8 +60,8 @@ frappe.query_reports["Items For Production"] = {
 			"get_query": function(){ return {'filters': [['Item', 'has_variants','=', 0]]}}
 		}
 	],
-	// 1C ORD: the stock and the Process Sheets do not cover the Sales Orders
+	// 1 Order for SO: the stock and the Process Sheets do not cover the Sales Orders
 	"formatter": rigpl_erpnext.report.color_formatter(
-		data => String(data.cut || "").startsWith("1C ORD") && "#ff9999"),
+		data => String(data.cut || "").startsWith("1 Order for SO") && "#ff9999"),
 	"onload": rigpl_erpnext.add_rol_guide_button,
 }

@@ -957,29 +957,42 @@ class TestRolIsAReorderLevel(FrappeTestCase):
         qd.update(kwargs)
         return qd
 
-    def test_min_qty_is_the_rol_less_the_stock(self):
-        self.assertEqual(get_qty_to_manufacture(None, self.qty_dict(), (1, 3))[0], 420)
+    def plan(self, **kwargs):
+        plan = get_qty_to_manufacture(None, self.qty_dict(re_order_qty=200, **kwargs))
+        return plan.min_qty, plan.order_qty, plan.max_qty
 
-    def test_lead_time_does_not_change_the_min_qty(self):
-        short = get_qty_to_manufacture(None, self.qty_dict(lead_time=30), (1, 3))
-        long = get_qty_to_manufacture(None, self.qty_dict(lead_time=120), (1, 3))
-        self.assertEqual(short[0], long[0])
+    def test_at_the_rol_nothing_is_suggested(self):
+        # The maximum is the ROL 525 + ROQ 200 less the stock
+        self.assertEqual(self.plan(finished_qty=525), (0, 0, 200))
 
-    def test_longer_lead_time_gives_less_demand_for_each_month_in_the_max_qty(self):
-        short = get_qty_to_manufacture(None, self.qty_dict(lead_time=30), (1, 3))
-        long = get_qty_to_manufacture(None, self.qty_dict(lead_time=120), (1, 3))
-        # 2 months more than the min: ROL 525 is 525 a month with 30 days, 131 a month with 120 days
-        self.assertEqual((short[1], long[1]), (1500, 700))
+    def test_below_the_rol_the_roq_is_suggested(self):
+        self.assertEqual(self.plan(finished_qty=500), (25, 200, 225))
 
-    def test_base_multiplier_and_one_max_month(self):
-        self.assertEqual(get_qty_to_manufacture(None, self.qty_dict(), (2, 3))[0], 950)
-        # Max Months 1 adds no month above the min qty
-        min_qty, max_qty = get_qty_to_manufacture(None, self.qty_dict(), (1, 1))
-        self.assertLessEqual(max_qty - min_qty, 10)
+    def test_far_below_the_rol_the_qty_up_to_it_is_suggested(self):
+        self.assertEqual(self.plan(), (425, 425, 625))
 
-    def test_no_rol_uses_the_open_documents_only(self):
-        qd = self.qty_dict(re_order_level=0, on_so=30, finished_qty=10)
-        self.assertEqual(get_qty_to_manufacture(None, qd, (1, 3)), (20, 20))
+    def test_lead_time_does_not_change_the_qty(self):
+        self.assertEqual(self.plan(lead_time=30), self.plan(lead_time=120))
+
+    def test_open_documents_count(self):
+        # 100 finished + 150 WIP + 100 planned + 75 PO + 50 indent + 50 RM - SO 20 - PRD 5 = 500
+        self.assertEqual(self.plan(wip_qty=150, planned_qty=100, on_po=75, on_indent=50,
+            raw_material_qty=50, on_so=20, reserved_for_prd=5), (25, 200, 225))
+
+    def test_over_stocked_has_no_qty(self):
+        self.assertEqual(self.plan(finished_qty=1000), (0, 0, 0))
+
+    def test_item_without_rol_is_made_for_its_orders_only(self):
+        # The ROQ of an item without ROL is not used
+        self.assertEqual(self.plan(re_order_level=0, on_so=30, finished_qty=10), (20, 20, 20))
+        self.assertEqual(self.plan(re_order_level=0), (0, 0, 0))
+
+    def test_min_order_qty_when_it_is_more_than_the_roq(self):
+        self.assertEqual(self.plan(min_order_qty=200)[1], 600)
+
+    def test_rol_without_roq_uses_the_rol(self):
+        plan = get_qty_to_manufacture(None, self.qty_dict(finished_qty=500))
+        self.assertEqual(plan.order_qty, 525)
 
     def test_priority_does_not_depend_on_the_lead_time(self):
         for lead in (10, 200):

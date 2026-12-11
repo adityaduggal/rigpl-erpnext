@@ -52,11 +52,11 @@ def validate(doc, method):
 
 def sync_roq_with_min_order_qty(doc):
     """
-    Keeps the Re Order Qty of each Re Order Level row a multiple of the Minimum Order Qty, and
-    not below the Re Order Level (docs/user/reorder_level.md)
+    Keeps the Re Order Qty of each Re Order Level row a multiple of the Minimum Order Qty. An
+    empty one starts from the Re Order Level (docs/user/reorder_level.md)
     """
     for row in doc.get("reorder_levels") or []:
-        roq = max(flt(row.warehouse_reorder_qty), flt(row.warehouse_reorder_level))
+        roq = flt(row.warehouse_reorder_qty) or flt(row.warehouse_reorder_level)
         row.warehouse_reorder_qty = round_to_min_order_qty(roq, doc.min_order_qty)
 
 

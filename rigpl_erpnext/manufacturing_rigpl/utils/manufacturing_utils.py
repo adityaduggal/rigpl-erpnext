@@ -18,10 +18,9 @@ from rohit_common.utils.rohit_common_utils import replace_java_chars
 
 from ...utils.item_attribute_utils import attribute_filters, chunks, get_attribute_rows
 from ...utils.item_utils import get_item_attributes
-from ...utils.lead_time_utils import get_default_lead_time
-from ...utils.other_utils import auto_round_down, auto_round_up, round_up, split_allowed_values
+from ...utils.other_utils import round_up, split_allowed_values
 from ...utils.sales_utils import get_pending_so_qty_from_soitem
-from ...utils.stock_utils import get_monthly_rol_demand, get_quantities_for_item
+from ...utils.stock_utils import get_quantities_for_item, get_reorder_plan
 from .batch_qty_utils import get_bin_map
 
 
@@ -111,53 +110,12 @@ def get_priority_for_stock_prd(it_name, qty_dict, qty_before_process=0):
             return 29
 
 
-def get_manufacturing_qty_settings():
+def get_qty_to_manufacture(it_doc, qty_dict=None):
     """
-    Returns (base ROL multiplier, max months) of RIGPL Settings for get_qty_to_manufacture
+    Returns the get_reorder_plan of an item: min_qty, order_qty (suggested) and max_qty to
+    manufacture. Pass `qty_dict` (get_quantities_for_items) when checking many items.
     """
-    base_multiplier, max_months = frappe.get_cached_value(
-        "RIGPL Settings", "RIGPL Settings",
-        ["base_rol_multiplier", "max_months_for_manufacturing_qty"],
-    )
-    base_multiplier, max_months = flt(base_multiplier), flt(max_months)
-    if max_months <= 0:
-        max_months = 3
-    if base_multiplier <= 0:
-        base_multiplier = 1
-    return base_multiplier, max_months
-
-
-def get_qty_to_manufacture(it_doc, qty_dict=None, settings=None):
-    """
-    Returns Min and Max Quantity to Manufacture. Pass `qty_dict` (get_quantities_for_items) and
-    `settings` (get_manufacturing_qty_settings) when checking many items.
-    """
-    base_multiplier, max_months = settings or get_manufacturing_qty_settings()
-    if qty_dict is None:
-        qty_dict = get_quantities_for_item(it_doc)
-    # print(qty_dict)
-    lead = qty_dict["lead_time"] if qty_dict["lead_time"] > 0 else get_default_lead_time()
-    soq = qty_dict["on_so"]
-    poq = qty_dict["on_po"]
-    prd = qty_dict["reserved_for_prd"]
-    fgq = qty_dict["finished_qty"] + qty_dict["dead_qty"]
-    wipq = qty_dict["wip_qty"]
-    plan = qty_dict["planned_qty"]
-    rol = qty_dict["re_order_level"]
-    # The ROL is a reorder level: demand in the lead time plus safety stock. It covers the lead
-    # time already. The maximum adds the demand of the months above the first one.
-    rol_cover = base_multiplier * rol
-    monthly_demand = get_monthly_rol_demand(rol, lead)
-    qty_on_docs = soq + prd - fgq - wipq - plan - poq
-    reqd_qty = max(rol_cover + qty_on_docs, 0)
-    max_reqd_qty = max(rol_cover + max(max_months - 1, 0) * monthly_demand + qty_on_docs, 0)
-    if rol > 0:
-        reqd_qty = auto_round_down(reqd_qty)
-        max_reqd_qty = auto_round_up(max_reqd_qty)
-    else:
-        reqd_qty = round(reqd_qty)
-        max_reqd_qty = round(max_reqd_qty)
-    return reqd_qty, max_reqd_qty
+    return get_reorder_plan(qty_dict or get_quantities_for_item(it_doc))
 
 
 def convert_qty_per_uom(qty, item_name):

@@ -12,8 +12,6 @@ from rigpl_erpnext.manufacturing_rigpl.utils.job_card_utils import pick_last_jc
 from rigpl_erpnext.rigpl_erpnext.report.mto_stock_ledger import mto_stock_ledger
 from rigpl_erpnext.tests.test_buying_reports import insert_subcontracting_warehouse
 from rigpl_erpnext.tests.test_selling_reports import ReportTestCase, insert_warehouse, raw
-from rigpl_erpnext.utils.lead_time_utils import get_default_lead_time
-from rigpl_erpnext.utils.warehouse_utils import FINISHED_STOCK
 
 
 def job_card(name, idx, operation, docstatus=1, completed=10):
@@ -187,7 +185,7 @@ IFP_SHORT_ITEM, IFP_STOCKED_ITEM = "_Test RIGPL IFP Short", "_Test RIGPL IFP Sto
 
 
 class TestItemsForProduction(ReportTestCase):
-    def test_without_base_material_only_1c_ord_rows(self):
+    def test_without_base_material_only_rows_to_order_for_so(self):
         insert_warehouse(IFP_WH, "Finished Stock", 99, "_TIFP")
         for item, actual in ((IFP_SHORT_ITEM, 0), (IFP_STOCKED_ITEM, 100)):
             raw("Item", name=item, item_code=item, item_name=item, item_group="All Item Groups", stock_uom="Nos")
@@ -198,44 +196,36 @@ class TestItemsForProduction(ReportTestCase):
         items = {row[0] for row in rows}
         self.assertIn(IFP_SHORT_ITEM, items)
         self.assertNotIn(IFP_STOCKED_ITEM, items)
-        self.assertTrue(all(row[13].startswith("1C ORD") for row in rows))
+        self.assertTrue(all(row[13].startswith("1 Order for SO") for row in rows))
 
 
-class TestItemsForProductionUrgency(ReportTestCase):
-    def urgency(self, lead, rol=300, **kwargs):
-        itd = frappe._dict(rol=rol, on_so=0, on_po=0, plan=0, prd=0, vr=100, lead=lead, is_rm="No")
-        itd.update(kwargs)
-        return ifp.get_urgency(itd, [])
+class TestItemsForProductionUrgency(FrappeTestCase):
+    def urgency(self, is_rm="No", **kwargs):
+        qd = frappe._dict(dict(re_order_level=300, re_order_qty=100), **kwargs)
+        itd = frappe._dict(is_rm=is_rm)
+        ifp.set_urgency(itd, qd)
+        return itd.cut_urg, itd.prd_urg
 
-    def test_bands_count_months_of_demand(self):
-        # ROL 300 for 90 days is 100 a month: no stock is under 0.3 months, the cut is 2 months
-        res = self.urgency(90)
-        self.assertEqual(res.cut_urg, "2C STK Qty= 200")
-        self.assertTrue(res.prd_urg.startswith("2P STK"))
+    def test_below_the_rol_the_roq_is_cut(self):
+        self.assertEqual(self.urgency(finished_qty=250), ("3 Order Now Qty= 100", "3 Order Now"))
 
-    def test_lead_time_of_30_days_keeps_the_rol_as_it_is(self):
-        self.assertEqual(self.urgency(30).cut_urg, "2C STK Qty= 600")
+    def test_wip_covers_the_rol_but_is_to_be_finished(self):
+        # Finished 200 + WIP 120 is above the ROL. Finish the ROQ of 100 of the 120
+        self.assertEqual(self.urgency(finished_qty=200, wip_qty=120), ("4 OK", "3 Order Now Qty= 100"))
 
-    def test_over_stocked_is_above_2_5_months(self):
-        # 100 a month: 260 pieces are 2.6 months
-        warehouse = frappe._dict(rig_short_code="FG", warehouse_type=FINISHED_STOCK)
-        res = ifp.get_urgency(frappe._dict(rol=300, on_so=0, on_po=0, plan=0, prd=0, vr=100, lead=90,
-            is_rm="No", FG=260), [warehouse])
-        # The cut quantity follows the band: 2 x 100 - 260 is negative
-        self.assertEqual(res.cut_urg, "7 Over Qty= -60")
+    def test_wip_limits_the_qty_to_finish(self):
+        self.assertEqual(self.urgency(finished_qty=100, wip_qty=30)[1], "2 Urgent Qty= 30")
 
-    def test_no_lead_time_uses_the_default(self):
-        default = get_default_lead_time()
-        self.assertEqual(self.urgency(0).cut_urg, self.urgency(default).cut_urg)
+    def test_stock_above_rol_and_roq_is_over_stocked(self):
+        self.assertEqual(self.urgency(finished_qty=400)[0], "4 OK")
+        self.assertEqual(self.urgency(finished_qty=401)[0], "5 Over Stocked")
 
-    def test_item_list_has_the_lead_time(self):
-        raw("Item", name=IFP_SHORT_ITEM, item_code=IFP_SHORT_ITEM, item_name=IFP_SHORT_ITEM,
-            item_group="All Item Groups", stock_uom="Nos", lead_time_days=45)
-        raw("Bin", item_code=IFP_SHORT_ITEM, warehouse=IFP_WH, actual_qty=0, reserved_qty=10)
+    def test_raw_material_is_stock_of_a_raw_material_item(self):
+        self.assertEqual(self.urgency(is_rm="Yes", raw_material_qty=300), ("4 OK", "4 OK"))
+        self.assertEqual(self.urgency(raw_material_qty=300), ("4 OK", "2 Urgent Qty= 300"))
 
-        items = ifp.get_item_list(frappe._dict(item=IFP_SHORT_ITEM))
-
-        self.assertEqual([(d.name, d.lead) for d in items], [(IFP_SHORT_ITEM, 45)])
+    def test_dead_stock(self):
+        self.assertEqual(self.urgency(dead_qty=1), ("Dead Stock", "Dead Stock"))
 
 
 class TestBomTemplates(FrappeTestCase):

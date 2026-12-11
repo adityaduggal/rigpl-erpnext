@@ -15,7 +15,6 @@
   "rm_max_difference_value",
   "cb1",
   "auto_process_sheet_value",
-  "max_months_for_manufacturing_qty",
   "max_value_over_max_qty_allowed",
   "sb_lead_time_rol",
   "default_lead_time_days",
@@ -35,7 +34,7 @@
   "big_order_mad_multiple",
   "rol_dead_band_percent",
   "rol_customer_divisors",
-  "base_rol_multiplier",
+  "roq_months_of_demand",
   "sb2",
   "years_to_consider",
   "minimum_first_order",
@@ -147,12 +146,6 @@
    "fieldname": "auto_process_sheet_value",
    "fieldtype": "Currency",
    "label": "Auto Process Sheet Value"
-  },
-  {
-   "default": "5",
-   "fieldname": "max_months_for_manufacturing_qty",
-   "fieldtype": "Int",
-   "label": "Max Months for Manufacturing Qty"
   },
   {
    "default": "10000",
@@ -289,10 +282,11 @@
    "label": "ROL Customer Divisors"
   },
   {
-   "fieldname": "base_rol_multiplier",
-   "fieldtype": "Float",
-   "label": "Base ROL Multiplier",
-   "description": "The quantity to manufacture covers the ROL x this x (lead time days / 30). Default 1. Range 0.5 to 3. See RIGPL Settings Guide > Lead Time and Re Order Level."
+   "default": "A:1, B:2, C:4",
+   "description": "The Re Order Qty is the demand of this number of months, for each ABC class. Default A:1, B:2, C:4. Range 0.5 to 12. See RIGPL Settings Guide > Lead Time and Re Order Level.",
+   "fieldname": "roq_months_of_demand",
+   "fieldtype": "Data",
+   "label": "ROQ Months of Demand"
   },
   {
    "collapsible": 1,
@@ -547,7 +541,7 @@
   }
  ],
  "issingle": 1,
- "modified": "2026-12-11 22:00:00.000000",
+ "modified": "2026-12-11 23:00:00.000000",
  "modified_by": "Administrator",
  "module": "RIGPL ERPNext",
  "name": "RIGPL Settings",

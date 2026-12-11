@@ -7,7 +7,7 @@ from ....utils.stock_utils import ADI_CUTOFF, CV2_CUTOFF, ROL_FREQUENCY_CLASSES,
     ROL_MIN_CUSTOMERS, ROL_FEW_CUSTOMERS_MIN_ORDERS, ROL_RARE_MONTHS, explain_rol_limits, \
     get_abc_cuts, get_consumption_lines_for_items, get_items_for_rol, get_minimum_rol_value, \
     get_order_lines_for_items, get_other_rol, get_receipt_lines_for_items, get_rol_data_for_items, \
-    get_rol_settings, get_roq_from_rol, get_sales_rol, round_roq
+    get_rol_settings, get_roq_from_rol, get_roq_steps, get_sales_rol
 
 
 def execute(filters=None):
@@ -110,6 +110,7 @@ def get_rol_message(filters, itm):
     else:
         receipts = get_receipt_lines_for_items([itm.name], from_date, to_date).get(itm.name, [])
         res = get_other_rol(itm, consumption, receipts, to_date, lead, get_abc_cuts(to_date), cfg)
+    itm.daily_demand, itm.abc = flt(res.daily_demand), res.abc
     limits = explain_rol_limits(itm, res.rol, res.is_rare, cfg)
     description = frappe.get_cached_value("Item", itm.name, "description")
     roq = itm.reorder_rows[0].warehouse_reorder_qty if itm.reorder_rows else 0
@@ -235,17 +236,23 @@ def get_formula_rows(res, cfg):
 
 
 def get_roq_rows(itm, applied):
-    min_value = get_minimum_rol_value()
-    rows = []
-    if applied * flt(itm.valuation_rate) > min_value:
-        rows.append(("ROL rounded up", round_roq(applied), "to 200 above 1,000, 100 above 500, 50 "
-            "above 100, else 10"))
-    elif flt(itm.valuation_rate):
-        rows.append(("Minimum ROL Value / rate", f"{flt(min_value / flt(itm.valuation_rate), 1):g}",
-            f"Minimum ROL Value {fmt_money(min_value)}"))
-    rows.append(("Min Order Qty", f"{flt(itm.min_order_qty):g}", "the ROQ is rounded up to a "
-        "multiple of it" if flt(itm.min_order_qty) else "none on the Item"))
-    rows.append(("ROQ", f"{flt(get_roq_from_rol(itm, applied)):g}", ""))
+    if flt(applied) <= 0:
+        return [("ROQ", "0", "no ROL, so made or bought only for the orders")]
+    steps = get_roq_steps(itm, applied)
+    if steps.demand:
+        rows = [("Demand to cover", f"{flt(steps.demand, 1):g}", f"demand per day "
+            f"{flt(itm.daily_demand, 3):g} x 30 x {steps.months:g} months of class {itm.abc} "
+            "(ROQ Months of Demand)")]
+    else:
+        rows = [("Demand to cover", f"{flt(applied):g}", "no demand, so the ROL")]
+    rows += [("Minimum ROL Value / rate", f"{flt(steps.min_qty, 1):g}",
+            f"the ROQ is worth at least {fmt_money(get_minimum_rol_value())}"),
+        ("Rounded up", f"{flt(steps.rounded):g}", "to 200 above 1,000, 100 above 500, 50 above "
+            "100, else 10"),
+        ("Min Order Qty", f"{flt(itm.min_order_qty):g}", "the ROQ is rounded up to a multiple of "
+            "it" if flt(itm.min_order_qty) else "none on the Item"),
+        ("ROQ", f"{flt(steps.roq):g}", "ordered when the stock and the open orders, less the "
+            "Sales Orders, fall below the ROL")]
     return rows
 
 

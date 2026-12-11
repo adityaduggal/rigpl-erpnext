@@ -18,7 +18,6 @@ from ...manufacturing_rigpl.utils.process_sheet_utils import (
     stop_operations,
 )
 from ...manufacturing_rigpl.utils.manufacturing_utils import (
-    get_manufacturing_qty_settings,
     get_qty_to_manufacture,
 )
 from ...manufacturing_rigpl.utils.job_card_utils import (
@@ -285,11 +284,10 @@ def create_new_process_sheets():
     it_dict = get_manufacturing_items()
     print(f"Total Items Being Considered for Auto Process Sheet = {len(it_dict)}")
     qty_maps = get_quantities_for_items(it_dict)
-    settings = get_manufacturing_qty_settings()
     needed = []
     for itm in it_dict:
         qty_dict = qty_maps[itm.name]
-        qty, _max_qty = get_qty_to_manufacture(itm, qty_dict=qty_dict, settings=settings)
+        qty = get_qty_to_manufacture(itm, qty_dict=qty_dict).order_qty
         if qty * flt(itm.valuation_rate) >= value:
             needed.append((itm, qty))
         elif qty > 0 and qty_dict.on_so > 0:

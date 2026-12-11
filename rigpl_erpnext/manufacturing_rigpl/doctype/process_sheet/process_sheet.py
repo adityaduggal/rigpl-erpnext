@@ -451,7 +451,9 @@ class ProcessSheet(Document):
         rank_rm_rows(rows, rates, size_keys=get_size_sort_keys([rm.item_code for rm in rows]))
 
     def validate_qty_to_manufacture(self, it_doc):
-        auto_qty, max_auto_qty = get_qty_to_manufacture(it_doc)
+        plan = get_qty_to_manufacture(it_doc)
+        auto_qty, max_auto_qty = plan.order_qty, plan.max_qty
+        self.min_auto_qty = plan.min_qty
         self.auto_qty = auto_qty
         self.max_auto_qty = max_auto_qty
         dead_qty = get_quantities_for_item(it_doc)["dead_qty"]
@@ -476,10 +478,8 @@ class ProcessSheet(Document):
             if not self.sales_order_item:
                 if self.quantity != auto_qty:
                     frappe.msgprint(
-                        "Calculated Qty to Manufacture = "
-                        + str(auto_qty)
-                        + " but Qty entered to Manufacture  = "
-                        + str(self.quantity)
+                        f"Suggested Qty to Manufacture = {auto_qty} (Minimum = {plan.min_qty}, "
+                        f"Maximum = {max_auto_qty}) but Qty entered to Manufacture  = {self.quantity}"
                     )
             else:
                 pend_qty = self.get_balance_qty_from_so(self.sales_order_item)

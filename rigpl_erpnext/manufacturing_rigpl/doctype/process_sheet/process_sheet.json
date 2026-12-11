@@ -25,6 +25,7 @@
   "total_applicable_bom_templates",
   "quantity",
   "auto_qty",
+  "min_auto_qty",
   "max_auto_qty",
   "produced_qty",
   "short_closed_qty",
@@ -281,7 +282,15 @@
    "label": "Show Unavailable RM"
   },
   {
+   "description": "The Re Order Qty, or the Minimum Qty when that is more. 0 when the stock is at or above the ROL",
    "fieldname": "auto_qty",
+   "fieldtype": "Float",
+   "label": "Suggested Qty to Manufacture",
+   "read_only": 1
+  },
+  {
+   "description": "Brings the stock up to the ROL",
+   "fieldname": "min_auto_qty",
    "fieldtype": "Float",
    "label": "Minimum Qty to Manufacture",
    "read_only": 1
@@ -295,7 +304,7 @@
    "read_only": 1
   },
   {
-   "description": "Stock of Upto 6 months",
+   "description": "Brings the stock up to the ROL + Re Order Qty",
    "fieldname": "max_auto_qty",
    "fieldtype": "Int",
    "label": "Maximum Qty to Manufacture",
@@ -309,7 +318,7 @@
    "link_fieldname": "process_sheet"
   }
  ],
- "modified": "2026-10-30 18:00:00.000000",
+ "modified": "2026-12-11 23:00:00.000000",
  "modified_by": "Administrator",
  "module": "Manufacturing-RIGPL",
  "name": "Process Sheet",

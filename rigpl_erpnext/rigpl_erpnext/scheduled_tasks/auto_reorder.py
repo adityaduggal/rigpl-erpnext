@@ -13,7 +13,7 @@ from ...utils.item_attribute_utils import chunks
 from ...utils.lead_time_utils import get_items_lead_time
 from ...utils.other_utils import auto_round_down
 from ...utils.stock_utils import compute_rol_for_items, get_abc_cuts, get_items_for_rol, \
-    get_roq_from_rol, round_roq, round_to_min_order_qty, set_item_reorder_levels
+    get_roq_from_rol, has_new_roq, set_item_reorder_levels
 
 REVIEW_FILE = "lead_time_rol_review.xlsx"
 ITEMS_SHEET = "Items"
@@ -57,8 +57,8 @@ INSTRUCTIONS = [
     "for that item, for the lead time and for the ROL.",
     "4. For a bigger change than the limits of RIGPL Settings allow, type the value you want in "
     "Applied ROL (for example the Calculated ROL) or in Calculated Lead Time. The apply step saves "
-    "these 2 columns as they are, and the ROQ from the Applied ROL. Do not change the other "
-    "values. Do not rename the sheet or the columns.",
+    "these 2 columns as they are, and the Applied ROQ, which you can also change. Do not change "
+    "the other values. Do not rename the sheet or the columns.",
     "5. Save the workbook as " + REVIEW_FILE + " in the site folder, in the same place.",
     "6. Run: " + APPLY_COMMAND,
     "7. The apply step saves the lead times first, then the ROL and ROQ. It skips an item whose "
@@ -68,7 +68,8 @@ INSTRUCTIONS = [
     "Existing Lead Time, Existing ROL, Existing ROQ: the values of the item now.",
     "Calculated Lead Time: the lead time that the apply step saves.",
     "Calculated ROL, Calculated ROQ: the result of the method, without any limit of RIGPL "
-    "Settings. They use the Calculated Lead Time.",
+    "Settings. The ROL uses the Calculated Lead Time. The ROQ is the demand of the ROQ Months of "
+    "Demand of the ABC class.",
     "Calculated ROL with Settings Limits: the Calculated ROL after the change limits of RIGPL "
     "Settings (ROL Value Percentages, ROL Qty Percentages, Max ROL Fluctuation) and the Minimum "
     "ROL Value.",
@@ -161,6 +162,8 @@ def execute(dry_run=0, apply_preview=0):
                     f"Value Difference = {fmt_money(int(new_rol - ex_rol) * itm.valuation_rate)} "
                     f"with {ch_type} Type Change Based on {basis}")
                 item_rols.append((itm, new_rol))
+            elif has_new_roq(itm, new_rol):
+                item_rols.append((itm, new_rol))
         if dry_run:
             print(f"Checked {sno} Items, Time Elapsed = {int(time.time() - st_time)}")
             continue
@@ -199,9 +202,9 @@ def get_review_row(itm, info, ldt, existing_lead_time, calculated, limited, appl
     calc_rol = auto_round_down(flt(calculated))
     return [itm.name, info.description, info.variant_of, existing_lead_time, ldt.lead_time,
         flt(itm.existing_rol), existing_roq, calc_rol,
-        round_to_min_order_qty(round_roq(calc_rol), itm.min_order_qty), flt(limited),
+        get_roq_from_rol(itm, calc_rol), flt(limited),
         applied_rol,
-        get_roq_from_rol(itm, applied_rol) if applied_rol else 0, basis, ldt.source, ldt.based_on,
+        get_roq_from_rol(itm, applied_rol), basis, ldt.source, ldt.based_on,
         ldt.window, ldt.lots, rounded(ldt.flow), rounded(ldt.gap), ldt.p50, ldt.p90, ldt.t_min,
         rounded(ldt.prior), rounded(ldt.t_max), flt(itm.valuation_rate),
         flt(itm.existing_rol) * flt(itm.valuation_rate), cint(info.is_sales_item),
@@ -246,12 +249,14 @@ def apply_review():
     stale = apply_review_lead_times(rows)
     item_rols = []
     rol_rows = {name: row for name, row in rows.items()
-        if flt(row["Applied ROL"]) != flt(row["Existing ROL"])}
+        if flt(row["Applied ROL"]) != flt(row["Existing ROL"])
+        or (flt(row["Applied ROL"]) > 0 and flt(row["Applied ROQ"]) != flt(row["Existing ROQ"]))}
     for itm in get_items_for_rol(list(rol_rows)):
         row = rol_rows[itm.name]
         if flt(itm.existing_rol) != flt(row["Existing ROL"]):
             stale.append(itm.name)
             continue
+        itm.approved_roq = flt(row["Applied ROQ"])
         item_rols.append((itm, flt(row["Applied ROL"])))
     error_items, changes = [], 0
     for start in range(0, len(item_rols), 1000):

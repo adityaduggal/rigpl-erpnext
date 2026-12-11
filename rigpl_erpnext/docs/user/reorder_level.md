@@ -14,7 +14,7 @@ The reports below show the same calculation. Open this guide from each of them w
 - **Item Lead Times**: the lead time of each item and each step of its calculation.
 - **Calculate ROL**: the ROL of one item, with each step of its calculation and the setting that changed it: lead time, demand, pattern and service level, formula, settings limits and ROQ.
 - **Calculate ROL Multiple Items**: the ROL of many items.
-- **Items For Production**, **Raw Material Needed**, **Pending Purchase Orders** and **Item Report RIGPL**: they use the ROL and the lead time.
+- **Items For Production**, **Raw Material Needed**, **Pending Purchase Orders** and **Item Report RIGPL**: they use the ROL and the ROQ (see When to order and how much).
 
 ## Check and apply a change
 
@@ -39,12 +39,12 @@ The sheet **Items** has all items, the highest existing ROL value (ROL x valuati
 
 - **Existing Lead Time**, **Existing ROL** and **Existing ROQ**: the values of the item now.
 - **Calculated Lead Time**: the lead time that the apply step saves.
-- **Calculated ROL** and **Calculated ROQ**: the result of the method below, without any limit of RIGPL Settings. They use the Calculated Lead Time.
+- **Calculated ROL** and **Calculated ROQ**: the result of the method below, without any limit of RIGPL Settings. The ROL uses the Calculated Lead Time.
 - **Calculated ROL with Settings Limits**: the Calculated ROL after the change limits and the Minimum ROL Value of RIGPL Settings (see Limits on a change).
 - **Applied ROL** and **Applied ROQ**: the values that the apply step saves. The Applied ROL is the Calculated ROL with Settings Limits, or the Existing ROL when the change is within the ROL Dead Band %.
 - **ROL Basis** and the lead time columns: the steps of the calculation.
 
-The apply step saves the lead times first, then the Applied ROL as it is in the workbook, with the ROQ for it. It changes only the values that differ from the existing ones. It skips an item whose value changed after the dry run, and prints the skipped items.
+The apply step saves the lead times first, then the Applied ROL and the Applied ROQ as they are in the workbook. It changes only the values that differ from the existing ones. It skips an item whose value changed after the dry run, and prints the skipped items.
 
 ## Lead time
 
@@ -239,9 +239,39 @@ A Rare item goes to ROL 0 at once. These limits do not apply to it.
 
 ### Re Order Qty
 
-The ROQ is the ROL rounded up: to 200 above 1,000, to 100 above 500, to 50 above 100, else to 10. An item whose ROL value is not above the **Minimum ROL Value** gets the ROQ Minimum ROL Value / Valuation Rate.
+The ROL says when to order. The **Re Order Qty (ROQ)** says how much. The ROQ does not use the lead time, which is in the ROL already:
 
-When the Item has a **Min Order Qty**, the ROQ is rounded up to a multiple of it. For a Min Order Qty of 400 and a ROL of 850, the ROQ is 1,200. The Item form does the same when you change the Min Order Qty, and on save: the ROQ of each row stays a multiple of the Min Order Qty and not below the ROL.
+1. **Demand**: demand per day x 30 x **ROQ Months of Demand** of the ABC class (RIGPL Settings, A 1, B 2 and C 4 months). Order costly items often, so that less money is in stock.
+2. **Smallest value**: the ROQ is worth at least the **Minimum ROL Value**.
+3. **Rounded up**: to 200 above 1,000, to 100 above 500, to 50 above 100, else to 10.
+4. **Min Order Qty** of the Item: rounded up to a multiple of it. For a Min Order Qty of 400 and 1,000 after step 3, the ROQ is 1,200.
+
+For example, an A item sells 32.5 a day, so 975 a month. Its ROQ is 1,000, also when its ROL is 3,400 because of a lead time of 107 days. More than 1 Purchase Order is then open at a time.
+
+An item without a ROL has no ROQ. An item with a ROL but without demand (a ROL set by hand) uses its ROL in step 1. The quarterly job saves the ROQ with the ROL, also when only the ROQ changes. When you save an Item, its ROQ becomes a multiple of the Min Order Qty.
+
+### When to order and how much
+
+All reports and the Process Sheet use one rule:
+
+> position = stock (finished, dead, WIP, raw material) + PO + indent + planned - Sales Orders - reserved for production
+
+| Status | Position | Suggested quantity |
+|---|---|---|
+| `1 Order for SO` | below 0 | the larger of the ROQ and ROL - position |
+| `2 Urgent` | below half of the ROL | the same |
+| `3 Order Now` | below the ROL | the same |
+| `4 OK` | from the ROL to ROL + ROQ | 0 |
+| `5 Over Stocked` | above ROL + ROQ | 0 |
+
+For example, the ROL is 3,400 and the ROQ is 1,000. At a position of 3,500, order nothing. At 3,300, order 1,000. At 2,000, order 1,400.
+
+An item without a ROL has a status only when its position is below 0. It is made or bought only for its orders.
+
+- **Raw Material Needed**: Future Stock and **Order Qty** use the position. Current Stock leaves out the PO, the indents and the planned qty.
+- **Items For Production**: CUT uses the position: start a Process Sheet. URG uses only the finished stock: finish this qty of the WIP.
+- **Pending Purchase Orders**: the urgency leaves out the open orders, so it says which PO to chase. Min Qty brings the stock up to the ROL.
+- **Process Sheet**: the **Minimum Qty** brings the position up to the ROL. The **Suggested Qty** is the quantity of the table. The **Maximum Qty** brings the position up to ROL + ROQ.
 
 ### Re Order Level of items that are not sold
 
