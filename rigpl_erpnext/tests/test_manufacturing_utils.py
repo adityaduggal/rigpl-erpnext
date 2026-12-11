@@ -1,4 +1,5 @@
 
+from typing import ClassVar
 from unittest.mock import patch
 
 import frappe
@@ -123,6 +124,22 @@ class TestMatchBomTemplates(FrappeTestCase):
         missing = prepare_template_fg_rules([rule("Series", "C3HS")])
         self.assertEqual(get_fg_failures(missing, ITEM), ["Series is not an attribute of the item"])
 
+    def test_empty_text_row_means_the_item_must_not_have_the_attribute(self):
+        rules = {
+            "BT1": [rule("Tool Type", "Drill"), rule("Coolant Holes", "")],
+            "BT2": [rule("Tool Type", "Drill"), rule("Coolant Holes", "Through Coolant")],
+            "BT3": [rule("Tool Type", "Drill")],
+        }
+        coolant = [*ITEM, att("Coolant Holes", "Through Coolant")]
+        self.assertEqual(match(rules, coolant), ["BT2", "BT3"])
+        self.assertEqual(match(rules, ITEM), ["BT1", "BT3"])
+        self.assertEqual(get_fg_failures(prepare_template_fg_rules(rules["BT1"]), coolant),
+            ["Coolant Holes = Through Coolant, the template needs the item without Coolant Holes"])
+
+    def test_empty_row_with_value_rows_of_the_same_attribute_is_not_a_missing_rule(self):
+        template = prepare_template_fg_rules([rule("Coolant Holes", ""), rule("Coolant Holes", "Through Coolant")])
+        self.assertEqual(template.missing, set())
+
     def test_no_is_a_value_in_the_fg_rules(self):
         self.assertEqual(match({"BT1": [rule("Tool Type", "No")]}, ITEM), [])
 
@@ -178,12 +195,12 @@ class TestRuleCheck(FrappeTestCase):
 
 
 class TestGroupTextRules(FrappeTestCase):
-    MAP = [
+    MAP = (
         rm_map("Carbide Quality", "C-3X", "Carbide Quality", "C-3X\nRC-XF1"),
         rm_map("Carbide Quality", "C-3X", "Carbide Quality", "RC-TCHE"),
         rm_map("Carbide Quality", "C-4X", "Carbide Quality", "C-4X"),
-    ]
-    FG = {"fg": {"Carbide Quality": "C-3X", "Base Material": "Carbide"}, "rm": {"Carbide Quality": "RC-XF1"}}
+    )
+    FG: ClassVar[dict] = {"fg": {"Carbide Quality": "C-3X", "Base Material": "Carbide"}, "rm": {"Carbide Quality": "RC-XF1"}}
 
     def test_repeated_rows_are_joined_and_no_is_any(self):
         rows = [rule("Tool Type", "Drill"), rule("Tool Type", "Tap\nReamer"), rule("Series", "No"),
@@ -299,7 +316,7 @@ class TestProcessSheetRmStock(FrappeTestCase):
             self.qty_row("RM-OTHER", 9, warehouse="WH-OTHER"),
         ]
 
-    CALC = {code: 8 for code in ("RM-FULL", "RM-EXACT", "RM-PART", "RM-ZERO", "RM-RESERVED", "RM-OTHER", "RM-NOBIN")}
+    CALC: ClassVar[dict] = {code: 8 for code in ("RM-FULL", "RM-EXACT", "RM-PART", "RM-ZERO", "RM-RESERVED", "RM-OTHER", "RM-NOBIN")}
 
     def rm_items(self):
         return [frappe._dict(name=code) for code in self.CALC]
@@ -859,7 +876,7 @@ def totals(comp_qty=None, sc_op=None):
 
 
 class TestGetOperationValues(FrappeTestCase):
-    TEMPLATE = {"Grinding"}
+    TEMPLATE: ClassVar[set] = {"Grinding"}
 
     def values(self, opd, jc, ps_status="In Progress"):
         from rigpl_erpnext.manufacturing_rigpl.utils.process_sheet_utils import get_operation_values

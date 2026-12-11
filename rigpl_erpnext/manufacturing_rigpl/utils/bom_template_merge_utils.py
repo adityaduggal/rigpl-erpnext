@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Copyright (c) 2026, Rohit Industries Group Private Limited and contributors
 # For license information, please see license.txt
 """
@@ -20,6 +19,7 @@ from .manufacturing_utils import (
     get_fg_attribute_rows,
     get_fg_failures,
     get_items_for_rules,
+    get_missing_attributes,
     group_text_rules,
     operation_applies,
     prepare_template_fg_rules,
@@ -105,8 +105,12 @@ def joined_values(bt, table):
         if d.is_numeric != 1 and d.value_source:
             shown[d.attribute] = [f"({d.value_source})"]
     groups = group_text_rules([d for d in bt[table] if not d.value_source], no_means_any=table != "fg_restrictions")
+    missing = get_missing_attributes(bt[table]) if table == "fg_restrictions" else set()
     for attribute, values in groups.items():
-        shown.setdefault(attribute, sorted(values) if values is not None else ["(any)"])
+        if attribute in missing:
+            shown.setdefault(attribute, ["(missing)"])
+        else:
+            shown.setdefault(attribute, sorted(values) if values is not None else ["(any)"])
     if table == "rm_restrictions":
         for d in bt.fg_rm_map:
             shown.setdefault(d.rm_attribute, ["(FG to RM Map)"])

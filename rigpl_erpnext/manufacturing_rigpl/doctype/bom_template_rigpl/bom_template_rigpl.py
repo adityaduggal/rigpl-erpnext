@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Copyright (c) 2020, Rohit Industries Group Private Limited and contributors
 # For license information, please see license.txt
 
@@ -6,7 +5,9 @@ from __future__ import unicode_literals
 import frappe
 from rigpl_erpnext.utils.item_utils import get_desc, check_text_attributes
 from rigpl_erpnext.manufacturing_rigpl.utils.manufacturing_utils import (
+    INDEX_ATTRIBUTES,
     clear_fg_rules_cache,
+    get_missing_attributes,
     group_text_rules,
     split_allowed_values,
 )
@@ -141,6 +142,29 @@ class BOMTemplateRIGPL(Document):
                     d.allowed_values = "\n".join(values)
                     d.rule = ""
             self.validate_value_source_rows(table_name)
+            if table_name == "fg_restrictions":
+                self.validate_missing_rows()
+
+    def validate_missing_rows(self):
+        """
+        A FG text row with empty Allowed Values means that the item must not have the attribute.
+        It must be the only row of its attribute, and it is not for the attributes that find the
+        templates (Base Material, Tool Type).
+        """
+        rows = {}
+        for d in self.fg_restrictions:
+            if d.is_numeric != 1:
+                rows.setdefault(d.attribute, []).append(d)
+        for attribute, att_rows in rows.items():
+            empty = [d for d in att_rows if not d.value_source and not split_allowed_values(d.allowed_values)]
+            if not empty:
+                continue
+            if len(empty) != len(att_rows):
+                frappe.throw(f"{attribute} in fg_restrictions: a row with empty Allowed Values means that the "
+                             f"item must not have {attribute}. It must be the only row of {attribute}.")
+            if attribute in INDEX_ATTRIBUTES:
+                frappe.throw(f"{attribute} in fg_restrictions needs Allowed Values: it cannot be a rule for "
+                             f"an item without {attribute}.")
 
     def validate_value_source_rows(self, table_name):
         """
@@ -238,8 +262,10 @@ class BOMTemplateRIGPL(Document):
     def generate_title(self):
         """The FG text values, joined for each attribute, then the attributes of the numeric rules."""
         groups = group_text_rules(self.fg_restrictions, no_means_any=False)
+        missing = get_missing_attributes(self.fg_restrictions)
         title = " ".join(
-            " / ".join(get_desc(attribute, value) or value for value in sorted(values))
+            f"No {attribute}" if attribute in missing
+            else " / ".join(get_desc(attribute, value) or value for value in sorted(values))
             for attribute, values in groups.items()
         )
         rule_attributes = list(dict.fromkeys(d.attribute for d in self.fg_restrictions if d.is_numeric == 1))

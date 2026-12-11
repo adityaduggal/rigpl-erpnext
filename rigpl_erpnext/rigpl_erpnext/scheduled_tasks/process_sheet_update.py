@@ -9,7 +9,10 @@ from ...utils.batch_write_utils import bulk_set_values
 from ...utils.item_attribute_utils import chunks
 from ...utils.sales_utils import get_open_so_lines
 from ...utils.stock_utils import get_quantities_for_items
-from ...manufacturing_rigpl.doctype.process_sheet.process_sheet import return_priority_psd
+from ...manufacturing_rigpl.doctype.process_sheet.process_sheet import (
+    RMNotAllowedError,
+    return_priority_psd,
+)
 from ...manufacturing_rigpl.utils.batch_qty_utils import get_item_rows
 from ...manufacturing_rigpl.utils.process_sheet_utils import (
     get_actual_qty_before_process_in_ps,
@@ -17,6 +20,7 @@ from ...manufacturing_rigpl.utils.process_sheet_utils import (
     stop_operations,
 )
 from ...manufacturing_rigpl.utils.manufacturing_utils import (
+    get_bom_template_from_item,
     get_qty_to_manufacture,
 )
 from ...manufacturing_rigpl.utils.job_card_utils import (
@@ -285,6 +289,9 @@ def create_new_process_sheets():
     needed = []
     for itm in it_dict:
         qty_dict = qty_maps[itm.name]
+        if qty_dict.dead_qty > 0:
+            # Process Sheet validation refuses an item with Dead Stock, so do not try
+            continue
         qty = get_qty_to_manufacture(itm, qty_dict=qty_dict).order_qty
         if qty * flt(itm.valuation_rate) >= value:
             needed.append((itm, qty))
@@ -305,9 +312,7 @@ def create_new_process_sheets():
             if ex_ps.quantity == qty:
                 continue
             def change_qty():
-                psd = frappe.get_doc("Process Sheet", ex_ps.name)
-                psd.quantity = qty
-                psd.save()
+                update_draft_qty(ex_ps.name, qty)
             if run_write("ps_qty", change_qty, f"Process Sheet {ex_ps.name} qty not changed to {qty}"):
                 print(f"Updated {ex_ps.name} Changed Quantity from {ex_ps.quantity} to {qty} for "
                     f"{itm.name} VR*ROL = {vr_rol}")
@@ -329,6 +334,51 @@ def create_new_process_sheets():
     print(f"List of Items where New Process Sheet cannot be Made \n {err_it}")
     print(f"Total Process Sheets Created = {created}")
     print(f"Total Time for Creation of Process Sheets = {int(time.time() - st_time)} seconds")
+
+
+def update_draft_qty(ps_name, qty):
+    """
+    Sets the quantity of a draft Process Sheet. When its RM rows fail the RM rules of the BOM
+    Template, the RM rows are cleared and each matching BOM Template is tried in turn. When none
+    works the draft keeps only the quantity (no BOM Template, no rows) for a user to complete.
+    """
+    psd = frappe.get_doc("Process Sheet", ps_name)
+    psd.quantity = qty
+    try:
+        psd.save()
+        return
+    except RMNotAllowedError:
+        pass
+    item = frappe.get_doc("Item", psd.production_item)
+    for template in get_bom_template_from_item(item, psd.sales_order_item, no_error=1) or []:
+        if try_template(ps_name, qty, template):
+            return
+    psd = reset_draft(ps_name, qty)
+    psd.flags.ignore_mandatory = True
+    psd.save()
+    print(f"{ps_name}: no BOM Template accepts the RM, kept only Quantity {qty}")
+
+
+def reset_draft(ps_name, qty, template=None):
+    psd = frappe.get_doc("Process Sheet", ps_name)
+    psd.quantity = qty
+    psd.bom_template = template
+    psd.routing = None
+    for table in ("operations", "rm_consumed", "item_manufactured"):
+        psd.set(table, [])
+    return psd
+
+
+def try_template(ps_name, qty, template):
+    """Saves the draft with the RM rows cleared and the BOM Template given. False when it fails."""
+    frappe.db.savepoint("ps_template")
+    try:
+        reset_draft(ps_name, qty, template).save()
+        print(f"{ps_name}: RM rows cleared, BOM Template {template} selected")
+        return True
+    except frappe.ValidationError:
+        frappe.db.rollback(save_point="ps_template")
+        return False
 
 
 def get_manufacturing_items():
