@@ -66,6 +66,19 @@ The template matches a Carbide item that is a Flat End Mill **or** a Ball Nose E
   - **Same as RM** (WIP table only): the value must be the RM value of the same attribute. Example: WIP Carbide Quality, Same as RM.
 - WIP that follows the FG and WIP that follows the RM are 2 different processes. Make 2 templates for them, even when the operations are the same.
 
+### Exclusion rule: the item must not have the attribute
+
+A template with no rule on an attribute matches items with any value of it, and items that do not have it. To keep a template away from the items that have an attribute, add an exclusion row to the **FG table**:
+
+- Select the attribute and **leave Allowed Values empty**. Do not type `""`, `No` or a space. A typed value is a value, and the item must have it.
+- The template then matches only the items that do **not** have the attribute, with any value.
+- It works for text attributes only. It must be the only row of its attribute. Base Material and Tool Type cannot be exclusion rows, because they find the template.
+- The template title shows it as `No <attribute>`. The BOM Templates and BOM Template Overlaps reports show `(missing)`.
+
+Example: drills with Coolant Holes = Through Coolant go to the template that has the row `Coolant Holes = Through Coolant`. The template for plain drills has the row `Coolant Holes` with empty Allowed Values. Without that row, the plain template also matches the Through Coolant drills.
+
+Templates with an exclusion row and templates with a value for the same attribute do different work. Do not merge them, even when the operations are the same.
+
 ### FG to RM Map
 
 Use it when the RM value depends on the FG value, and it is not the same value. The map **defines** the RM values of its RM attributes. Each row has:
@@ -191,6 +204,7 @@ When the work is the same and only the FG values are different, add the values t
 
 - [ ] No active template already does this work (use the BOM Templates report).
 - [ ] The FG rules match only the items you want. Use multi-value rows, not new templates.
+- [ ] A template for plain items has an exclusion row (empty Allowed Values) for each attribute that other templates for the same item type require, for example Coolant Holes.
 - [ ] The RM and WIP rules use the correct prefixes (`fg_`, `rm_`, `wip_`).
 - [ ] Each FG value of a mapped FG attribute has a row in the FG to RM Map, and the mapped RM attributes have no rows in the RM rules.
 - [ ] Help > BOM Template Match on a Process Sheet shows the template as matched for 1 item of each old template.

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Copyright (c) 2020, Rohit Industries Group Private Limited and Contributors
 # See license.txt
 from __future__ import unicode_literals
@@ -58,6 +57,23 @@ class TestBOMTemplateRIGPL(FrappeTestCase):
             {"attribute": "_Test RIGPL A", "allowed_values": "Y"}, {"attribute": "d1_mm", "is_numeric": 1}])
         bt.generate_title()
         self.assertEqual(bt.title, "X / Y, Rules For: d1_mm")
+
+    def test_empty_fg_row_is_a_missing_rule(self):
+        bt = make_template(fg_restrictions=[{"attribute": "_Test RIGPL A", "allowed_values": "X"},
+            {"attribute": "_Test RIGPL B", "allowed_values": ""}])
+        bt.validate_missing_rows()
+        bt.generate_title()
+        self.assertEqual(bt.title, "X No _Test RIGPL B")
+
+    def test_missing_rule_must_be_the_only_row_of_its_attribute(self):
+        bt = make_template(fg_restrictions=[{"attribute": "_Test RIGPL B", "allowed_values": ""},
+            {"attribute": "_Test RIGPL B", "allowed_values": "X"}])
+        self.assertRaises(frappe.ValidationError, bt.validate_missing_rows)
+
+    def test_missing_rule_is_not_for_the_index_attributes(self):
+        for attribute in ("Base Material", "Tool Type"):
+            bt = make_template(fg_restrictions=[{"attribute": attribute, "allowed_values": ""}])
+            self.assertRaises(frappe.ValidationError, bt.validate_missing_rows)
 
     def test_operation_conditions(self):
         condition = {"condition_attribute": "Base Material", "condition_type": "Not In", "condition_values": "x"}

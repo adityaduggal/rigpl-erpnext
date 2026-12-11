@@ -750,7 +750,7 @@ def get_template_usage(items):
 
 
 # v2: the prepared rules have "templates" (#163)
-FG_RULES_CACHE_KEY = "bom_template_fg_rules_v2"
+FG_RULES_CACHE_KEY = "bom_template_fg_rules_v3"
 # Templates are indexed on the exact values of these FG attributes
 INDEX_ATTRIBUTES = ("Base Material", "Tool Type")
 
@@ -824,14 +824,34 @@ def prepare_fg_rules(rules, priority=None):
     return {"rules": rules, "templates": templates, "priority": priority or {}, "index": index}
 
 
+def get_missing_attributes(restrictions):
+    """
+    Returns the attributes of the FG rules that the item must NOT have. It is a text row with
+    empty Allowed Values and no Value Source, and it is the only kind of row of its attribute.
+    """
+    rows = {}
+    for row in restrictions:
+        if row.is_numeric != 1:
+            rows.setdefault(row.attribute, []).append(row)
+    return {
+        attribute for attribute, att_rows in rows.items()
+        if all(not row.get("value_source") and not split_allowed_values(row.allowed_values) for row in att_rows)
+    }
+
+
 def prepare_template_fg_rules(restrictions):
     """
-    Returns the FG rules of 1 template as {attributes, text, numeric}. The text rows of the same
-    attribute are joined (OR). In the FG table, "No" is a value, not "any value".
+    Returns the FG rules of 1 template as {attributes, missing, text, numeric}. The text rows of
+    the same attribute are joined (OR). In the FG table, "No" is a value, not "any value". A
+    `missing` attribute (get_missing_attributes) is not in `attributes` or `text`: the item must
+    not have it.
     """
+    missing = get_missing_attributes(restrictions)
+    kept = [row for row in restrictions if row.attribute not in missing]
     return frappe._dict(
-        attributes={row.attribute for row in restrictions},
-        text=group_text_rules(restrictions, no_means_any=False),
+        attributes={row.attribute for row in kept},
+        missing=missing,
+        text=group_text_rules(kept, no_means_any=False),
         numeric=get_numeric_rules(restrictions),
     )
 
@@ -840,14 +860,19 @@ def get_fg_failures(template_rules, att_dict):
     """
     Returns the FG checks of 1 template (prepare_template_fg_rules) that the item attributes
     `att_dict` fail, as text. No failures means that the template matches the item: each attribute
-    of the rules is an attribute of the item, its value is one of the allowed values, and each
-    numeric rule passes.
+    of the rules is an attribute of the item, its value is one of the allowed values, each numeric
+    rule passes, and the item has none of the `missing` attributes of the template.
     """
     values = {att.attribute: att.attribute_value for att in att_dict}
-    missing = sorted(template_rules.attributes - values.keys())
-    if missing:
-        return [f"{attribute} is not an attribute of the item" for attribute in missing]
+    not_found = sorted(template_rules.attributes - values.keys())
+    if not_found:
+        return [f"{attribute} is not an attribute of the item" for attribute in not_found]
     failures = [
+        f"{attribute} = {values[attribute]}, the template needs the item without {attribute}"
+        for attribute in sorted(template_rules.missing)
+        if attribute in values
+    ]
+    failures += [
         text_rule_failure(attribute, values[attribute], allowed)
         for attribute, allowed in template_rules.text.items()
         if values[attribute] not in allowed
