@@ -984,4 +984,5 @@ class TestRolIsAReorderLevel(FrappeTestCase):
     def test_priority_does_not_depend_on_the_lead_time(self):
         for lead in (10, 200):
             qd = self.qty_dict(lead_time=lead, re_order_level=5000, valuation_rate=100, finished_qty=0)
-            self.assertEqual(get_priority_for_stock_prd("_Test RIGPL O'Item", qd), 30)
+            # factor = ROL 5000 x (rate 100 + 1) = 505,000: above 500,000 is 31
+            self.assertEqual(get_priority_for_stock_prd("_Test RIGPL O'Item", qd), 31)
