@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #  Copyright (c) 2021. Rohit Industries Group Private Limited and Contributors.
 #  For license information, please see license.txt
 """
@@ -45,6 +44,8 @@ def short_close(name):
         jcd = frappe.get_doc(JC_DOCTYPE, name)
         jcd.no_stock_entry = 1
         jcd.short_close_operation = 1
+        # No work was done, so there is no Employee, Workstation or time log to check
+        jcd.bypass_time_logs = 1
         jcd.submit()
 
     return int(run_write("jc_cleanup", write, f"Job Card {name} not short closed"))
