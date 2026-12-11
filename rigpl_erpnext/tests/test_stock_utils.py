@@ -24,6 +24,9 @@ from rigpl_erpnext.utils.stock_utils import (
     get_abc_class,
     get_demand_pattern,
     get_demand_rol,
+    get_bucket_days,
+    get_buckets,
+    get_daily_series,
     get_empirical_lead_time_demand,
     get_existing_rol_for_item,
     get_other_rol,
@@ -337,6 +340,25 @@ class TestDemandStatistics(FrappeTestCase):
         itm.safety_stock = 0
         res = get_demand_rol(itm, lines, add_days(TO_DATE, -364), TO_DATE, None, NO_ABC, cfg)
         self.assertAlmostEqual(res.rol, res.lead_time_demand + res.formula_safety)
+
+    def test_bucket_days_follow_the_lead_time(self):
+        self.assertEqual(get_bucket_days(3, 364), 7)
+        self.assertEqual(get_bucket_days(26, 364), 26)
+        # at least 6 buckets in the data
+        self.assertEqual(get_bucket_days(107, 364), 60)
+        self.assertEqual(get_bucket_days(107, 180), 30)
+
+    def test_bulk_consumption_with_a_long_lead_time_is_smooth(self):
+        # 12 monthly issues of 100: 12 of 52 weeks have demand, but every 60 day bucket has
+        lines = [(add_days(TO_DATE, -30 * (i + 1)), 100) for i in range(12)]
+        itm = frappe._dict(name=ITEM, valuation_rate=10, lead_time_days=107)
+        cfg = frappe._dict(service_levels={"CX": 95}, spread_share=0.5)
+        res = get_demand_rol(itm, lines, add_days(TO_DATE, -364), TO_DATE, None, NO_ABC, cfg)
+        self.assertEqual(res.bucket_days, 60)
+        self.assertEqual(res.pattern, "Smooth")
+        weekly = get_demand_pattern(get_buckets(get_daily_series(lines, add_days(TO_DATE, -364),
+            TO_DATE), 7))
+        self.assertEqual(weekly, "Intermittent")
 
     def test_lumpy_rol_is_not_below_the_demand_in_the_lead_time(self):
         # 6 orders of very different size in a year: most 26 day windows have no order

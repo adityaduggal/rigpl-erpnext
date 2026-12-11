@@ -188,7 +188,8 @@ def get_demand_rows(itm, res, cfg):
 def get_service_rows(res):
     adi = f"{flt(res.adi, 2):g}" if res.adi is not None else "no demand"
     return [("ADI, CV²", f"{adi}, {flt(res.cv2, 2):g}", f"ADI below {ADI_CUTOFF} is frequent, CV² "
-            f"below {CV2_CUTOFF} is steady"),
+            f"below {CV2_CUTOFF} is steady, of the demand in buckets of {res.bucket_days} days "
+            "(the lead time)"),
         ("Pattern", res.pattern, "Smooth (X), Erratic or Intermittent (Y), Lumpy (Z)"),
         ("ABC class", res.abc, f"demand value of 12 months {fmt_money(res.abc_value)}. A: top 80% "
             "of the value of all sales items, B: next 15%, C: the rest"),

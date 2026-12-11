@@ -166,8 +166,10 @@ This is called winsorizing.
 
 The system adds the demand of each week. Two numbers give the pattern:
 
-- **ADI**: the number of weeks divided by the number of weeks with demand.
-- **CV²**: the squared coefficient of variation of the weeks with demand.
+- **ADI**: the number of buckets divided by the number of buckets with demand.
+- **CV²**: the squared coefficient of variation of the buckets with demand.
+
+A bucket is as long as the lead time of the item, but at least 7 days and at most a sixth of the days of data (at least 6 buckets). The ROL covers one lead time, so the pattern is judged on the same period. An item with a lead time of 100 days and a bulk issue each month has demand in every bucket of 100 days: it is Smooth, not Intermittent. With weekly buckets it would show demand in only 1 week of 4.
 
 | Pattern | ADI | CV² | Class |
 |---|---|---|---|

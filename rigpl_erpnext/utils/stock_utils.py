@@ -183,6 +183,9 @@ ROL_RARE_MONTHS = 24
 # rejects, not demand.
 NON_CONSUMPTION_WAREHOUSE_TYPES = ("Dead Stock", "Recoverable Stock")
 ROL_BUCKET_DAYS = 7
+# The pattern is judged on buckets of the lead time (at least ROL_BUCKET_DAYS), with at least this
+# many buckets in the data
+ROL_MIN_BUCKETS = 6
 # Syntetos-Boylan-Croston classification of the demand pattern
 ADI_CUTOFF = 1.32
 CV2_CUTOFF = 0.49
@@ -285,8 +288,8 @@ def get_sales_rol(itm, order_lines, consumption_lines, to_date, lead=None, abc_c
        items). Big lines are capped at the median + k robust deviations, for the orders and the
        consumption each. With few customers in 12 months, the order lines are divided by the ROL
        Customer Divisors.
-    3. The pattern (Smooth, Erratic, Intermittent, Lumpy) comes from the weekly demand, and the
-       service level from the ABC class of the demand value and the pattern.
+    3. The pattern (Smooth, Erratic, Intermittent, Lumpy) comes from the demand in buckets of the
+       lead time, and the service level from the ABC class of the demand value and the pattern.
     4. Smooth demand: ROL = d x L + z x sqrt(L x sd^2 + d^2 x sL^2). Other patterns: the service
        level quantile of the real demand in all windows of L + z x sL days.
     """
@@ -369,8 +372,8 @@ def get_demand_rol(itm, lines, from_date, to_date, lead=None, abc_cuts=None, cfg
     """
     Returns frappe._dict(rol, is_rare, steps and the values) for the demand lines [(date, qty)]
     of an item from from_date to to_date:
-    1. The pattern (Smooth, Erratic, Intermittent, Lumpy) comes from the weekly demand, and the
-       service level from the ABC class of the demand value and the pattern.
+    1. The pattern (Smooth, Erratic, Intermittent, Lumpy) comes from the demand in buckets of the
+       lead time (get_bucket_days), and the service level from the ABC class of the demand value and the pattern.
     2. The lead time variation sL is cut so that z x sL is at most Lead Time Spread Max % of the
        lead time L.
     3. Smooth demand: ROL = d x L + z x sqrt(L x sd^2 + d^2 x sL^2). Other patterns: the service
@@ -382,7 +385,9 @@ def get_demand_rol(itm, lines, from_date, to_date, lead=None, abc_cuts=None, cfg
     cfg = cfg or get_rol_settings()
     year_ago = add_months(to_date, -12)
     daily = get_daily_series(lines, from_date, to_date)
-    buckets = get_buckets(daily, ROL_BUCKET_DAYS)
+    lead_time = flt(itm.lead_time_days) or get_default_lead_time()
+    bucket_days = get_bucket_days(lead_time, len(daily))
+    buckets = get_buckets(daily, bucket_days)
     adi, cv2 = get_pattern_stats(buckets)
     pattern = get_demand_pattern(buckets)
     abc_value = sum(qty for dt, qty in lines if dt >= year_ago) * flt(itm.valuation_rate)
@@ -392,13 +397,12 @@ def get_demand_rol(itm, lines, from_date, to_date, lead=None, abc_cuts=None, cfg
     service = min(max(service, 0.5), 0.999)
     z = statistics.NormalDist().inv_cdf(service)
 
-    lead_time = flt(itm.lead_time_days) or get_default_lead_time()
     measured_sigma_l = sigma_l = flt(lead.sigma) if lead else 0
     spread_share = cfg.get("spread_share") or 0.5
     if z > 0 and z * sigma_l > spread_share * lead_time:
         sigma_l = spread_share * lead_time / z
     daily_demand = sum(daily) / len(daily)
-    daily_sigma = statistics.pstdev(buckets) / math.sqrt(ROL_BUCKET_DAYS)
+    daily_sigma = statistics.pstdev(buckets) / math.sqrt(bucket_days)
     window = max(int(round(lead_time + z * sigma_l)), 1)
     sigma_dl = None
     if pattern != "Smooth" and len(daily) >= 2 * window:
@@ -421,7 +425,7 @@ def get_demand_rol(itm, lines, from_date, to_date, lead=None, abc_cuts=None, cfg
         service=service, method=method, daily_demand=daily_demand, daily_sigma=daily_sigma,
         sigma_l=sigma_l, measured_sigma_l=measured_sigma_l, spread_capped=sigma_l < measured_sigma_l,
         adi=adi, cv2=cv2, abc_value=abc_value, service_key=service_key, z=z, lead_time=lead_time,
-        window=window, sigma_dl=sigma_dl, days=len(daily), from_date=from_date,
+        window=window, sigma_dl=sigma_dl, bucket_days=bucket_days, days=len(daily), from_date=from_date,
         total_demand=sum(daily), lead_time_demand=lead_time_demand, formula_safety=formula_safety,
         safety_stock=safety_stock, floored=floored)
 
@@ -466,6 +470,15 @@ def get_daily_series(lines, from_date, to_date):
         if 0 <= idx < days:
             daily[idx] += qty
     return daily
+
+
+def get_bucket_days(lead_time, days):
+    """
+    Returns the days of a bucket of demand: the lead time, but at least ROL_BUCKET_DAYS and at most
+    a ROL_MIN_BUCKETS-th of the days of data. Weekly buckets judge an item with a long lead time on
+    a finer timing than its ROL covers, so bulk consumption looks intermittent.
+    """
+    return int(max(ROL_BUCKET_DAYS, min(lead_time, days // ROL_MIN_BUCKETS)))
 
 
 def get_buckets(daily, bucket_days):
