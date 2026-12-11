@@ -8,7 +8,7 @@ from frappe.utils import cint, flt, nowdate
 from pypika.terms import Case
 from ....utils.item_attribute_utils import attribute_filters, get_item_sort_keys, chunks, get_attribute_map
 from ....utils.report_utils import blank_zeros
-from ....utils.stock_utils import get_first_reorder_levels
+from ....utils.stock_utils import get_first_reorder_levels, get_monthly_rol_demand
 from ....utils.warehouse_utils import RAW_MATERIAL, READY, get_listed_warehouses, get_stock_bucket
 
 TEXT = ["Is RM", "Brand", "{bm} Quality", "Special Treatment", "Tool Type"]
@@ -82,7 +82,7 @@ def get_items(filters, warehouses):
         total = sum(actual) + plan + po + ind - prd
         stock_qty = sum(actual) - prd
         # The ROL covers the lead time, so a month of demand is the ROL / lead time x 30
-        calc_rol = get_calc_rol(rol) * 30 / (flt(it.lead_time_days) or 30)
+        calc_rol = get_monthly_rol_demand(get_calc_rol(rol), it.lead_time_days)
         fut_stock = "Raise More PO and Indent" if total < so else get_stock_band(total, so, calc_rol, rol)
         cur_stock = "NO STOCK" if stock_qty < calc_rol else get_stock_band(stock_qty, so, calc_rol, rol)
 

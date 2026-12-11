@@ -12,6 +12,8 @@ from rigpl_erpnext.manufacturing_rigpl.utils.job_card_utils import pick_last_jc
 from rigpl_erpnext.rigpl_erpnext.report.mto_stock_ledger import mto_stock_ledger
 from rigpl_erpnext.tests.test_buying_reports import insert_subcontracting_warehouse
 from rigpl_erpnext.tests.test_selling_reports import ReportTestCase, insert_warehouse, raw
+from rigpl_erpnext.utils.lead_time_utils import get_default_lead_time
+from rigpl_erpnext.utils.warehouse_utils import FINISHED_STOCK
 
 
 def job_card(name, idx, operation, docstatus=1, completed=10):
@@ -197,6 +199,43 @@ class TestItemsForProduction(ReportTestCase):
         self.assertIn(IFP_SHORT_ITEM, items)
         self.assertNotIn(IFP_STOCKED_ITEM, items)
         self.assertTrue(all(row[13].startswith("1C ORD") for row in rows))
+
+
+class TestItemsForProductionUrgency(ReportTestCase):
+    def urgency(self, lead, rol=300, **kwargs):
+        itd = frappe._dict(rol=rol, on_so=0, on_po=0, plan=0, prd=0, vr=100, lead=lead, is_rm="No")
+        itd.update(kwargs)
+        return ifp.get_urgency(itd, [])
+
+    def test_bands_count_months_of_demand(self):
+        # ROL 300 for 90 days is 100 a month: no stock is under 0.3 months, the cut is 2 months
+        res = self.urgency(90)
+        self.assertEqual((res.cut_urg, res.prd_urg), ("2C STK Qty= 200", "2P STK Qty= 200"))
+
+    def test_lead_time_of_30_days_keeps_the_rol_as_it_is(self):
+        self.assertEqual(self.urgency(30).cut_urg, "2C STK Qty= 600")
+
+    def test_over_stocked_is_above_2_5_months(self):
+        # 100 a month: 260 pieces are 2.6 months
+        warehouse = frappe._dict(rig_short_code="FG", warehouse_type=FINISHED_STOCK)
+        res = self.urgency(90, FG=260)
+        self.assertEqual(res.cut_urg, "")
+        res = ifp.get_urgency(frappe._dict(rol=300, on_so=0, on_po=0, plan=0, prd=0, vr=100, lead=90,
+            is_rm="No", FG=260), [warehouse])
+        self.assertEqual(res.cut_urg, "7 Over")
+
+    def test_no_lead_time_uses_the_default(self):
+        default = get_default_lead_time()
+        self.assertEqual(self.urgency(0).cut_urg, self.urgency(default).cut_urg)
+
+    def test_item_list_has_the_lead_time(self):
+        raw("Item", name=IFP_SHORT_ITEM, item_code=IFP_SHORT_ITEM, item_name=IFP_SHORT_ITEM,
+            item_group="All Item Groups", stock_uom="Nos", lead_time_days=45)
+        raw("Bin", item_code=IFP_SHORT_ITEM, warehouse=IFP_WH, actual_qty=0, reserved_qty=10)
+
+        items = ifp.get_item_list(frappe._dict(item=IFP_SHORT_ITEM))
+
+        self.assertEqual([(d.name, d.lead) for d in items], [(IFP_SHORT_ITEM, 45)])
 
 
 class TestBomTemplates(FrappeTestCase):

@@ -21,7 +21,7 @@ from ...utils.item_utils import get_item_attributes
 from ...utils.lead_time_utils import get_default_lead_time
 from ...utils.other_utils import auto_round_down, auto_round_up, round_up, split_allowed_values
 from ...utils.sales_utils import get_pending_so_qty_from_soitem
-from ...utils.stock_utils import get_quantities_for_item
+from ...utils.stock_utils import get_monthly_rol_demand, get_quantities_for_item
 from .batch_qty_utils import get_bin_map
 
 
@@ -147,7 +147,7 @@ def get_qty_to_manufacture(it_doc, qty_dict=None, settings=None):
     # The ROL is a reorder level: demand in the lead time plus safety stock. It covers the lead
     # time already. The maximum adds the demand of the months above the first one.
     rol_cover = base_multiplier * rol
-    monthly_demand = rol * 30 / lead
+    monthly_demand = get_monthly_rol_demand(rol, lead)
     qty_on_docs = soq + prd - fgq - wipq - plan - poq
     reqd_qty = max(rol_cover + qty_on_docs, 0)
     max_reqd_qty = max(rol_cover + max(max_months - 1, 0) * monthly_demand + qty_on_docs, 0)

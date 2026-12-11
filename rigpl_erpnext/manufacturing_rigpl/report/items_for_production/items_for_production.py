@@ -7,7 +7,7 @@ from frappe.query_builder.functions import IfNull
 from frappe.utils import cint, flt, nowdate
 from ....utils.item_attribute_utils import attribute_filters, get_attribute_map, get_item_sort_keys
 from ....utils.report_utils import blank_zeros
-from ....utils.stock_utils import get_reorder_levels, get_wh_wise_qty_for_items
+from ....utils.stock_utils import get_monthly_rol_demand, get_reorder_levels, get_wh_wise_qty_for_items
 from ....utils.warehouse_utils import (DEAD_STOCK, FINISHED_STOCK, RAW_MATERIAL, RECOVERABLE, get_listed_warehouses,
     get_stock_bucket)
 
@@ -190,7 +190,7 @@ def get_urgency(itd, whd):
     elif 2000 < ROL * VR <= 5000:
         ROL = 1.5 * ROL
     # The ROL covers the lead time. The bands below count months of demand
-    ROL = ROL * 30 / (flt(itd.get("lead")) or 30)
+    ROL = get_monthly_rol_demand(ROL, itd.get("lead"))
 
     if dead > 0:
         urg = "Dead Stock"

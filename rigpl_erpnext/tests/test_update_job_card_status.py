@@ -118,6 +118,12 @@ class TestJobCardCalculations(FrappeTestCase):
         # IN 10 - OUT 4 + GRN 6 into WIP
         self.assertEqual(qty, 12)
 
+    def test_minimum_qty_counts_dead_stock_once(self):
+        qdict = d(on_so=5, on_po=1, reserved_for_prd=2, finished_qty=3, dead_qty=3, wip_qty=0,
+            re_order_level=6)
+        # PRD 2 + SO 5 - PO 1 - (finished 3 + dead 3) + ROL 6
+        self.assertIn("Minimum Qty to be Produced = 7", jcu.get_job_card_qty_text(qdict))
+
     def test_qty_text_has_all_lines(self):
         qdict = d(on_so=5, on_po=1, reserved_for_prd=2, finished_qty=3, dead_qty=0, wip_qty=4,
             re_order_level=6)

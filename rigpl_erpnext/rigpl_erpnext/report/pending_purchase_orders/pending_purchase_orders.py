@@ -8,7 +8,7 @@ from frappe.utils import cint, flt
 from ....utils.item_attribute_utils import attribute_filters, chunks
 from ....utils.other_utils import auto_round_up
 from ....utils.report_utils import blank_zeros
-from ....utils.stock_utils import get_quantities_for_items
+from ....utils.stock_utils import get_monthly_rol_demand, get_quantities_for_items
 
 
 def execute(filters=None):
@@ -99,8 +99,7 @@ def get_urgency(row, qd):
     cur_stk = flt(qd.raw_material_qty) + flt(qd.dead_qty) + flt(qd.finished_qty) + flt(qd.wip_qty) - \
         flt(qd.on_so) - flt(qd.reserved_for_prd)
     # The ROL covers the lead time, so the demand of a month is the ROL / lead time x 30
-    lead = flt(qd.lead_time) or 30
-    months = cur_stk / (calc_rol * 30 / lead + 1)
+    months = cur_stk / (get_monthly_rol_demand(calc_rol, qd.lead_time) + 1)
     if row.pend_qty / row.qty < 0.1:
         return "Can be Short Closed", 0
     if months < 0:

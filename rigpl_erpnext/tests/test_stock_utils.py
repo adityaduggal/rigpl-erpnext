@@ -5,6 +5,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, add_months
 
+from rigpl_erpnext.rigpl_erpnext.report.calculate_rol import calculate_rol
 from rigpl_erpnext.tests.test_variant_table import insert_item
 from rigpl_erpnext.utils.flow_utils import (
     get_average_wip,
@@ -371,3 +372,34 @@ class TestDemandStatistics(FrappeTestCase):
         cfg = frappe._dict(dead_band=10)
         self.assertEqual(limit_rol_change(make_item(100), 105, "B", cfg=cfg),
             (100, "B, within Dead Band", "same"))
+
+
+class TestCalculateRolMessage(FrappeTestCase):
+    def tearDown(self):
+        frappe.db.rollback()
+
+    def get_message(self):
+        insert_item(VARIANT, variant_of=TEMPLATE)
+        frappe.db.set_value("Item", VARIANT, "is_sales_item", 1)
+        filters = frappe._dict(item=VARIANT, months="3,12", cumulative=1, to_date=frappe.utils.nowdate())
+        return calculate_rol.execute(filters)[2]
+
+    def test_headline_is_open_and_the_steps_are_in_one_collapsed_block(self):
+        message = self.get_message()
+
+        self.assertEqual((message.count("<details>"), message.count("</details>")), (1, 1))
+        self.assertLess(message.index("Applied ROL"), message.index("<details>"))
+        self.assertTrue(message.endswith("</details>"))
+        # <details> without the open attribute starts collapsed
+        self.assertNotIn("<details open", message)
+
+    def test_all_steps_are_inside_the_block(self):
+        message = self.get_message()
+        block = message[message.index("<details>"):]
+
+        for title in ("1. Lead time", "2. Demand", "5. Settings limits", "6. Re Order Qty"):
+            self.assertIn(title, block)
+            self.assertNotIn(title, message[:message.index("<details>")])
+
+    def test_item_name_with_a_quote_is_escaped(self):
+        self.assertIn("O&apos;Brien", self.get_message())

@@ -967,6 +967,14 @@ def get_roq_from_rol(item_doc, rol):
     return round_to_min_order_qty(roq, item_doc.get("min_order_qty"))
 
 
+def get_monthly_rol_demand(rol, lead_time):
+    """
+    Returns the demand of a month from a ROL. The ROL is the demand of the lead time plus safety
+    stock, so a month is ROL x 30 / lead time days. A lead time of 0 uses the default lead time.
+    """
+    return flt(rol) * 30 / (flt(lead_time) or get_default_lead_time())
+
+
 def round_to_min_order_qty(roq, min_order_qty):
     """
     Returns the ROQ rounded up to a multiple of the Minimum Order Qty of the item, if it has one.

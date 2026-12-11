@@ -21,10 +21,12 @@ from rigpl_erpnext.manufacturing_rigpl.utils.manufacturing_utils import (
     get_fg_restriction_rules,
     group_text_rules,
     get_items_for_rules,
+    get_priority_for_stock_prd,
     get_produced_qty_changes,
     get_ps_so_detail,
     get_qty_for_prod,
     get_qty_for_prod_map,
+    get_qty_to_manufacture,
     get_rm_age_discount_settings,
     get_rm_check_settings,
     get_rm_excess,
@@ -944,3 +946,42 @@ class TestItemQuantityQueries(FrappeTestCase):
         with assert_max_queries(1, test_case=self):
             qtys = get_qty_for_prod_map([(QTY_ITEM, QTY_WH), (QTY_ITEM, SUBCON_WH)], "rm_consumed")
         self.assertEqual(qtys, {(QTY_ITEM, QTY_WH): 5, (QTY_ITEM, SUBCON_WH): 2})
+
+
+class TestRolIsAReorderLevel(FrappeTestCase):
+    """The ROL is the demand of the lead time plus safety stock: the lead time is not used again"""
+
+    def qty_dict(self, **kwargs):
+        qd = dict(lead_time=67, on_so=0, on_po=0, reserved_for_prd=0, finished_qty=100, dead_qty=0,
+            wip_qty=0, planned_qty=0, re_order_level=525, valuation_rate=10)
+        qd.update(kwargs)
+        return qd
+
+    def test_min_qty_is_the_rol_less_the_stock(self):
+        self.assertEqual(get_qty_to_manufacture(None, self.qty_dict(), (1, 3))[0], 420)
+
+    def test_lead_time_does_not_change_the_min_qty(self):
+        short = get_qty_to_manufacture(None, self.qty_dict(lead_time=30), (1, 3))
+        long = get_qty_to_manufacture(None, self.qty_dict(lead_time=120), (1, 3))
+        self.assertEqual(short[0], long[0])
+
+    def test_longer_lead_time_gives_less_demand_for_each_month_in_the_max_qty(self):
+        short = get_qty_to_manufacture(None, self.qty_dict(lead_time=30), (1, 3))
+        long = get_qty_to_manufacture(None, self.qty_dict(lead_time=120), (1, 3))
+        # 2 months more than the min: ROL 525 is 525 a month with 30 days, 131 a month with 120 days
+        self.assertEqual((short[1], long[1]), (1500, 700))
+
+    def test_base_multiplier_and_one_max_month(self):
+        self.assertEqual(get_qty_to_manufacture(None, self.qty_dict(), (2, 3))[0], 950)
+        # Max Months 1 adds no month above the min qty
+        min_qty, max_qty = get_qty_to_manufacture(None, self.qty_dict(), (1, 1))
+        self.assertLessEqual(max_qty - min_qty, 10)
+
+    def test_no_rol_uses_the_open_documents_only(self):
+        qd = self.qty_dict(re_order_level=0, on_so=30, finished_qty=10)
+        self.assertEqual(get_qty_to_manufacture(None, qd, (1, 3)), (20, 20))
+
+    def test_priority_does_not_depend_on_the_lead_time(self):
+        for lead in (10, 200):
+            qd = self.qty_dict(lead_time=lead, re_order_level=5000, valuation_rate=100, finished_qty=0)
+            self.assertEqual(get_priority_for_stock_prd("_Test RIGPL O'Item", qd), 30)
