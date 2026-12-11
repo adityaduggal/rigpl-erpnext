@@ -119,6 +119,8 @@ def get_rol_message(filters, itm):
         <b>Calculated ROL {flt(res.rol, 1):g}, with Settings Limits {flt(limits.limited):g},
         Applied ROL {flt(limits.applied):g}, ROQ {flt(get_roq_from_rol(itm, limits.applied)):g}</b>.
         The guide <b>Lead Time and ROL Help</b> explains each step.</p>"""]
+    html.append("<details><summary><b>Explanation: each step and the settings that change it"
+        "</b></summary>")
     html.append(get_table("1. Lead time", get_lead_time_rows(lead, saved_lead_time)))
     html.append(get_table("2. Demand", get_demand_rows(itm, res, cfg)))
     if not res.is_rare:
@@ -127,6 +129,7 @@ def get_rol_message(filters, itm):
     html.append(get_table("5. Settings limits", [(step, value, why)
         for step, value, why in limits.steps]))
     html.append(get_table("6. Re Order Qty", get_roq_rows(itm, limits.applied)))
+    html.append("</details>")
     return "".join(html)
 
 
