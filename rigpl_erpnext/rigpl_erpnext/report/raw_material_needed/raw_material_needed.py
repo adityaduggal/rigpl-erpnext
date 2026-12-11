@@ -81,7 +81,8 @@ def get_items(filters, warehouses):
 
         total = sum(actual) + plan + po + ind - prd
         stock_qty = sum(actual) - prd
-        calc_rol = get_calc_rol(rol)
+        # The ROL covers the lead time, so a month of demand is the ROL / lead time x 30
+        calc_rol = get_calc_rol(rol) * 30 / (flt(it.lead_time_days) or 30)
         fut_stock = "Raise More PO and Indent" if total < so else get_stock_band(total, so, calc_rol, rol)
         cur_stock = "NO STOCK" if stock_qty < calc_rol else get_stock_band(stock_qty, so, calc_rol, rol)
 
