@@ -203,6 +203,8 @@ L is the Lead Time Days of the item, d is the average daily demand, sd is the st
 
 When the months of data are shorter than 2 windows, the normal formula is used.
 
+**Lumpy demand has a floor.** A few big orders give most of the demand, so most windows have little or none. The quantile of the windows can then be below the average demand in the lead time, and the safety part would be negative. For lumpy demand the ROL is never below d x L. For example, an item sells 1,476 in 12 days on average, but 55% of its windows have 100 or less. Its ROL of the formula is 1,476, and the safety part is 0.
+
 **Safety Stock of the Item**: the ROL is the demand in the lead time plus a safety part. The formulas above calculate the safety part. When the Item has a **Safety Stock**, the system uses it as the safety part instead:
 
 > ROL = d x L + Safety Stock

@@ -202,11 +202,12 @@ def get_formula_rows(res, cfg):
         else f"z x sL is within {cfg.spread_share * 100:g}% of L (Lead Time Spread Max %)")
     rows = [("Lead time variation sL", f"{flt(res.sigma_l, 1):g} days", spread)]
     formula_rol = res.lead_time_demand + res.formula_safety
+    floor_note = " (raised to d x L: the quantile of Lumpy demand was lower)" if res.floored else ""
     if res.window and res.sigma_dl is None:
         rows += [("Window", f"{res.window} days", f"L {cint(res.lead_time)} + z x sL"),
             ("ROL of the formula", f"{flt(formula_rol, 1):g}", f"the {res.service * 100:g}% "
                 f"highest demand of all windows of {res.window} days in the data ({res.pattern} "
-                "demand)")]
+                f"demand){floor_note}")]
     else:
         rows += [("ROL of the formula", f"{flt(formula_rol, 1):g}",
             f"d x L + z x sqrt(L x sd² + d² x sL²) = {flt(res.daily_demand, 3):g} x "

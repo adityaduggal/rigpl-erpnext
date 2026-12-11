@@ -375,7 +375,9 @@ def get_demand_rol(itm, lines, from_date, to_date, lead=None, abc_cuts=None, cfg
        lead time L.
     3. Smooth demand: ROL = d x L + z x sqrt(L x sd^2 + d^2 x sL^2). Other patterns: the service
        level quantile of the real demand in all windows of L + z x sL days.
-    4. An item with a Safety Stock uses it for the safety part: ROL = d x L + Safety Stock.
+    4. Lumpy demand: the quantile of the windows is below d x L when most windows have no order.
+       The ROL is then d x L, so the safety part is never negative.
+    5. An item with a Safety Stock uses it for the safety part: ROL = d x L + Safety Stock.
     """
     cfg = cfg or get_rol_settings()
     year_ago = add_months(to_date, -12)
@@ -405,6 +407,9 @@ def get_demand_rol(itm, lines, from_date, to_date, lead=None, abc_cuts=None, cfg
         sigma_dl = math.sqrt(lead_time * daily_sigma ** 2 + daily_demand ** 2 * sigma_l ** 2)
         rol, method = daily_demand * lead_time + z * sigma_dl, "Normal"
     lead_time_demand = daily_demand * lead_time
+    floored = pattern == "Lumpy" and rol < lead_time_demand
+    if floored:
+        rol = lead_time_demand
     formula_safety = rol - lead_time_demand
     safety_stock = flt(itm.get("safety_stock"))
     if safety_stock > 0:
@@ -418,7 +423,7 @@ def get_demand_rol(itm, lines, from_date, to_date, lead=None, abc_cuts=None, cfg
         adi=adi, cv2=cv2, abc_value=abc_value, service_key=service_key, z=z, lead_time=lead_time,
         window=window, sigma_dl=sigma_dl, days=len(daily), from_date=from_date,
         total_demand=sum(daily), lead_time_demand=lead_time_demand, formula_safety=formula_safety,
-        safety_stock=safety_stock)
+        safety_stock=safety_stock, floored=floored)
 
 
 def get_capped_lines(lines, mad_multiple):
