@@ -100,7 +100,7 @@ The scheduled job makes a Process Sheet when the quantity to manufacture x Valua
 
 ### Max Months for Manufacturing Qty
 
-The maximum quantity to manufacture uses this number of times the quantity of **Base ROL Multiplier**. Empty or `0` means 3.
+The maximum quantity to manufacture is the minimum quantity plus the demand of this number of months, less the first month (the ROL covers the lead time). A month of demand is ROL x 30 / lead time days. Empty or `0` means 3.
 
 ### Max Value Over Max Qty Allowed
 
@@ -283,11 +283,11 @@ The order demand of a sales item with this number of customers in 12 months is d
 
 **Default** 1. **Range** 0.5 to 3.
 
-The quantity to manufacture covers the ROL x this number x (lead time days / 30). Empty or `0` means 1.
+The quantity to manufacture covers the ROL x this number. The ROL is the demand of the lead time plus safety stock, so the lead time is not used again. Empty or `0` means 1.
 
-**Effect**: a shorter lead time gives a smaller quantity to manufacture. Raise this number when the lots become too small.
+**Effect**: raise this number when the lots become too small.
 
-**Example**: ROL 50, lead time 21 days and 1 give 35 pieces. With 2, they give 70.
+**Example**: ROL 50 and 1 give 50 pieces. With 2, they give 100.
 
 ## Customer Rating Settings
 

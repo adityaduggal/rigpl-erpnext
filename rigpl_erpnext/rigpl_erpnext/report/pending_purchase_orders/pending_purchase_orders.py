@@ -98,7 +98,9 @@ def get_urgency(row, qd):
     calc_rol = flt(qd.re_order_level)
     cur_stk = flt(qd.raw_material_qty) + flt(qd.dead_qty) + flt(qd.finished_qty) + flt(qd.wip_qty) - \
         flt(qd.on_so) - flt(qd.reserved_for_prd)
-    months = cur_stk / (calc_rol + 1)
+    # The ROL covers the lead time, so the demand of a month is the ROL / lead time x 30
+    lead = flt(qd.lead_time) or 30
+    months = cur_stk / (calc_rol * 30 / lead + 1)
     if row.pend_qty / row.qty < 0.1:
         return "Can be Short Closed", 0
     if months < 0:

@@ -55,11 +55,8 @@ def get_priority_for_stock_prd(it_name, qty_dict, qty_before_process=0):
     # factor = calc_rol * vr / qty
     factor = 0
     resd_prd = qty_dict["reserved_for_prd"]
-    rol_vr_lead_factor = (
-        qty_dict["re_order_level"]
-        * (qty_dict["valuation_rate"] + 1)
-        * qty_dict["lead_time"]
-    )
+    # The ROL already holds the demand of the lead time, so the lead time is not used again
+    rol_vr_lead_factor = qty_dict["re_order_level"] * (qty_dict["valuation_rate"] + 1)
     bal_fin = qty_dict["finished_qty"] - qty_dict["on_so"]
     bal_aft_prd = bal_fin - resd_prd + qty_before_process
     if bal_fin < 0:
@@ -147,10 +144,13 @@ def get_qty_to_manufacture(it_doc, qty_dict=None, settings=None):
     wipq = qty_dict["wip_qty"]
     plan = qty_dict["planned_qty"]
     rol = qty_dict["re_order_level"]
-    rol_cover = base_multiplier * rol * lead / 30
+    # The ROL is a reorder level: demand in the lead time plus safety stock. It covers the lead
+    # time already. The maximum adds the demand of the months above the first one.
+    rol_cover = base_multiplier * rol
+    monthly_demand = rol * 30 / lead
     qty_on_docs = soq + prd - fgq - wipq - plan - poq
     reqd_qty = max(rol_cover + qty_on_docs, 0)
-    max_reqd_qty = max((max_months * rol_cover) + qty_on_docs, 0)
+    max_reqd_qty = max(rol_cover + max(max_months - 1, 0) * monthly_demand + qty_on_docs, 0)
     if rol > 0:
         reqd_qty = auto_round_down(reqd_qty)
         max_reqd_qty = auto_round_up(max_reqd_qty)
