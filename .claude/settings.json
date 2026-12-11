@@ -35,7 +35,43 @@
       "Bash(bench backup *)",
       "Bash(bench migrate *)",
       "Bash(bench drop-site *)",
-      "Bash(bench update *)"
+      "Bash(bench update *)",
+      "Bash(bench migrate*)",
+      "Bash(bench * migrate*)",
+      "Bash(bench backup*)",
+      "Bash(bench * backup*)",
+      "Bash(bench run-tests*)",
+      "Bash(bench * run-tests*)",
+      "Bash(bench run-parallel-tests*)",
+      "Bash(bench * run-parallel-tests*)",
+      "Bash(bench drop-site*)",
+      "Bash(bench * drop-site*)",
+      "Bash(bench reinstall*)",
+      "Bash(bench * reinstall*)",
+      "Bash(bench restore*)",
+      "Bash(bench * restore*)",
+      "Bash(bench partial-restore*)",
+      "Bash(bench * partial-restore*)",
+      "Bash(bench update*)",
+      "Bash(bench * update*)",
+      "Bash(bench setup requirements*)",
+      "Bash(bench * setup requirements*)",
+      "Bash(bench*--force*)",
+      "Edit(**/apps/frappe/**)",
+      "Edit(**/apps/erpnext/**)"
+    ]
+  },
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/ai-coding/scripts/env-prompt.py\"",
+            "timeout": 20
+          }
+        ]
+      }
     ]
   }
 }
