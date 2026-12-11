@@ -221,7 +221,8 @@ class TestItemsForProductionUrgency(ReportTestCase):
         warehouse = frappe._dict(rig_short_code="FG", warehouse_type=FINISHED_STOCK)
         res = ifp.get_urgency(frappe._dict(rol=300, on_so=0, on_po=0, plan=0, prd=0, vr=100, lead=90,
             is_rm="No", FG=260), [warehouse])
-        self.assertEqual(res.cut_urg, "7 Over")
+        # The cut quantity follows the band: 2 x 100 - 260 is negative
+        self.assertEqual(res.cut_urg, "7 Over Qty= -60")
 
     def test_no_lead_time_uses_the_default(self):
         default = get_default_lead_time()
