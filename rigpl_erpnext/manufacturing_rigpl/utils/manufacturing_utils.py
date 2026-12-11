@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Copyright (c) 2020, Rohit Industries Group Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
@@ -956,9 +955,21 @@ def calculate_operation_time(ps_doc, rt_dict, fg_it_doc, rm_it_dict):
                 operation_time = calculate_formula_values(
                     op_time_formula_edited, formula_values
                 )
-                d.time_in_mins = int(operation_time * ps_doc.quantity / d.batch_size)
+                d.time_in_mins = int(operation_time * ps_doc.quantity / get_batch_size(ps_doc, d))
             elif op.time_based_on_formula != 1:
-                d.time_in_mins = int(op.time_in_mins * ps_doc.quantity / d.batch_size)
+                d.time_in_mins = int(op.time_in_mins * ps_doc.quantity / get_batch_size(ps_doc, d))
+
+
+def get_batch_size(ps_doc, op_row):
+    """Returns the batch size of the operation row. Throws when it is not above zero."""
+    batch_size = flt(op_row.batch_size)
+    if batch_size <= 0:
+        frappe.throw(
+            f"Batch Size is {batch_size} for Operation {op_row.operation} in Process Sheet for "
+            f"{ps_doc.production_item}. Check the Batch Size or its formula in BOM Template "
+            f"{ps_doc.bom_template}."
+        )
+    return batch_size
 
 
 def calculate_batch_size(ps_doc, rt_dict, fg_it_doc, rm_it_dict):
