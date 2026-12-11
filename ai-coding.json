@@ -1,0 +1,12 @@
+{
+  "type": "frappe-app",
+  "base_branch": "version-13",
+  "protected_branches": [
+    "version-13",
+    "version-13-hotfix"
+  ],
+  "requirements": {
+    "prod": "requirements.txt",
+    "dev": "requirements-dev.txt"
+  }
+}
