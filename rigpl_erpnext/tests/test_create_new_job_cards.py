@@ -81,3 +81,11 @@ class TestCleanupJobCards(FrappeTestCase):
         result, delete_doc = self.check_save_or_delete(3)
         self.assertEqual(result, (1, 0))
         delete_doc.assert_not_called()
+
+    def test_short_close_bypasses_time_logs(self):
+        jcd = MagicMock()
+        with patch.object(cnj.frappe, "get_doc", return_value=jcd), \
+                patch.object(cnj, "run_write", side_effect=lambda _sp, write, _t: write() or True):
+            self.assertEqual(cnj.short_close("JC-1"), 1)
+        self.assertEqual((jcd.no_stock_entry, jcd.short_close_operation, jcd.bypass_time_logs), (1, 1, 1))
+        jcd.submit.assert_called_once()

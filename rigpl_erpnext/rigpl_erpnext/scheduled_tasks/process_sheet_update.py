@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Copyright (c) 2020, Rohit Industries Group Pvt Ltd. and contributors
 # For license information, please see license.txt
 
@@ -91,7 +90,6 @@ def consolidate_transfer_operations():
         def change_qty():
             jcd = frappe.get_doc("Process Job Card RIGPL", jc_name)
             jcd.for_quantity = qty
-            jcd.time_logs = []
             jcd.save()
         if run_write("jc_qty", change_qty, f"Job Card {jc_name} qty not changed to {qty}"):
             print(f"Changed Qty for JCR# {jc_name} to {qty}")

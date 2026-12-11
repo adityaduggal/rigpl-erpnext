@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: adityaduggal/ai-coding
-          ref: 68e888034c6e49aa156e1f8dae22198332496017
+          ref: 19f75e07e0e21dd1d97a98ceb1cc7d4b4b76ebf0
           path: .ai-coding
       - uses: actions/setup-python@v5
         with:
