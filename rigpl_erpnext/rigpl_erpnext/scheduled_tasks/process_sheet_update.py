@@ -285,6 +285,9 @@ def create_new_process_sheets():
     needed = []
     for itm in it_dict:
         qty_dict = qty_maps[itm.name]
+        if qty_dict.dead_qty > 0:
+            # Process Sheet validation refuses an item with Dead Stock, so do not try
+            continue
         qty = get_qty_to_manufacture(itm, qty_dict=qty_dict).order_qty
         if qty * flt(itm.valuation_rate) >= value:
             needed.append((itm, qty))
