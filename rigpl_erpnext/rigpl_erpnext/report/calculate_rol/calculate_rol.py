@@ -1,5 +1,6 @@
 from __future__ import unicode_literals
 import frappe
+from frappe.query_builder.functions import Count
 from frappe.utils import add_days, add_months, cint, escape_html, flt, fmt_money, getdate
 from ....utils.lead_time_utils import get_items_lead_time, get_lead_time_settings
 from ....utils.report_utils import blank_zeros
@@ -83,12 +84,15 @@ def get_rol_data(filters, itm, periods):
 def get_no_of_sales_invoices(item_name, from_date, to_date):
     """
     Returns the number of submitted Sales Invoices with the item, from from_date to the day before
-    to_date, that the user can read
+    to_date. Only the count is returned, so it is read without Sales Invoice permission: users of
+    this report need not read Sales Invoices (same as # SO and # Customers).
     """
-    names = frappe.get_list("Sales Invoice", filters=[["docstatus", "=", 1],
-        ["posting_date", ">=", from_date], ["posting_date", "<", to_date],
-        ["Sales Invoice Item", "item_code", "=", item_name]], pluck="name", distinct=True)
-    return len(set(names))
+    si, sii = frappe.qb.DocType("Sales Invoice"), frappe.qb.DocType("Sales Invoice Item")
+    res = (frappe.qb.from_(si).join(sii).on(sii.parent == si.name)
+        .select(Count(si.name).distinct().as_("cnt"))
+        .where((si.docstatus == 1) & (si.posting_date >= from_date) & (si.posting_date < to_date)
+            & (sii.item_code == item_name)).run(as_dict=True))
+    return cint(res[0].cnt) if res else 0
 
 
 def get_rol_message(filters, itm):
