@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Copyright (c) 2020, Rohit Industries Group Private Limited and contributors
 # For license information, please see license.txt
 
@@ -36,6 +35,10 @@ from ...utils.manufacturing_utils import (
     update_warehouse_from_bt,
 )
 from ...utils.process_sheet_utils import *
+
+
+class RMNotAllowedError(frappe.ValidationError):
+    """The RM rows of a Process Sheet fail the RM rules of its BOM Template."""
 
 
 class ProcessSheet(Document):
@@ -611,7 +614,7 @@ class ProcessSheet(Document):
         for d in bt_ops:
             if not operation_applies(d, fg_text):
                 continue
-            child = self.append(
+            self.append(
                 "operations",
                 {
                     "operation": d.operation,
@@ -683,6 +686,7 @@ class ProcessSheet(Document):
                     ),
                 ),
                 title="RM Not Allowed by BOM Template",
+                exc=RMNotAllowedError,
             )
 
     def make_rm_item_dict(self):
@@ -712,12 +716,12 @@ def return_priority_psd(psd, itd, qty_dict=None, so_lines=None):
         if qty_dict is None:
             qty_dict = get_quantities_for_item(itd)
         prd_qty = psd.quantity
-        soqty, poqty, pqty = (
+        soqty, poqty, _pqty = (
             qty_dict["on_so"],
             qty_dict["on_po"],
             qty_dict["planned_qty"],
         )
-        fqty, res_prd_qty, wipqty = (
+        fqty, _res_prd_qty, wipqty = (
             qty_dict["finished_qty"],
             qty_dict["reserved_for_prd"],
             qty_dict["wip_qty"],
