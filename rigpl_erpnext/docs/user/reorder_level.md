@@ -164,12 +164,21 @@ This is called winsorizing.
 
 ### Demand pattern
 
-The system adds the demand of each week. Two numbers give the pattern:
+The pattern comes from one source only, the one that gives the class of the item:
+
+| Item | Source of the pattern |
+|---|---|
+| Sold | the Sales Orders, or the consumption when it gives a more frequent class |
+| Not sold | the consumption, or the receipts when there are more of them |
+
+For example, an item has steady orders each week and a few big consumption lots. Its pattern comes from the orders, so it is Smooth. The quantity of the ROL still uses the orders and the consumption together.
+
+The system adds the demand of each bucket of days. Two numbers give the pattern:
 
 - **ADI**: the number of buckets divided by the number of buckets with demand.
 - **CV²**: the squared coefficient of variation of the buckets with demand.
 
-A bucket is as long as the lead time of the item, but at least 7 days and at most a sixth of the days of data (at least 6 buckets). The ROL covers one lead time, so the pattern is judged on the same period. An item with a lead time of 100 days and a bulk issue each month has demand in every bucket of 100 days: it is Smooth, not Intermittent. With weekly buckets it would show demand in only 1 week of 4.
+A bucket is as long as the lead time of the item, but at least 7 days and at most a sixth of the days of data (at least 6 buckets). The ROL covers one lead time, so the pattern is judged on the same period. An item with a lead time of 100 days and 12 months of data has buckets of 60 days. With an equal bulk issue each month, every bucket has demand: it is Smooth, not Intermittent. With weekly buckets it would show demand in only 1 week of 4.
 
 | Pattern | ADI | CV² | Class |
 |---|---|---|---|
@@ -212,6 +221,8 @@ When the months of data are shorter than 2 windows, the normal formula is used.
 > ROL = d x L + Safety Stock
 
 For example, an item sells 10 a day with a lead time of 20 days. With a Safety Stock of 80, its ROL is 200 + 80 = 280, whatever its pattern and service level. An Item without a Safety Stock uses the formula. The basis then shows `Item Safety Stock 80` in place of the method.
+
+**Suggested Safety Stock**: the orders of a sales item can be steady while its orders and consumption together are not. The Calculate ROL report then shows a Safety Stock in bold, with its value. It is the safety part for the pattern of all the demand, at the default service levels (not the ones of RIGPL Settings, which can be too low for a safety part). Nothing is saved: enter it on the Item if you agree. An Item that has a Safety Stock gets no suggestion.
 
 The **Basis** column of the reports shows each step, for example: `Fast (148 Orders from 46 Customers, 30 Consumptions in 12 months), Erratic AY 95%, Normal, LT 26 days, 6 months Data`.
 

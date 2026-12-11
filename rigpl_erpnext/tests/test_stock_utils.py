@@ -293,6 +293,20 @@ class TestSalesConsumptionRol(FrappeTestCase):
             both = compute(itm, lines, make_conversions(8, qty=100))[0]
         self.assertGreater(both, sales_only)
 
+    def test_pattern_source_is_the_one_that_gives_the_class(self):
+        # 13 orders and 20 consumptions are both Regular: the orders win
+        res = get_sales_rol(make_item(), make_lines(13, customers=4), make_conversions(20),
+            TO_DATE, abc_cuts=NO_ABC)
+        self.assertEqual(res.pattern_source, "Orders")
+        # 5 orders are Occasional, 20 consumptions are Regular
+        res = get_sales_rol(make_item(), make_lines(5, customers=5), make_conversions(20),
+            TO_DATE, abc_cuts=NO_ABC)
+        self.assertEqual(res.pattern_source, "Consumptions")
+        # Orders of one customer are not used
+        res = get_sales_rol(make_item(), make_lines(13, customers=1), make_conversions(20),
+            TO_DATE, abc_cuts=NO_ABC)
+        self.assertEqual(res.pattern_source, "Consumptions")
+
 
 class TestLeadTimeSource(FrappeTestCase):
     """An item that is made and bought uses the source with more qty"""
@@ -359,6 +373,29 @@ class TestDemandStatistics(FrappeTestCase):
         weekly = get_demand_pattern(get_buckets(get_daily_series(lines, add_days(TO_DATE, -364),
             TO_DATE), 7))
         self.assertEqual(weekly, "Intermittent")
+
+    def get_mixed_demand_rol(self, with_source=True, **item_values):
+        # steady weekly orders of 70, plus 6 consumption lots of very different size
+        orders = [(add_days(TO_DATE, -7 * (i + 1)), 70) for i in range(52)]
+        lots = [(add_days(TO_DATE, -60 * (i + 1)), qty)
+            for i, qty in enumerate([10, 1000, 20, 800, 5, 1200])]
+        itm = frappe._dict(name=ITEM, valuation_rate=10, lead_time_days=26, **item_values)
+        # Low service levels, which give almost no safety part
+        cfg = frappe._dict(service_levels={"CX": 51, "CY": 53, "CZ": 55}, spread_share=0.5)
+        return get_demand_rol(itm, orders + lots, add_days(TO_DATE, -364), TO_DATE, None, NO_ABC,
+            cfg, orders if with_source else None)
+
+    def test_pattern_comes_from_its_source_and_the_demand_from_all_lines(self):
+        res = self.get_mixed_demand_rol()
+        self.assertEqual((res.pattern, res.all_pattern), ("Smooth", "Erratic"))
+        self.assertEqual(res.total_demand, 52 * 70 + 3035)
+        self.assertEqual(self.get_mixed_demand_rol(with_source=False).pattern, "Erratic")
+
+    def test_safety_stock_is_suggested_when_all_the_demand_is_less_steady(self):
+        res = self.get_mixed_demand_rol()
+        self.assertGreater(res.suggested_safety, res.formula_safety)
+        self.assertEqual(self.get_mixed_demand_rol(with_source=False).suggested_safety, 0)
+        self.assertEqual(self.get_mixed_demand_rol(safety_stock=100).suggested_safety, 0)
 
     def test_lumpy_rol_is_not_below_the_demand_in_the_lead_time(self):
         # 6 orders of very different size in a year: most 26 day windows have no order

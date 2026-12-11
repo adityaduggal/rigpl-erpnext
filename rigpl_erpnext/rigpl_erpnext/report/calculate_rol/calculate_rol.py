@@ -119,6 +119,12 @@ def get_rol_message(filters, itm):
         <b>Calculated ROL {flt(res.rol, 1):g}, with Settings Limits {flt(limits.limited):g},
         Applied ROL {flt(limits.applied):g}, ROQ {flt(get_roq_from_rol(itm, limits.applied)):g}</b>.
         The guide <b>Lead Time and ROL Help</b> explains each step.</p>"""]
+    if res.get("suggested_safety"):
+        html.append(f"<p><b>Suggested Safety Stock {res.suggested_safety:g}, value "
+            f"{fmt_money(res.suggested_safety * flt(itm.valuation_rate))}: the "
+            f"{res.pattern_source} are {res.pattern}, but all the demand is {res.all_pattern}. "
+            f"With it on the Item, the ROL is {flt(res.lead_time_demand, 1):g} + "
+            f"{res.suggested_safety:g}.</b></p>")
     html.append("<details><summary><b>Explanation: each step and the settings that change it"
         "</b></summary>")
     html.append(get_table("1. Lead time", get_lead_time_rows(lead, saved_lead_time)))
@@ -190,7 +196,9 @@ def get_service_rows(res):
     return [("ADI, CV²", f"{adi}, {flt(res.cv2, 2):g}", f"ADI below {ADI_CUTOFF} is frequent, CV² "
             f"below {CV2_CUTOFF} is steady, of the demand in buckets of {res.bucket_days} days "
             "(the lead time)"),
-        ("Pattern", res.pattern, "Smooth (X), Erratic or Intermittent (Y), Lumpy (Z)"),
+        ("Pattern", res.pattern, "Smooth (X), Erratic or Intermittent (Y), Lumpy (Z). Taken "
+            f"from the {res.pattern_source or 'demand'} only. All the demand together: "
+            f"{res.all_pattern}"),
         ("ABC class", res.abc, f"demand value of 12 months {fmt_money(res.abc_value)}. A: top 80% "
             "of the value of all sales items, B: next 15%, C: the rest"),
         ("Service level", f"{res.service * 100:g}% ({res.service_key})",

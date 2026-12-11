@@ -209,11 +209,7 @@ def get_rol_settings():
     def get(field):
         return frappe.get_cached_value("RIGPL Settings", "RIGPL Settings", field)
 
-    service_levels = {}
-    for pair in cstr(get("rol_service_levels") or DEFAULT_SERVICE_LEVELS).split(","):
-        if ":" in pair:
-            key, value = pair.split(":", 1)
-            service_levels[key.strip().upper()] = flt(value)
+    service_levels = parse_service_levels(get("rol_service_levels") or DEFAULT_SERVICE_LEVELS)
     customer_divisors = {}
     for pair in cstr(get("rol_customer_divisors") or DEFAULT_CUSTOMER_DIVISORS).split(","):
         if ":" in pair:
@@ -223,6 +219,14 @@ def get_rol_settings():
         dead_band=flt(get("rol_dead_band_percent")) or 10, service_levels=service_levels,
         customer_divisors=customer_divisors,
         spread_share=(flt(get("lead_time_spread_max_percent")) or 50) / 100)
+
+
+def parse_service_levels(text):
+    """
+    Returns {class: %} of a text like AX:97, AY:95
+    """
+    pairs = (pair.split(":", 1) for pair in cstr(text).split(",") if ":" in pair)
+    return {key.strip().upper(): flt(value) for key, value in pairs}
 
 
 def compute_rol_for_items(items, to_date=None, order_lines=None, lead_times=None, abc_cuts=None,
@@ -290,6 +294,8 @@ def get_sales_rol(itm, order_lines, consumption_lines, to_date, lead=None, abc_c
        Customer Divisors.
     3. The pattern (Smooth, Erratic, Intermittent, Lumpy) comes from the demand in buckets of the
        lead time, and the service level from the ABC class of the demand value and the pattern.
+       The pattern uses one source, the one that gives the class: the Sales Orders or the
+       consumption.
     4. Smooth demand: ROL = d x L + z x sqrt(L x sd^2 + d^2 x sL^2). Other patterns: the service
        level quantile of the real demand in all windows of L + z x sL days.
     """
@@ -323,11 +329,17 @@ def get_sales_rol(itm, order_lines, consumption_lines, to_date, lead=None, abc_c
         for line in order_lines if getdate(line.transaction_date) >= from_date], cfg.mad_multiple)
     consumption = get_capped_lines([(getdate(dt), flt(qty)) for dt, qty, _ste in consumption_lines
         if getdate(dt) >= from_date], cfg.mad_multiple)
-    lines = [(dt, qty / divisor) for dt, qty in orders.lines] if divisor else []
-    lines += consumption.lines
-    res = get_demand_rol(itm, lines, from_date, to_date, lead, abc_cuts, cfg)
+    order_part = [(dt, qty / divisor) for dt, qty in orders.lines] if divisor else []
+    lines = order_part + consumption.lines
+    # The pattern has one source, the one that gives the class
+    if order_class == min(classes):
+        pattern_source, pattern_lines = "Orders", order_part
+    else:
+        pattern_source, pattern_lines = "Consumptions", consumption.lines
+    res = get_demand_rol(itm, lines, from_date, to_date, lead, abc_cuts, cfg, pattern_lines)
     res.basis = f"{class_name} {orders_text}, {res.steps}, {months} months Data"
-    res.update(dict(months=months, class_name=class_name, no_of_orders=no_of_orders,
+    res.update(dict(pattern_source=pattern_source, months=months, class_name=class_name,
+        no_of_orders=no_of_orders,
         no_of_customers=no_of_customers, no_of_con=no_of_con, divisor=divisor, orders=orders,
         consumption=consumption))
     return res
@@ -363,24 +375,32 @@ def get_other_rol(itm, consumption_lines, receipt_lines, to_date, lead=None, abc
         if getdate(dt) >= from_date], cfg.mad_multiple)
     res = get_demand_rol(itm, source_lines.lines, from_date, to_date, lead, abc_cuts, cfg)
     res.basis = f"{class_name} {text}, {res.steps}, {months} months Data"
-    res.update(dict(months=months, class_name=class_name, source=source, no_of_con=no_of_con,
+    res.update(dict(pattern_source=source, months=months, class_name=class_name, source=source,
+        no_of_con=no_of_con,
         no_of_rec=no_of_rec, source_lines=source_lines))
     return res
 
 
-def get_demand_rol(itm, lines, from_date, to_date, lead=None, abc_cuts=None, cfg=None):
+def get_demand_rol(itm, lines, from_date, to_date, lead=None, abc_cuts=None, cfg=None,
+        pattern_lines=None):
     """
     Returns frappe._dict(rol, is_rare, steps and the values) for the demand lines [(date, qty)]
     of an item from from_date to to_date:
     1. The pattern (Smooth, Erratic, Intermittent, Lumpy) comes from the demand in buckets of the
-       lead time (get_bucket_days), and the service level from the ABC class of the demand value and the pattern.
+       lead time (get_bucket_days), and the service level from the ABC class of the demand value
+       and the pattern. The pattern uses one source: pattern_lines (the Sales Orders or the
+       consumption of a sales item, see get_sales_rol), or all lines without pattern_lines.
     2. The lead time variation sL is cut so that z x sL is at most Lead Time Spread Max % of the
        lead time L.
     3. Smooth demand: ROL = d x L + z x sqrt(L x sd^2 + d^2 x sL^2). Other patterns: the service
-       level quantile of the real demand in all windows of L + z x sL days.
+       level quantile of the real demand in all windows of L + z x sL days. d, sd and the windows
+       use all lines.
     4. Lumpy demand: the quantile of the windows is below d x L when most windows have no order.
        The ROL is then d x L, so the safety part is never negative.
     5. An item with a Safety Stock uses it for the safety part: ROL = d x L + Safety Stock.
+    6. When all lines have a less steady pattern than the source of the pattern, the result has
+       suggested_safety: the safety part of the pattern of all lines at the DEFAULT_SERVICE_LEVELS.
+       The service levels of the settings can be near 50%, which gives no safety part.
     """
     cfg = cfg or get_rol_settings()
     year_ago = add_months(to_date, -12)
@@ -388,17 +408,68 @@ def get_demand_rol(itm, lines, from_date, to_date, lead=None, abc_cuts=None, cfg
     lead_time = flt(itm.lead_time_days) or get_default_lead_time()
     bucket_days = get_bucket_days(lead_time, len(daily))
     buckets = get_buckets(daily, bucket_days)
-    adi, cv2 = get_pattern_stats(buckets)
-    pattern = get_demand_pattern(buckets)
+    all_pattern = get_demand_pattern(buckets)
+    if pattern_lines is None:
+        pattern_buckets = buckets
+    else:
+        pattern_buckets = get_buckets(get_daily_series(pattern_lines, from_date, to_date),
+            bucket_days)
+    adi, cv2 = get_pattern_stats(pattern_buckets)
+    pattern = get_demand_pattern(pattern_buckets)
     abc_value = sum(qty for dt, qty in lines if dt >= year_ago) * flt(itm.valuation_rate)
     abc = get_abc_class(abc_value, abc_cuts)
     service_key = abc + XYZ_BY_PATTERN[pattern]
-    service = cfg.service_levels.get(service_key, DEFAULT_SERVICE_LEVEL) / 100
-    service = min(max(service, 0.5), 0.999)
-    z = statistics.NormalDist().inv_cdf(service)
-
-    measured_sigma_l = sigma_l = flt(lead.sigma) if lead else 0
+    service = get_service_level(cfg, service_key)
+    measured_sigma_l = flt(lead.sigma) if lead else 0
     spread_share = cfg.get("spread_share") or 0.5
+    formula = get_formula_rol(pattern, service, daily, buckets, bucket_days, lead_time,
+        measured_sigma_l, spread_share)
+    rol, method, z, sigma_l = formula.rol, formula.method, formula.z, formula.sigma_l
+    lead_time_demand = formula.daily_demand * lead_time
+    formula_safety = rol - lead_time_demand
+    safety_stock = flt(itm.get("safety_stock"))
+    suggested_safety = 0
+    if XYZ_BY_PATTERN[all_pattern] > XYZ_BY_PATTERN[pattern] and safety_stock <= 0:
+        all_service = get_service_level(
+            frappe._dict(service_levels=parse_service_levels(DEFAULT_SERVICE_LEVELS)),
+            abc + XYZ_BY_PATTERN[all_pattern])
+        all_rol = get_formula_rol(all_pattern, all_service, daily, buckets, bucket_days,
+            lead_time, measured_sigma_l, spread_share).rol
+        if all_rol - lead_time_demand > formula_safety:
+            suggested_safety = math.ceil(all_rol - lead_time_demand)
+    if safety_stock > 0:
+        # The Safety Stock of the Item replaces the safety part of the formula
+        rol, method = lead_time_demand + safety_stock, f"Item Safety Stock {safety_stock:g}"
+    steps = (f"{pattern} {abc}{XYZ_BY_PATTERN[pattern]} {round(service * 100)}%, {method}, "
+        f"LT {cint(lead_time)} days")
+    return frappe._dict(rol=rol, is_rare=False, steps=steps, pattern=pattern, abc=abc,
+        service=service, method=method, daily_demand=formula.daily_demand,
+        daily_sigma=formula.daily_sigma, sigma_l=sigma_l, measured_sigma_l=measured_sigma_l,
+        spread_capped=sigma_l < measured_sigma_l, adi=adi, cv2=cv2, abc_value=abc_value,
+        service_key=service_key, z=z, lead_time=lead_time, window=formula.window,
+        sigma_dl=formula.sigma_dl, bucket_days=bucket_days, days=len(daily), from_date=from_date,
+        total_demand=sum(daily), lead_time_demand=lead_time_demand, formula_safety=formula_safety,
+        safety_stock=safety_stock, floored=formula.floored, all_pattern=all_pattern,
+        suggested_safety=suggested_safety)
+
+
+def get_service_level(cfg, service_key):
+    """
+    Returns the service level (0.5 to 0.999) of a class like AY from the ROL Service Levels
+    """
+    service = cfg.service_levels.get(service_key, DEFAULT_SERVICE_LEVEL) / 100
+    return min(max(service, 0.5), 0.999)
+
+
+def get_formula_rol(pattern, service, daily, buckets, bucket_days, lead_time, measured_sigma_l,
+        spread_share):
+    """
+    Returns frappe._dict(rol, method, z, sigma_l, window, sigma_dl, daily_demand, daily_sigma,
+    floored) of the ROL formula of a pattern: the normal formula for Smooth demand, else the
+    service level quantile of the windows (with the d x L floor for Lumpy demand)
+    """
+    z = statistics.NormalDist().inv_cdf(service)
+    sigma_l = measured_sigma_l
     if z > 0 and z * sigma_l > spread_share * lead_time:
         sigma_l = spread_share * lead_time / z
     daily_demand = sum(daily) / len(daily)
@@ -410,24 +481,11 @@ def get_demand_rol(itm, lines, from_date, to_date, lead=None, abc_cuts=None, cfg
     else:
         sigma_dl = math.sqrt(lead_time * daily_sigma ** 2 + daily_demand ** 2 * sigma_l ** 2)
         rol, method = daily_demand * lead_time + z * sigma_dl, "Normal"
-    lead_time_demand = daily_demand * lead_time
-    floored = pattern == "Lumpy" and rol < lead_time_demand
+    floored = pattern == "Lumpy" and rol < daily_demand * lead_time
     if floored:
-        rol = lead_time_demand
-    formula_safety = rol - lead_time_demand
-    safety_stock = flt(itm.get("safety_stock"))
-    if safety_stock > 0:
-        # The Safety Stock of the Item replaces the safety part of the formula
-        rol, method = lead_time_demand + safety_stock, f"Item Safety Stock {safety_stock:g}"
-    steps = (f"{pattern} {abc}{XYZ_BY_PATTERN[pattern]} {round(service * 100)}%, {method}, "
-        f"LT {cint(lead_time)} days")
-    return frappe._dict(rol=rol, is_rare=False, steps=steps, pattern=pattern, abc=abc,
-        service=service, method=method, daily_demand=daily_demand, daily_sigma=daily_sigma,
-        sigma_l=sigma_l, measured_sigma_l=measured_sigma_l, spread_capped=sigma_l < measured_sigma_l,
-        adi=adi, cv2=cv2, abc_value=abc_value, service_key=service_key, z=z, lead_time=lead_time,
-        window=window, sigma_dl=sigma_dl, bucket_days=bucket_days, days=len(daily), from_date=from_date,
-        total_demand=sum(daily), lead_time_demand=lead_time_demand, formula_safety=formula_safety,
-        safety_stock=safety_stock, floored=floored)
+        rol = daily_demand * lead_time
+    return frappe._dict(rol=rol, method=method, z=z, sigma_l=sigma_l, window=window,
+        sigma_dl=sigma_dl, daily_demand=daily_demand, daily_sigma=daily_sigma, floored=floored)
 
 
 def get_capped_lines(lines, mad_multiple):
