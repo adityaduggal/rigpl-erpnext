@@ -1,10 +1,11 @@
+[tool.ruff]
 line-length = 110
 target-version = "py38"
 exclude = [
     "**/doctype/*/boilerplate/*.py" # boilerplate are template strings, not valid python
 ]
 
-[lint]
+[tool.ruff.lint]
 select = [
     "F",
     "E",
@@ -15,9 +16,6 @@ select = [
     "RUF",
 ]
 ignore = [
-    "E701", # one-line if (legacy code)
-    "I001", # import order (legacy code)
-    "UP010", # __future__ import (legacy code)
     "B017", # assertRaises(Exception) - should be more specific
     "B018", # useless expression, not assigned to anything
     "B023", # function doesn't bind loop variable - will have last iteration's value
@@ -36,11 +34,12 @@ ignore = [
     "UP032", # Use f-string instead of `format` call (translations)
     "UP037", # quoted annotations
     "UP040", # Use type aliases instead of type annotations
+    "UP007", # overlay
+    "UP045", # overlay
 ]
 typing-modules = ["frappe.types.DF"]
 
-[format]
+[tool.ruff.format]
 quote-style = "double"
-indent-style = "space"
+indent-style = "tab"
 docstring-code-format = true
-
