@@ -10,6 +10,8 @@ from ....utils.report_utils import blank_zeros
 from ....utils.priority_utils import get_priority_settings, get_report_levels
 from ....utils.stock_utils import get_quantities_for_items
 
+DAY_STEP, LAST_DAYS = 10, 60
+
 
 def execute(filters=None):
     columns = get_columns(filters)
@@ -97,9 +99,26 @@ def get_item_quantities(items):
 def get_urgency(row, qd, settings=None):
     """
     (urgency, qty needed up to the ROL) of a PO row. Both come from the ready stock without the
-    open orders: they say how urgent the PO is. The levels are those of the reports (#323).
+    open orders: they say when the PO is needed. The stock rule is that of the reports (#323).
     """
     if row.pend_qty / row.qty < 0.1:
         return "Can be Short Closed", 0
     levels = get_report_levels(qd, is_rm=True, settings=settings)
-    return levels.ready_level, levels.ready_min_qty
+    return get_needed_in(levels.ready_position, qd), levels.ready_min_qty
+
+
+def get_needed_in(position, qd):
+    """
+    When the ready stock runs out, at the daily demand of the ROL. The ROL is about the demand of
+    the lead time, so the daily demand is ROL / lead time days. Steps of DAY_STEP days.
+    """
+    if position <= 0:
+        return "Needed Now"
+    rol, lead = flt(qd.get("re_order_level")), flt(qd.get("lead_time"))
+    if rol <= 0 or lead <= 0:
+        return ""
+    days = position * lead / rol
+    for limit in range(DAY_STEP, LAST_DAYS + 1, DAY_STEP):
+        if days < limit:
+            return "Needed in Next %s Days" % limit
+    return "Needed After %s Days" % LAST_DAYS

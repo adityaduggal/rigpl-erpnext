@@ -105,20 +105,25 @@ class TestPendingPurchaseOrders(ReportTestCase):
 
         # The old report read the ROL from the PO row, so Min Qty was always empty here
         self.assertEqual([row[0] for row in data], [po])
-        self.assertEqual(data[0][11:], ["2 Critical", qty.re_order_level])
+        self.assertEqual(data[0][11:], ["Needed Now", qty.re_order_level])
 
 
 class TestPendingPurchaseOrderUrgency(FrappeTestCase):
     def urgency(self, stock, pend_qty=10):
         # The PO of 500 itself does not count: it is the one to chase
-        qd = frappe._dict(re_order_level=100, re_order_qty=40, raw_material_qty=stock, on_po=500)
+        # ROL 100 for a lead time of 100 days: the demand is 1 a day
+        qd = frappe._dict(re_order_level=100, re_order_qty=40, raw_material_qty=stock, on_po=500, lead_time=100)
         return pending_purchase_orders.get_urgency(frappe._dict(pend_qty=pend_qty, qty=10), qd)
 
     def test_urgency_is_the_stock_against_the_rol(self):
-        self.assertEqual(self.urgency(-5), ("1 For Production", 105))
-        self.assertEqual(self.urgency(40), ("3 Urgent", 60))
-        self.assertEqual(self.urgency(60), ("4 Order Now", 40))
-        self.assertEqual(self.urgency(120), ("7 OK", 0))
+        self.assertEqual(self.urgency(-5), ("Needed Now", 105))
+        self.assertEqual(self.urgency(5), ("Needed in Next 10 Days", 95))
+        self.assertEqual(self.urgency(40), ("Needed in Next 50 Days", 60))
+        self.assertEqual(self.urgency(60), ("Needed After 60 Days", 40))
+
+    def test_no_rol_or_lead_time_gives_no_date(self):
+        qd = frappe._dict(raw_material_qty=5, on_po=10)
+        self.assertEqual(pending_purchase_orders.get_urgency(frappe._dict(pend_qty=10, qty=10), qd), ("", 0))
 
     def test_almost_received_can_be_short_closed(self):
         self.assertEqual(self.urgency(-5, pend_qty=0.5), ("Can be Short Closed", 0))

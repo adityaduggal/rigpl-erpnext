@@ -67,7 +67,7 @@ def get_report_levels(qty_dict, is_rm=False, draft_qty=0, settings=None) -> frap
     settings = settings or get_priority_settings()
     if flt(qty_dict.get("dead_qty")) > 0:
         return frappe._dict(make="Dead Stock", make_priority=NO_NEED, push="Dead Stock", push_priority=NO_NEED,
-            ready_level="Dead Stock", ready_min_qty=0)
+            ready_level="Dead Stock", ready_min_qty=0, ready_position=0)
     rol = max(flt(qty_dict.get("re_order_level")), 0)
     roq = (flt(qty_dict.get("re_order_qty")) or rol) if rol else 0
     has_so = flt(qty_dict.get("on_so")) > 0
@@ -85,7 +85,7 @@ def get_report_levels(qty_dict, is_rm=False, draft_qty=0, settings=None) -> frap
     # A blank level (no ROL, no order) has no priority to show
     return frappe._dict(make=level_text(make.text, plan.order_qty), make_priority=make.first if make.text else None,
         push=level_text(push.text, push_qty), push_priority=push.first,
-        ready_level=ready_level.text, ready_min_qty=ready.min_qty)
+        ready_level=ready_level.text, ready_min_qty=ready.min_qty, ready_position=ready.position)
 
 
 def get_draft_qty(items) -> Dict[str, float]:

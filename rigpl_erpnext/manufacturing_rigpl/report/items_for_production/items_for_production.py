@@ -6,7 +6,7 @@ import frappe
 from frappe.query_builder.functions import IfNull
 from frappe.utils import cint, flt, nowdate
 from ....utils.item_attribute_utils import attribute_filters, get_attribute_map, get_item_sort_keys
-from ....utils.priority_utils import SO_RANGE, get_draft_qty, get_priority_settings, get_report_levels
+from ....utils.priority_utils import NO_NEED, SO_RANGE, get_draft_qty, get_priority_settings, get_report_levels
 from ....utils.report_utils import blank_zeros
 from ....utils.stock_utils import get_quantities_for_items, get_stock_position, get_wh_wise_qty_for_items
 from ....utils.warehouse_utils import get_listed_warehouses
@@ -115,7 +115,8 @@ def get_items(filters, wh_dict):
             if wh.rig_listing_serial >= 10:
                 row += [d.get(wh.rig_short_code, 0) if d.get(wh.rig_short_code, 0) > 0 else None]
         row += [d.jw if d.jw > 0 else None, d.pur if d.pur > 0 else None, d.sale if d.sale > 0 else None]
-        (ordered if levels.make_priority <= SO_RANGE[1] else others).append(blank_zeros(row))
+        # A blank level has no priority
+        (ordered if (levels.make_priority or NO_NEED) <= SO_RANGE[1] else others).append(blank_zeros(row))
     return ordered + others if bm else ordered
 
 
