@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Copyright (c) 2020, Rohit Industries Group Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
@@ -25,7 +24,6 @@ from frappe.utils import (
 from ...utils.item_attribute_utils import chunks
 from ...utils.item_utils import get_item_attributes
 from ...utils.other_utils import auto_round_down
-from ...utils.sales_utils import get_priority_for_so
 from ...utils.stock_utils import cancel_delete_ste_from_name, get_quantities_for_item, \
     get_stock_position
 from .batch_qty_utils import get_first_po_items, get_grn_rows
@@ -37,7 +35,6 @@ from .manufacturing_utils import (
     get_fg_attribute_rows,
     get_items_from_process_sheet_for_job_card,
     get_min_max_ps_qty,
-    get_priority_for_stock_prd,
     get_rm_check_settings,
     get_rm_excess,
     get_rm_row_failure,
@@ -454,152 +451,6 @@ def update_job_card_total_qty(jcd, qty_available=None):
     jcd.for_quantity = flt(for_qty)
 
 
-def update_job_card_priority(jc_doc, it_doc=None, qty_dict=None):
-    new_priority = get_production_priority_for_item(
-        jc_doc.production_item, jc_doc, it_doc=it_doc, qty_dict=qty_dict
-    )
-    if jc_doc.priority != new_priority:
-        jc_doc.priority = new_priority
-
-
-def get_production_priority_for_item(item_name, jc_doc, it_doc=None, qty_dict=None, so_lines=None,
-        open_jcs=None):
-    """
-    Pass `it_doc`, `qty_dict` (get_quantities_for_items), `so_lines` (get_open_so_lines) and
-    `open_jcs` (get_open_job_cards_for_item) when checking many Job Cards.
-    """
-    if it_doc is None:
-        it_doc = frappe.get_doc("Item", item_name)
-    if qty_dict is None:
-        qty_dict = get_quantities_for_item(it_doc)
-    qty_before_process = 0
-    if it_doc.made_to_order == 1:
-        priority = get_priority_for_so(
-            it_name=item_name,
-            prd_qty=jc_doc.for_quantity,
-            short_qty=jc_doc.for_quantity,
-            so_detail=jc_doc.sales_order_item,
-            so_lines=so_lines,
-        )
-        return priority
-    else:
-        # Check Process of JC Doc in Process Sheet and take decision based on Process Sheet and Operation Qty
-        if jc_doc.for_quantity > jc_doc.qty_available:
-            prd_qty = jc_doc.for_quantity
-        else:
-            prd_qty = jc_doc.qty_available
-        soqty, poqty, pqty = (
-            qty_dict["on_so"],
-            qty_dict["on_po"],
-            qty_dict["planned_qty"],
-        )
-        fqty, res_prd_qty, wipqty = (
-            qty_dict["finished_qty"],
-            qty_dict["reserved_for_prd"],
-            qty_dict["wip_qty"],
-        )
-        dead_qty = qty_dict["dead_qty"]
-        if soqty > 0:
-            if soqty > fqty + dead_qty:
-                # SO Qty is Greater than Finished Stock
-                shortage = soqty - fqty - dead_qty
-                if shortage > wipqty + poqty:
-                    # Shortage of Material is More than WIP Qty
-                    # Also check process number since last process should be More Urgent than 1st Process to fasten Prod
-                    priority = get_priority_for_so(
-                        it_name=item_name, prd_qty=prd_qty, short_qty=shortage, so_lines=so_lines
-                    )
-                    return priority
-                else:
-                    # Check if the PO QTY > 0 and if the operation is after PO then shortage includes PO Qty else
-                    # deduct the PO Qty from the Shortage
-                    # Shortage is Less than Items in Production now get shortage for the Job Card First
-                    jc_dict = open_jcs
-                    if jc_dict is None:
-                        jc_dict = get_open_job_cards_for_item(item_name)
-                    shortage -= poqty
-                    if jc_dict:
-                        for i in range(0, len(jc_dict)):
-                            # Check for all process after the JCard for available qty
-                            if jc_dict[i].name != jc_doc.name:
-                                if jc_dict[i].transfer_entry == 1:
-                                    shortage -= jc_dict[i].qty_available
-                                else:
-                                    shortage -= jc_dict[i].for_quantity
-                            else:
-                                # If same JC found then get out of loop since don't to consider later JC for process
-                                break
-                        if shortage > 0:
-                            return get_priority_for_so(
-                                it_name=item_name, prd_qty=prd_qty, short_qty=shortage,
-                                so_lines=so_lines,
-                            )
-                        else:
-                            qty_before_process += get_qty_before_process(
-                                it_name=item_name, jc_doc=jc_doc, all_jc=open_jcs
-                            )
-                            return get_priority_for_stock_prd(
-                                it_name=item_name,
-                                qty_dict=qty_dict,
-                                qty_before_process=qty_before_process,
-                            )
-                    else:
-                        return get_priority_for_so(
-                            it_name=item_name, prd_qty=prd_qty, short_qty=shortage,
-                            so_lines=so_lines,
-                        )
-            else:
-                # Qty in Production is for Stock Only
-                qty_before_process += get_qty_before_process(
-                    it_name=item_name, jc_doc=jc_doc, all_jc=open_jcs
-                )
-                return get_priority_for_stock_prd(
-                    it_name=item_name,
-                    qty_dict=qty_dict,
-                    qty_before_process=qty_before_process,
-                )
-        else:
-            # No Order for Item
-            # For Stock Production Priority
-            qty_before_process += get_qty_before_process(
-                it_name=item_name, jc_doc=jc_doc, all_jc=open_jcs
-            )
-            return get_priority_for_stock_prd(
-                it_name=item_name,
-                qty_dict=qty_dict,
-                qty_before_process=qty_before_process,
-            )
-
-
-def get_qty_before_process(it_name, jc_doc, all_jc=None):
-    qty_before_process = 0
-    if all_jc is None:
-        all_jc = get_open_job_cards_for_item(it_name)
-    if all_jc:
-        for jc in all_jc:
-            if jc.name != jc_doc.name:
-                if jc.transfer_entry == 1:
-                    qty_before_process += jc.qty_available
-                else:
-                    qty_before_process += jc.for_quantity
-            else:
-                break
-    return qty_before_process
-
-
-def get_open_job_cards_for_item(item_name):
-    jc = frappe.qb.DocType("Process Job Card RIGPL")
-    return (
-        frappe.qb.from_(jc)
-        .select(jc.name, jc.production_item, jc.for_quantity, jc.qty_available, jc.operation,
-            jc.operation_serial_no, jc.s_warehouse, jc.transfer_entry)
-        .where(jc.docstatus == 0)
-        .where(jc.production_item == item_name)
-        .orderby(jc.operation_serial_no, order=frappe.qb.desc)
-        .run(as_dict=True)
-    )
-
-
 def check_existing_job_card(item_name, operation, so_detail=None, ps_doc=None):
     """
     Existing Job Card is considered with the following Conditions:
@@ -721,7 +572,7 @@ def check_rm_consumption(jc_doc):
             row.idx, row.item_code, flt(row.qty, 3), flt(row.calculated_qty, 3), reason)
         (bypassed if row.bypass_qty_check else blocked).append(message)
     if blocked:
-        frappe.throw("<br>".join(blocked + ["Ask someone to tick Bypass Qty Check if this is authorized."]),
+        frappe.throw("<br>".join([*blocked, "Ask someone to tick Bypass Qty Check if this is authorized."]),
             title=title)
     if bypassed:
         frappe.msgprint("<br>".join(bypassed), title="Warning for Raw Material Quantity Entered")
@@ -792,7 +643,7 @@ def get_scrap_ste_rows(jc_doc):
 def validate_job_card_time_logs(jc_doc):
     calculate_time_logs(jc_doc)
     if jc_doc.total_time_in_mins < 0:
-        frappe.throw(f"Time Taken Cannot be Negative")
+        frappe.throw("Time Taken Cannot be Negative")
     operation_doc = frappe.get_doc("Operation", jc_doc.operation)
     all_overlap = frappe.get_value(
         "RIGPL Settings", "RIGPL Settings", "check_overlap_for_machines"

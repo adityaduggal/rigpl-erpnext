@@ -1,10 +1,10 @@
-# -*- coding: utf-8 -*-
 # Copyright (c) 2020, Rohit Industries Group Private Limited and contributors
 # For license information, please see license.txt
 
 from __future__ import unicode_literals
 
 from frappe.model.document import Document
+from frappe.utils import cint
 
 from ....utils.stock_utils import get_quantities_for_item
 from ...utils.batch_qty_utils import get_bin_map
@@ -72,7 +72,8 @@ class ProcessJobCardRIGPL(Document):
         it_doc = frappe.get_doc("Item", self.production_item)
         qty_dict = get_quantities_for_item(it_doc)
         update_job_card_qty_available(self, ps_doc=pro_doc)
-        update_job_card_priority(self, it_doc=it_doc, qty_dict=qty_dict)
+        # The Process Sheet holds the priority of its Job Cards (#323)
+        self.priority = cint(pro_doc.priority)
         update_job_card_total_qty(self, qty_available=self.qty_available)
         update_job_card_status(self, bt_operations=get_template_operations(pro_doc.bom_template))
         self.update_job_card_qty_text(it_doc, qty_dict)

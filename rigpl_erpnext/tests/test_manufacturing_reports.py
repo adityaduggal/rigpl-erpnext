@@ -10,6 +10,7 @@ from rigpl_erpnext.manufacturing_rigpl.report.production_and_planning_report_rig
 )
 from rigpl_erpnext.manufacturing_rigpl.utils.job_card_utils import pick_last_jc
 from rigpl_erpnext.rigpl_erpnext.report.mto_stock_ledger import mto_stock_ledger
+from rigpl_erpnext.utils.priority_utils import get_report_levels
 from rigpl_erpnext.tests.test_buying_reports import insert_subcontracting_warehouse
 from rigpl_erpnext.tests.test_selling_reports import ReportTestCase, insert_warehouse, raw
 
@@ -199,30 +200,35 @@ class TestItemsForProduction(ReportTestCase):
         self.assertTrue(all(row[13].startswith("1 Order for SO") for row in rows))
 
 
-class TestItemsForProductionUrgency(FrappeTestCase):
-    def urgency(self, is_rm="No", **kwargs):
-        qd = frappe._dict(dict(re_order_level=300, re_order_qty=100), **kwargs)
-        itd = frappe._dict(is_rm=is_rm)
-        ifp.set_urgency(itd, qd)
-        return itd.cut_urg, itd.prd_urg
+PRIORITY_SETTINGS = frappe._dict(limits=[(41, 0.25), (46, 0.5), (51, 0.75), (56, 1.0)], age_days=30, age_cap=6)
 
-    def test_below_the_rol_the_roq_is_cut(self):
-        self.assertEqual(self.urgency(finished_qty=250), ("3 Order Now Qty= 100", "3 Order Now"))
+
+class TestItemsForProductionUrgency(FrappeTestCase):
+    """Make or Buy and Push of Items For Production (priority_utils.get_report_levels, #323)"""
+
+    def urgency(self, is_rm="No", **kwargs):
+        # ROL 300: Critical below 75, Urgent below 150, Order Now below 225, Order below 300
+        qd = frappe._dict(dict(re_order_level=300, re_order_qty=100), **kwargs)
+        levels = get_report_levels(qd, is_rm=is_rm == "Yes", settings=PRIORITY_SETTINGS)
+        return levels.make, levels.push
+
+    def test_below_the_rol_the_roq_is_made(self):
+        self.assertEqual(self.urgency(finished_qty=250), ("5 Order Qty= 100", ""))
 
     def test_wip_covers_the_rol_but_is_to_be_finished(self):
-        # Finished 200 + WIP 120 is above the ROL. Finish the ROQ of 100 of the 120
-        self.assertEqual(self.urgency(finished_qty=200, wip_qty=120), ("4 OK", "3 Order Now Qty= 100"))
+        # Finished 200 + WIP 120 is above the ROL: no new Process Sheet. Push the 120 of WIP
+        self.assertEqual(self.urgency(finished_qty=200, wip_qty=120), ("6 Plan", "4 Order Now Qty= 120"))
 
-    def test_wip_limits_the_qty_to_finish(self):
-        self.assertEqual(self.urgency(finished_qty=100, wip_qty=30)[1], "2 Urgent Qty= 30")
+    def test_wip_limits_the_qty_to_push(self):
+        self.assertEqual(self.urgency(finished_qty=100, wip_qty=30)[1], "3 Urgent Qty= 30")
 
     def test_stock_above_rol_and_roq_is_over_stocked(self):
-        self.assertEqual(self.urgency(finished_qty=400)[0], "4 OK")
-        self.assertEqual(self.urgency(finished_qty=401)[0], "5 Over Stocked")
+        self.assertEqual(self.urgency(finished_qty=400)[0], "7 OK")
+        self.assertEqual(self.urgency(finished_qty=401)[0], "8 Over Stocked")
 
     def test_raw_material_is_stock_of_a_raw_material_item(self):
-        self.assertEqual(self.urgency(is_rm="Yes", raw_material_qty=300), ("4 OK", "4 OK"))
-        self.assertEqual(self.urgency(raw_material_qty=300), ("4 OK", "2 Urgent Qty= 300"))
+        self.assertEqual(self.urgency(is_rm="Yes", raw_material_qty=300), ("6 Plan", ""))
+        self.assertEqual(self.urgency(raw_material_qty=300), ("6 Plan", "2 Critical Qty= 300"))
 
     def test_dead_stock(self):
         self.assertEqual(self.urgency(dead_qty=1), ("Dead Stock", "Dead Stock"))

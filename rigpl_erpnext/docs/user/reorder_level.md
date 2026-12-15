@@ -256,22 +256,79 @@ All reports and the Process Sheet use one rule:
 
 > position = stock (finished, dead, WIP, raw material) + PO + indent + planned - Sales Orders - reserved for production
 
-| Status | Position | Suggested quantity |
-|---|---|---|
-| `1 Order for SO` | below 0 | the larger of the ROQ and ROL - position |
-| `2 Urgent` | below half of the ROL | the same |
-| `3 Order Now` | below the ROL | the same |
-| `4 OK` | from the ROL to ROL + ROQ | 0 |
-| `5 Over Stocked` | above ROL + ROQ | 0 |
+When the position is below the ROL, the suggested quantity is the larger of the ROQ and ROL - position. At or above the ROL, it is 0.
 
 For example, the ROL is 3,400 and the ROQ is 1,000. At a position of 3,500, order nothing. At 3,300, order 1,000. At 2,000, order 1,400.
 
-An item without a ROL has a status only when its position is below 0. It is made or bought only for its orders.
+An item without a ROL is made or bought only for its orders.
 
-- **Raw Material Needed**: Future Stock and **Order Qty** use the position. Current Stock leaves out the PO, the indents and the planned qty.
-- **Items For Production**: CUT uses the position: start a Process Sheet. URG uses only the finished stock: finish this qty of the WIP.
-- **Pending Purchase Orders**: the urgency leaves out the open orders, so it says which PO to chase. Min Qty brings the stock up to the ROL.
-- **Process Sheet**: the **Minimum Qty** brings the position up to the ROL. The **Suggested Qty** is the quantity of the table. The **Maximum Qty** brings the position up to ROL + ROQ.
+- **Process Sheet**: the **Minimum Qty** brings the position up to the ROL. The **Suggested Qty** is the quantity above. The **Maximum Qty** brings the position up to ROL + ROQ.
+
+### Priority levels
+
+One helper (`rigpl_erpnext/utils/priority_utils.py`, #323) gives the level of an item and the priority of each Process Sheet and Job Card. A low number is more urgent.
+
+| Level | Position | Priority | Shade in reports |
+|---|---|---|---|
+| `1 Order for SO` | below 0, with open Sales Orders | 1-20 | red, deep to light |
+| `1 For Production` | below 0, no open Sales Order (another Process Sheet needs the item) | 21-40 | purple |
+| `2 Critical` | below 0.25 x ROL | 41-45 | yellow, deepest |
+| `3 Urgent` | below 0.5 x ROL | 46-50 | yellow |
+| `4 Order Now` | below 0.75 x ROL | 51-55 | yellow, light |
+| `5 Order` | below the ROL | 56-60 | yellow, lightest |
+| `6 Plan` | below ROL + ROQ / 2 | 70 | white |
+| `7 OK` | up to ROL + ROQ | 80 | white |
+| `8 Over Stocked` | above ROL + ROQ | 85 | white |
+| (blank) | no ROL and no order | 91 | white |
+| `Dead Stock` | the item has dead stock | 91 | white |
+
+The limits of levels 2 to 5 are in **RIGPL Settings > Priority Settings > Priority Level Limits**.
+
+#### Process Sheets and Job Cards
+
+The Process Sheets of an item make one queue. The oldest supply covers the most urgent need first:
+
+1. Ready stock, PO and indent.
+2. WIP of submitted Process Sheets, oldest first.
+3. The planned qty of submitted Process Sheets, oldest first.
+4. Draft Process Sheets, oldest first.
+
+Each Process Sheet gets the level of the position before it. Inside a level, the priority comes from the value, by percentile against the other open sheets in the same level:
+
+- Sales Orders: the value of the Sales Order qty that the sheet covers x the days since the Sales Order date. A Sales Order older than **SO Priority Age Days** ranks inside 1 to **SO Priority Age Cap**.
+- Other levels: the value of the qty that the sheet adds up to the end of its level (qty x valuation rate).
+
+A Job Card gets the priority of its Process Sheet. A made to order Process Sheet without an open Sales Order line keeps 999: the Job Card job checks it again.
+
+The hourly job deletes a Draft Process Sheet when its qty is 0, when the position before it is at or above ROL + ROQ, or when the item has dead stock. It never deletes a submitted Process Sheet.
+
+Example: an item has a Sales Order of 6, no stock, a ROL of 42 and a ROQ of 40. Process Sheet 1 (35, submitted) starts at -6: it covers the Sales Order and gets 1-20. Process Sheet 2 (40, Draft) starts at 35 - 6 = 29, which is 0.69 x ROL: it gets `4 Order Now`, 51-55. At rod cutting, the planned qty of sheet 1 goes to WIP. The position stays the same, so the priorities do not change.
+
+#### Reports
+
+**Items For Production** and **Raw Material Needed** show 2 levels for each item:
+
+- **Make or Buy** uses the position with the Draft Process Sheets. Only this column asks to make or buy more. Its qty is the suggested quantity.
+- **Push** uses only the ready stock: finished and dead stock, and raw material stock for a Raw Material item. It shows only for levels 1 to 5, when open WIP, Process Sheets, PO or indents exist. Its qty is not more than that open supply: finish the WIP or chase the PO.
+
+**Pending Purchase Orders**: the urgency is the level of the ready stock, without the open orders, so it says which PO to chase. Min Qty brings the stock up to the ROL.
+
+Only levels with priority 1 to 60 get a shade. Other rows stay white.
+
+#### Industry standard (DDMRP)
+
+The levels follow Demand Driven MRP (DDMRP):
+
+| DDMRP | This app |
+|---|---|
+| Net flow position = on-hand + on-order - qualified Sales Order demand | Position |
+| Top of yellow (red + yellow zone) | ROL (lead time demand + safety stock) |
+| Green zone | ROQ |
+| Top of green | ROL + ROQ |
+| Planning priority (net flow as % of top of green) | Make or Buy, Process Sheet priority |
+| Execution priority (on-hand against the red zone) | Push |
+
+In DDMRP, blue is over stock. Thus this app uses purple, not blue, for `1 For Production`.
 
 ### Re Order Level of items that are not sold
 
@@ -292,6 +349,9 @@ The basis shows the source, for example: `Regular (32 Consumptions in 12 months)
 - Empirical Bayes method: <https://en.wikipedia.org/wiki/Empirical_Bayes_method>
 - Censored data and the Kaplan-Meier estimator (lots not finished at the end of the months of data): <https://en.wikipedia.org/wiki/Kaplan%E2%80%93Meier_estimator>
 - Percentile: <https://en.wikipedia.org/wiki/Percentile>
+- About DDMRP (IFS): <https://docs.ifs.com/ifsclouddocs/24r2/Planning/AboutDDMRP.htm>
+- DDMRP planning (Microsoft): <https://learn.microsoft.com/en-us/dynamics365/supply-chain/master-planning/planning-optimization/ddmrp-planning>
+- DDMRP buffer profile and levels (Microsoft): <https://learn.microsoft.com/en-us/dynamics365/supply-chain/master-planning/planning-optimization/ddmrp-buffer-profile-and-levels>
 - Median absolute deviation: <https://en.wikipedia.org/wiki/Median_absolute_deviation>
 - Winsorizing: <https://en.wikipedia.org/wiki/Winsorizing>
 - Detection of outliers, Iglewicz and Hoaglin (NIST handbook): <https://www.itl.nist.gov/div898/handbook/eda/section3/eda35h.htm>

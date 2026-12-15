@@ -22,7 +22,6 @@ from rigpl_erpnext.manufacturing_rigpl.utils.manufacturing_utils import (
     get_fg_restriction_rules,
     group_text_rules,
     get_items_for_rules,
-    get_priority_for_stock_prd,
     get_produced_qty_changes,
     get_ps_so_detail,
     get_qty_for_prod,
@@ -906,21 +905,6 @@ class TestGetOperationValues(FrappeTestCase):
         self.assertEqual(self.values(ps_op("Coating"), totals(10)), (10, "Completed"))
 
 
-class TestBatchQtyHelpers(FrappeTestCase):
-    def test_so_lines_filter_by_so_detail(self):
-        from rigpl_erpnext.utils.sales_utils import get_so_date_value
-
-        lines = [frappe._dict(name="SO1", so_detail="A"), frappe._dict(name="SO2", so_detail="B")]
-        rows = get_so_date_value("IT", prd_qty=5, short_qty=2, so_detail="B", so_lines=lines)
-        self.assertEqual([(r.name, r.prd_qty, r.shortage) for r in rows], [("SO2", 5, 2)])
-        self.assertEqual(len(get_so_date_value("IT", 5, so_lines=lines)), 2)
-
-    def test_open_job_cards_for_item_with_quote_in_name(self):
-        from rigpl_erpnext.manufacturing_rigpl.utils.job_card_utils import get_open_job_cards_for_item
-
-        self.assertEqual(get_open_job_cards_for_item("No Such Item's Name"), [])
-
-
 QTY_ITEM = "_Test RIGPL O'Brien RM"
 QTY_WH = "_Test RIGPL O'Brien RM WH"
 SUBCON_WH = "_Test RIGPL O'Brien Subcon WH"
@@ -1010,9 +994,3 @@ class TestRolIsAReorderLevel(FrappeTestCase):
     def test_rol_without_roq_uses_the_rol(self):
         plan = get_qty_to_manufacture(None, self.qty_dict(finished_qty=500))
         self.assertEqual(plan.order_qty, 525)
-
-    def test_priority_does_not_depend_on_the_lead_time(self):
-        for lead in (10, 200):
-            qd = self.qty_dict(lead_time=lead, re_order_level=5000, valuation_rate=100, finished_qty=0)
-            # factor = ROL 5000 x (rate 100 + 1) = 505,000: above 500,000 is 31
-            self.assertEqual(get_priority_for_stock_prd("_Test RIGPL O'Item", qd), 31)

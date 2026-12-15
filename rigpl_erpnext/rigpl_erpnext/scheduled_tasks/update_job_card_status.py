@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #  Copyright (c) 2021. Rohit Industries Group Private Limited and Contributors.
 #  For license information, please see license.txt
 """
@@ -13,7 +12,6 @@ import frappe
 from frappe.utils import cint, flt
 from ...utils.batch_write_utils import bulk_insert_versions, bulk_set_fields, clear_document_cache
 from ...utils.item_attribute_utils import chunks
-from ...utils.sales_utils import get_open_so_lines
 from ...utils.stock_utils import get_quantities_for_items
 from ...manufacturing_rigpl.utils.batch_qty_utils import (
     get_bin_map,
@@ -34,7 +32,6 @@ from ...manufacturing_rigpl.utils.job_card_utils import (
     get_job_card_qty_text,
     get_job_card_status,
     get_moved_qty,
-    get_production_priority_for_item,
     get_rm_item_codes,
     get_subcontracting_operations,
     return_job_card_qty,
@@ -75,7 +72,7 @@ def get_context(job_cards):
     ctx.ps = {}
     for chunk in chunks({jc.process_sheet for jc in job_cards}):
         for row in frappe.get_all("Process Sheet", filters={"name": ("in", chunk)},
-                fields=["name", "sales_order", "sales_order_item", "sno", "bom_template"]):
+                fields=["name", "sales_order", "sales_order_item", "sno", "bom_template", "priority"]):
             ctx.ps[row.name] = row
     ctx.ps_ops = get_operations_map(ctx.ps, "Process Sheet")
     ctx.bt_ops = get_operations_map({ps.bom_template for ps in ctx.ps.values() if ps.bom_template},
@@ -86,7 +83,6 @@ def get_context(job_cards):
         ctx.ps_tables[ps] = {row.parentfield for row in rows}
     ctx.item_rows = get_item_rows({jc.production_item for jc in job_cards})
     ctx.qty = get_quantities_for_items(ctx.item_rows.values())
-    ctx.so_lines = get_open_so_lines(list(ctx.item_rows))
     row_items = {row.item_code for tables in ctx.rows.values() for rows in tables.values() for row in rows}
     ctx.bins, ctx.bin_totals = get_bin_map(set(ctx.item_rows) | row_items)
 
@@ -110,8 +106,7 @@ def get_context(job_cards):
 def get_new_values(job_cards, ctx):
     """
     Returns ({Job Card: {field: new value}}, {row: {field: new value}}, [Job Cards to save]).
-    The quantities of all the Job Cards come first, because the priority of a Job Card uses the
-    quantities of the other Job Cards of the item.
+    A Job Card gets the priority of its Process Sheet (#323).
     """
     meta, row_meta = frappe.get_meta(JC_DOCTYPE), frappe.get_meta(ROW_DOCTYPE)
     to_save, views = [], {}
@@ -121,15 +116,11 @@ def get_new_values(job_cards, ctx):
             to_save.append(jc.name)
         else:
             views[jc.name] = view
-    open_jcs = get_open_job_cards_by_item(job_cards, views)
 
     new_values, new_rows = {}, {}
     for name, view in views.items():
         item = ctx.item_rows[view.production_item]
-        view.priority = get_production_priority_for_item(
-            view.production_item, view, it_doc=item, qty_dict=ctx.qty[item.name],
-            so_lines=ctx.so_lines.get(item.name, []), open_jcs=open_jcs.get(item.name, []),
-        )
+        view.priority = cint(ctx.ps[view.process_sheet].priority)
         ps_sheet = [
             op for op in ctx.pending.get((view.production_item, view.operation), [])
             if not view.sales_order_item or op.sales_order_item == view.sales_order_item
@@ -207,19 +198,6 @@ def get_job_card_view(jc, ctx):
     view.operation_serial_no, view.final_operation = get_job_card_process_sno(
         jc, bt_operations=ctx.bt_ops.get(ps.bom_template, []))
     return view
-
-
-def get_open_job_cards_by_item(job_cards, views):
-    """
-    Returns {item: [draft Job Cards]} like get_open_job_cards_for_item (the last operation first),
-    with the new quantities of the Job Cards that are calculated here
-    """
-    by_item = {}
-    for jc in job_cards:
-        by_item.setdefault(jc.production_item, []).append(views.get(jc.name, jc))
-    for rows in by_item.values():
-        rows.sort(key=lambda row: cint(row.operation_serial_no), reverse=True)
-    return by_item
 
 
 def cast(meta, field, value):

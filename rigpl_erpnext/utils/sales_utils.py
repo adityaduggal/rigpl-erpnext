@@ -494,28 +494,6 @@ def get_customer_rating_from_pts(tot_rating_pts):
     return min(int(tot_rating_pts/ divisor), 100)
 
 
-def get_priority_for_so(it_name, prd_qty, short_qty, so_detail=None, so_lines=None):
-    """
-    Returns the priority from the open Sales Order lines of the item. Pass `so_lines`
-    (get_open_so_lines) when checking many items.
-    """
-    so_date_value_dict = get_so_date_value(
-        it_name=it_name, prd_qty=prd_qty, short_qty=short_qty, so_detail=so_detail, so_lines=so_lines
-    )
-    priority = prioritize_sales_order(so_date_value_dict)
-    return priority
-
-
-def get_so_date_value(it_name, prd_qty, short_qty=0, so_detail=None, so_lines=None):
-    if so_lines is None:
-        so_lines = get_open_so_lines([it_name]).get(it_name, [])
-    return [
-        frappe._dict(row, prd_qty=prd_qty, shortage=short_qty)
-        for row in so_lines
-        if not so_detail or row.so_detail == so_detail
-    ]
-
-
 def get_open_so_lines(items):
     """
     Returns {item: [open Sales Order lines]}, the newest Sales Order first. The SO Items are read
@@ -529,7 +507,7 @@ def get_open_so_lines(items):
             frappe.qb.from_(sod)
             .select(
                 sod.parent.as_("name"), sod.name.as_("so_detail"), sod.item_code,
-                sod.qty.as_("order_qty"),
+                sod.qty.as_("order_qty"), (sod.qty - sod.delivered_qty).as_("pending_qty"),
                 (sod.base_rate * (sod.qty - sod.delivered_qty)).as_("balance_amt"),
             )
             .where(sod.parenttype == "Sales Order")
@@ -557,54 +535,6 @@ def get_open_so_lines(items):
         rows.sort(key=lambda row: row.name)
         rows.sort(key=lambda row: row.so_date, reverse=True)
     return lines
-
-
-def prioritize_sales_order(so_dict):
-    factor = 0
-    # Factors to prioritize are SO Date means older SO should hold Bigger Urgency
-    # Also the value of the SO Item should hold higher urgency.
-    # So we give a multiplier Value * Days difference for date
-    for d in so_dict:
-        prd_qty = d.prd_qty
-        shortage = d.shortage
-        days_diff = datetime.date.today() - d.so_date
-        days_diff = days_diff.days + 1 # For same date SO the factor would be 1
-        factor += days_diff * (d.balance_amt + 1) * (shortage/(prd_qty + 1))
-    # Factor would be 1,000,000 for order value 100,000 and 10 days old
-    # Factor would be 500,000 for order value 50,000 and 10 days old
-    # Factor would be 250,000 for order value 25,000 and 10 days old
-    # Factor would be 150,000 for order value 15,000 and 10 days old
-    # Factor would be 100,000 for order value 10,000 and 10 days old
-    # Factor would be 50,000 for order value 5,000 and 10 days old
-    # Factor would be 25,000 for order value 2,500 and 10 days old
-    # Factor would be 10,000 for order value 1,000 and 10 days old
-    # Factor would be 5,000 for order value 500 and 10 days old
-    # Factor would be 1,000 for order value 100 and 10 days old
-    if factor > 1000000:
-        # Value of Order is 10,000 * 100 days or 100,000 * 10 days
-        return 1
-    elif factor > 500000:
-        return 2
-    elif factor > 250000:
-        return 3
-    elif factor > 150000:
-        return 4
-    elif factor > 100000:
-        return 5
-    elif factor > 50000:
-        return 6
-    elif factor > 25000:
-        return 7
-    elif factor > 10000:
-        return 8
-    elif factor > 5000:
-        return 9
-    elif factor > 1000:
-        return 10
-    elif factor == 0:
-        return 999
-    else:
-        return 11
 
 
 def get_completed_jc_qtys(keys):

@@ -7,12 +7,9 @@ import frappe
 from frappe.utils import today, flt
 from ...utils.batch_write_utils import bulk_set_values
 from ...utils.item_attribute_utils import chunks
-from ...utils.sales_utils import get_open_so_lines
 from ...utils.stock_utils import get_quantities_for_items
-from ...manufacturing_rigpl.doctype.process_sheet.process_sheet import (
-    RMNotAllowedError,
-    return_priority_psd,
-)
+from ...utils.priority_utils import get_open_sheets, get_priorities
+from ...manufacturing_rigpl.doctype.process_sheet.process_sheet import RMNotAllowedError
 from ...manufacturing_rigpl.utils.batch_qty_utils import get_item_rows
 from ...manufacturing_rigpl.utils.process_sheet_utils import (
     get_actual_qty_before_process_in_ps,
@@ -230,37 +227,23 @@ def commit_if_needed(writes, st_time):
 
 def update_process_sheet_priority():
     """
-    Gets all the process sheets in Draft or Submitted and updates its priority.
+    Updates the priority of the open Process Sheets from one supply queue for each item
+    (utils/priority_utils.py, #323). Deletes the Draft Process Sheets that no need covers.
     """
     st_time = time.time()
-    ps_list = frappe.get_all(
-        "Process Sheet",
-        filters=[
-            ["docstatus", "<", 2],
-            ["status", "is", "set"],
-            ["status", "not in", ["Completed", "Short Closed", "Stopped"]],
-        ],
-        fields=["name", "docstatus", "status", "priority", "production_item", "quantity",
-            "sales_order_item"],
-        order_by="creation asc",
-    )
-    item_rows = get_item_rows({psd.production_item for psd in ps_list})
-    qty_maps = get_quantities_for_items(item_rows.values())
-    so_lines = get_open_so_lines(list(item_rows))
-    new_priority, new_status = {}, {}
+    ps_list = get_open_sheets()
+    new_priority, to_delete = get_priorities(ps_list)
+    deleted = delete_draft_sheets(to_delete)
+    ps_list = [psd for psd in ps_list if psd.name not in deleted]
+    new_status = {}
     for psd in ps_list:
-        itd = item_rows.get(psd.production_item)
-        if itd is None:
-            continue
-        new_priority[psd.name] = return_priority_psd(
-            psd, itd, qty_dict=qty_maps[itd.name], so_lines=so_lines.get(itd.name, [])
-        )
         if psd.docstatus == 0 and psd.status != "Draft":
             new_status[psd.name] = "Draft"
         elif psd.docstatus == 1 and psd.status == "Draft":
             new_status[psd.name] = "Submitted"
     changes = bulk_set_values(
-        "Process Sheet", "priority", new_priority, {psd.name: psd.priority for psd in ps_list}
+        "Process Sheet", "priority", {name: new_priority[name] for name in new_priority if name not in deleted},
+        {psd.name: psd.priority for psd in ps_list}
     )
     for name, old, new in changes:
         print(f"Updated Priority for {name} from {old} to {new}")
@@ -270,8 +253,20 @@ def update_process_sheet_priority():
     for name, _old, new in status_changes:
         print(f"Updated Status for {name} to {new}")
     frappe.db.commit()
+    print(f"Draft Process Sheets deleted because no need covers them = {len(deleted)}")
     print(f"Total No of Process Sheets where Priority has been Updated = {len(changes)}")
     print(f"Total Time for Updating Priority = {int(time.time() - st_time)} seconds")
+
+
+def delete_draft_sheets(names):
+    """Deletes the Draft Process Sheets. Returns the names that were deleted."""
+    deleted = set()
+    for name in sorted(names):
+        if run_write("delete_ps", lambda: frappe.delete_doc("Process Sheet", name, for_reload=True),
+                f"Draft Process Sheet {name} not deleted"):
+            print(f"Deleted Draft Process Sheet {name}: no need covers it")
+            deleted.add(name)
+    return deleted
 
 
 def create_new_process_sheets():

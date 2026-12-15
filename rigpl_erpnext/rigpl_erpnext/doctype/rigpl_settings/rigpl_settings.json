@@ -35,6 +35,11 @@
   "rol_dead_band_percent",
   "rol_customer_divisors",
   "roq_months_of_demand",
+  "sb_priority",
+  "priority_level_limits",
+  "cb_priority",
+  "so_priority_age_days",
+  "so_priority_age_cap",
   "sb2",
   "years_to_consider",
   "minimum_first_order",
@@ -223,29 +228,29 @@
   },
   {
    "default": "10000",
+   "description": "A ROL worth (qty x Valuation Rate) not more than this becomes 0. It also sets the smallest ROQ. ROL Value Percentages needs a pair with this value. Default 10,000. Range 1,000 to 50,000. See RIGPL Settings Guide > Lead Time and Re Order Level.",
    "fieldname": "minimum_rol_value",
    "fieldtype": "Currency",
-   "label": "Minimum ROL Value",
-   "description": "A ROL worth (qty x Valuation Rate) not more than this becomes 0. It also sets the smallest ROQ. ROL Value Percentages needs a pair with this value. Default 10,000. Range 1,000 to 50,000. See RIGPL Settings Guide > Lead Time and Re Order Level."
+   "label": "Minimum ROL Value"
   },
   {
    "default": "100000",
+   "description": "The largest change of the value of a ROL in one quarterly run. Default 1,00,000. Range 50,000 to 5,00,000. See RIGPL Settings Guide > Lead Time and Re Order Level.",
    "fieldname": "max_rol_fluctuation",
    "fieldtype": "Currency",
-   "label": "Max ROL Fluctuation",
-   "description": "The largest change of the value of a ROL in one quarterly run. Default 1,00,000. Range 50,000 to 5,00,000. See RIGPL Settings Guide > Lead Time and Re Order Level."
+   "label": "Max ROL Fluctuation"
   },
   {
+   "description": "value:percent pairs. A ROL worth at least the value may change by the percent in one run. Default 500000:10, 100000:20, 50000:30, 25000:50, 10000:75, 5000:100. Percent 0 to 100. See RIGPL Settings Guide > Lead Time and Re Order Level.",
    "fieldname": "rol_value_percentages",
    "fieldtype": "Data",
-   "label": "ROL Value Percentages",
-   "description": "value:percent pairs. A ROL worth at least the value may change by the percent in one run. Default 500000:10, 100000:20, 50000:30, 25000:50, 10000:75, 5000:100. Percent 0 to 100. See RIGPL Settings Guide > Lead Time and Re Order Level."
+   "label": "ROL Value Percentages"
   },
   {
+   "description": "quantity:percent pairs: the same limit by qty, for items without a Valuation Rate. Pairs for 0 and 1 are needed. Default 1000:10, 500:20, 100:30, 50:50, 25:75, 1:100, 0:10. See RIGPL Settings Guide > Lead Time and Re Order Level.",
    "fieldname": "rol_qty_percentages",
    "fieldtype": "Data",
-   "label": "ROL Qty Percentages",
-   "description": "quantity:percent pairs: the same limit by qty, for items without a Valuation Rate. Pairs for 0 and 1 are needed. Default 1000:10, 500:20, 100:30, 50:50, 25:75, 1:100, 0:10. See RIGPL Settings Guide > Lead Time and Re Order Level."
+   "label": "ROL Qty Percentages"
   },
   {
    "fieldname": "cb_lead_time_rol",
@@ -287,6 +292,39 @@
    "fieldname": "roq_months_of_demand",
    "fieldtype": "Data",
    "label": "ROQ Months of Demand"
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "sb_priority",
+   "fieldtype": "Section Break",
+   "label": "Priority Settings"
+  },
+  {
+   "default": "41:0.25, 46:0.5, 51:0.75, 56:1",
+   "description": "priority:share pairs. A Process Sheet whose stock position is below share x ROL gets this first priority, and the next 4 numbers by value. Default 41:0.25, 46:0.5, 51:0.75, 56:1. See Re Order Level guide > Priority levels.",
+   "fieldname": "priority_level_limits",
+   "fieldtype": "Data",
+   "label": "Priority Level Limits"
+  },
+  {
+   "fieldname": "cb_priority",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "30",
+   "description": "Sales Orders older than this number of days rank by value inside 1 to the Age Cap. Newer Sales Orders rank inside 1 to 20. Default 30.",
+   "fieldname": "so_priority_age_days",
+   "fieldtype": "Int",
+   "label": "SO Priority Age Days",
+   "non_negative": 1
+  },
+  {
+   "default": "6",
+   "description": "The lowest priority of an old Sales Order (see SO Priority Age Days). Default 6. Range 1 to 20.",
+   "fieldname": "so_priority_age_cap",
+   "fieldtype": "Int",
+   "label": "SO Priority Age Cap",
+   "non_negative": 1
   },
   {
    "collapsible": 1,
@@ -541,7 +579,7 @@
   }
  ],
  "issingle": 1,
- "modified": "2026-12-11 23:00:00.000000",
+ "modified": "2026-12-15 13:03:25.194551",
  "modified_by": "Administrator",
  "module": "RIGPL ERPNext",
  "name": "RIGPL Settings",
