@@ -7,7 +7,8 @@ from frappe.query_builder.functions import IfNull
 from frappe.utils import cint, flt
 from ....utils.item_attribute_utils import attribute_filters, chunks
 from ....utils.report_utils import blank_zeros
-from ....utils.stock_utils import STOCK_FIELDS, get_quantities_for_items, get_reorder_plan
+from ....utils.priority_utils import get_priority_settings, get_report_levels
+from ....utils.stock_utils import get_quantities_for_items
 
 
 def execute(filters=None):
@@ -48,9 +49,10 @@ def get_items(filters):
             row.conversion_factor if flt(row.conversion_factor) != 1 else None, row.reference_dn
         ]) for row in rows]
     qty_by_item = get_item_quantities({row.item_code for row in rows})
+    settings = get_priority_settings()
     data = []
     for row in rows:
-        urgency, shortfall = get_urgency(row, qty_by_item.get(row.item_code) or frappe._dict())
+        urgency, shortfall = get_urgency(row, qty_by_item.get(row.item_code) or frappe._dict(), settings)
         data.append(blank_zeros([
             row.name, row.transaction_date, row.schedule_date, row.supplier, row.item_code, row.description,
             row.pend_qty, row.qty, row.returned_qty, row.stock_uom, row.base_rate, urgency, shortfall
@@ -92,12 +94,12 @@ def get_item_quantities(items):
     return get_quantities_for_items(item_rows)
 
 
-def get_urgency(row, qd):
+def get_urgency(row, qd, settings=None):
     """
-    (urgency, qty needed up to the ROL) of a PO row. Both come from the stock without the open
-    orders: they say how urgent the PO is.
+    (urgency, qty needed up to the ROL) of a PO row. Both come from the ready stock without the
+    open orders: they say how urgent the PO is. The levels are those of the reports (#323).
     """
     if row.pend_qty / row.qty < 0.1:
         return "Can be Short Closed", 0
-    plan = get_reorder_plan(qd, fields=STOCK_FIELDS)
-    return plan.status, plan.min_qty
+    levels = get_report_levels(qd, is_rm=True, settings=settings)
+    return levels.ready_level, levels.ready_min_qty

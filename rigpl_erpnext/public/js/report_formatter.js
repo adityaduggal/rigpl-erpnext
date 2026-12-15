@@ -1,3 +1,4 @@
+/* global rigpl_erpnext */
 // Shared formatter for Script Reports (#143).
 // Frappe shows an empty Float cell as "0.000", and the "> 0" column filter then compares the text
 // "0.000" > "0", which is true. This formatter shows an empty cell for an empty or 0 number, so
@@ -8,7 +9,11 @@ frappe.provide("rigpl_erpnext.report");
 rigpl_erpnext.report.NUMBER_TYPES = ["Float", "Currency", "Int", "Percent"];
 
 rigpl_erpnext.report.blank_zero_formatter = function (
-    value, row, column, data, default_formatter
+    value,
+    row,
+    column,
+    data,
+    default_formatter
 ) {
     if (column && rigpl_erpnext.report.NUMBER_TYPES.includes(column.fieldtype)) {
         const precision =
@@ -28,13 +33,20 @@ rigpl_erpnext.report.fill_cell = function (html, color) {
         background-color: ${color}">${html || "&nbsp;"}</div>`;
 };
 
-// [first, last, hue]: red for Sales Orders (1 to 11), blue for stock production
-rigpl_erpnext.report.PRIORITY_BANDS = [[1, 11, 0], [20, 29, 212]];
+// [first, last, hue] of the urgent priorities (#323): red for Sales Orders, purple for
+// production, yellow for stock below the ROL. Priorities above 60 stay white.
+rigpl_erpnext.report.PRIORITY_BANDS = [
+    [1, 20, 0],
+    [21, 40, 280],
+    [41, 60, 50],
+];
 
 // The first priority of a band is the darkest. Returns undefined outside the bands
 rigpl_erpnext.report.priority_color = function (priority) {
     const value = cint(priority);
-    const band = rigpl_erpnext.report.PRIORITY_BANDS.find(([first, last]) => value >= first && value <= last);
+    const band = rigpl_erpnext.report.PRIORITY_BANDS.find(
+        ([first, last]) => value >= first && value <= last
+    );
     if (!band) return;
     const [first, last, hue] = band;
     return `hsl(${hue}, 90%, ${Math.round(68 + (24 * (value - first)) / (last - first))}%)`;
@@ -45,8 +57,25 @@ rigpl_erpnext.report.priority_color = function (priority) {
 // Use it in a report: "formatter": rigpl_erpnext.report.color_formatter(data => ...),
 rigpl_erpnext.report.color_formatter = function (get_color) {
     return function (value, row, column, data, default_formatter) {
-        const html = rigpl_erpnext.report.blank_zero_formatter(value, row, column, data, default_formatter);
+        const html = rigpl_erpnext.report.blank_zero_formatter(
+            value,
+            row,
+            column,
+            data,
+            default_formatter
+        );
         const color = data && get_color(data, column);
         return color ? rigpl_erpnext.report.fill_cell(html, color) : html;
     };
+};
+
+// Shades a level column by its priority column, for example {make_or_buy: "make_pri"} (#323).
+// Only urgent levels get a colour: the other cells stay white.
+rigpl_erpnext.report.level_formatter = function (priority_of) {
+    return rigpl_erpnext.report.color_formatter(
+        (data, column) =>
+            column &&
+            priority_of[column.fieldname] &&
+            rigpl_erpnext.report.priority_color(data[priority_of[column.fieldname]])
+    );
 };

@@ -6,9 +6,9 @@ import frappe
 from frappe.query_builder.functions import IfNull
 from frappe.utils import cint, flt, nowdate
 from ....utils.item_attribute_utils import attribute_filters, get_attribute_map, get_item_sort_keys
+from ....utils.priority_utils import SO_RANGE, get_draft_qty, get_priority_settings, get_report_levels
 from ....utils.report_utils import blank_zeros
-from ....utils.stock_utils import REORDER_SO, get_quantities_for_items, get_reorder_plan, get_stock_position, \
-    get_wh_wise_qty_for_items
+from ....utils.stock_utils import get_quantities_for_items, get_stock_position, get_wh_wise_qty_for_items
 from ....utils.warehouse_utils import get_listed_warehouses
 
 TEXT_COLUMNS = [
@@ -40,7 +40,7 @@ def get_columns(wh_dict):
         "D2:Float:40", "L2:Float:40", "Zn:Float:40",
         # Item Attribute fields
 
-        "CUT::120", "URG::120",
+        "Make or Buy::150", "Make Pri:Int:40", "Push::150", "Push Pri:Int:40",
         "Total:Float:60",
         "RO:Int:40", "SO:Int:40", "PO:Int:40",
         "PL:Int:40", "PRD_RES:Int:40"
@@ -69,17 +69,19 @@ def get_items(filters, wh_dict):
     names = [d.name for d in items]
     attributes = [att for _, att in TEXT_COLUMNS] + [ZN_ATT] + NUMERIC_ATTS
     # Without the filter, the Quality attribute comes from the Base Material of each item
-    attributes = attributes + ["%s Quality" % bm] if bm else None
+    attributes = [*attributes, "%s Quality" % bm] if bm else None
     att_map = get_attribute_map(names, attributes)
     # No made_to_order in the rows: a made to order item shows its Bin quantities too
     qty_by_item = get_quantities_for_items(items)
     qty_dicts = get_wh_wise_qty_for_items(names, non_zero=True)
+    draft_qty = get_draft_qty(names)
+    settings = get_priority_settings()
     sort_keys = get_item_sort_keys(names)
     items.sort(key=lambda d: sort_keys[d.name])
     for d in items:
         values = att_map.get(d.name, {})
         quality = "%s Quality" % (bm or values.get("Base Material"))
-        for column, attribute in TEXT_COLUMNS + [("qual", quality)]:
+        for column, attribute in [*TEXT_COLUMNS, ("qual", quality)]:
             d[column] = values[attribute] if values.get(attribute) is not None else "-"
         for column, attribute in zip(NUMERIC_COLUMNS, NUMERIC_ATTS):
             value = values.get(attribute)
@@ -98,10 +100,10 @@ def get_items(filters, wh_dict):
                 d["prd"] += flt(q.prd)
                 d["plan"] += flt(q.plan)
                 d[q.scode] = flt(q.actual)
-        set_urgency(d, qd)
+        levels = get_report_levels(qd, is_rm=d.is_rm == "Yes", draft_qty=draft_qty.get(d.name), settings=settings)
         d["total"] = get_stock_position(qd)
         row = [d.name, d.is_rm, d.brand, d.series, d.qual, d.spl, d.tt, d.d1, d.w1, d.l1, d.d2, d.l2, d.zn,
-            d.cut_urg, d.prd_urg, d.total if d.get("total", 0) > 0 else None,
+            levels.make, levels.make_priority, levels.push, levels.push_priority, d.total if d.get("total", 0) > 0 else None,
             d.rol if flt(d.get("rol", 0)) > 0 else None,
             d.on_so if flt(d.get("on_so", 0)) > 0 else None, d.on_po if flt(d.get("on_po", 0)) > 0 else None,
             d.plan if flt(d.get("plan", 0)) > 0 else None, d.prd if flt(d.get("prd", 0)) > 0 else None]
@@ -113,7 +115,7 @@ def get_items(filters, wh_dict):
             if wh.rig_listing_serial >= 10:
                 row += [d.get(wh.rig_short_code, 0) if d.get(wh.rig_short_code, 0) > 0 else None]
         row += [d.jw if d.jw > 0 else None, d.pur if d.pur > 0 else None, d.sale if d.sale > 0 else None]
-        (ordered if d.cut_urg.startswith(REORDER_SO) else others).append(blank_zeros(row))
+        (ordered if levels.make_priority <= SO_RANGE[1] else others).append(blank_zeros(row))
     return ordered + others if bm else ordered
 
 
@@ -149,29 +151,6 @@ def get_item_list(filters):
     if filters.get("variant_of"):
         query = query.where(it.variant_of == filters["variant_of"])
     return query.run(as_dict=True)
-
-
-def set_urgency(itd, qd):
-    """
-    Sets cut_urg (start a Process Sheet) and prd_urg (finish the WIP) of the item row from its
-    quantities (get_quantities_for_items)
-    """
-    plan = get_reorder_plan(qd)
-    is_rm = itd.is_rm == "Yes"
-    # A Raw Material item counts Raw Material warehouses as finished stock, other items as WIP
-    ready = ("finished_qty", "dead_qty") + (("raw_material_qty",) if is_rm else ())
-    wip_qty = flt(qd.wip_qty) + (0 if is_rm else flt(qd.raw_material_qty))
-    finish = get_reorder_plan(qd, fields=ready)
-    if flt(qd.dead_qty) > 0:
-        # No Process Sheet can be made for an item with Dead Stock
-        itd.cut_urg = itd.prd_urg = "Dead Stock"
-        return
-    itd.cut_urg = get_urgency_text(plan.status, plan.order_qty)
-    itd.prd_urg = get_urgency_text(finish.status, min(finish.order_qty, wip_qty))
-
-
-def get_urgency_text(status, qty):
-    return "%s Qty= %s" % (status, int(qty)) if qty >= 1 else status
 
 
 def get_attribute_values(filters):

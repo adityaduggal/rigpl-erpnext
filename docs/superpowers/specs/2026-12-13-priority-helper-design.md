@@ -1,6 +1,6 @@
 # One priority helper for Process Sheet, Job Card and stock reports
 
-Issue: #323 (part of #165). Status: design approved in the conversation on 2026-12-13. Code: in progress.
+Issue: #323 (part of #165). Status: design approved in the conversation on 2026-12-13. Code: done except the final dev replay.
 
 ## Why
 
@@ -70,8 +70,8 @@ The field `priority` stays Int on both DocTypes. 1 is the most urgent.
 | 51-55 | 4 Order Now | P < 0.75 x ROL | same | yellow, light |
 | 56-60 | 5 Order | P < ROL | same | yellow, lightest |
 | 70 | 6 Plan | P < ROL + ROQ / 2 | - | white |
-| 80 | 7 OK | P < ROL + ROQ | - | white |
-| 85 | 8 Over Stocked | P >= ROL + ROQ (submitted) | - | white |
+| 80 | 7 OK | P <= ROL + ROQ | - | white |
+| 85 | 8 Over Stocked | P > ROL + ROQ (submitted) | - | white |
 | 91 | No need | no ROL and P >= 0, or dead stock (submitted) | - | white |
 | 999 | Job Card to check again | existing sentinel of `create_new_job_cards` | - | white |
 
@@ -130,15 +130,15 @@ Sources: IFS "About DDMRP"; Microsoft Dynamics 365 "DDMRP planning", "Buffer pro
 
 ## Tasks
 
-- [ ] `priority_utils.py`: queue, levels, percentile (pure functions) with tests.
-- [ ] Batch wrapper for Process Sheets; use it in `update_process_sheet_priority`.
-- [ ] Job Card takes the priority of its Process Sheet; use it in `update_job_card_status`.
-- [ ] Cron deletes the Draft Process Sheets of the list above.
-- [ ] Remove the old priority functions and their callers.
-- [ ] Settings fields in RIGPL Settings.
-- [ ] Reports: Items For Production, Raw Material Needed, Pending Purchase Orders.
-- [ ] Shades in `report_formatter.js` and the report JS files.
-- [ ] Docs: section "Priority levels" in `docs/user/reorder_level.md`.
+- [x] `priority_utils.py`: queue, levels, percentile (pure functions) with tests.
+- [x] Batch wrapper for Process Sheets; use it in `update_process_sheet_priority`.
+- [x] Job Card takes the priority of its Process Sheet; use it in `update_job_card_status`.
+- [x] Cron deletes the Draft Process Sheets of the list above.
+- [x] Remove the old priority functions and their callers.
+- [x] Settings fields in RIGPL Settings.
+- [x] Reports: Items For Production, Raw Material Needed, Pending Purchase Orders.
+- [x] Shades in `report_formatter.js` and the report JS files.
+- [x] Docs: section "Priority levels" in `docs/user/reorder_level.md`.
 - [ ] Dev replay: level counts and the example (PS1 in 1-20, PS2 in 51-55, no change at rod cutting).
 
 ## Left to the builder

@@ -8,7 +8,8 @@ from frappe.utils import cint, flt, nowdate
 from pypika.terms import Case
 from ....utils.item_attribute_utils import attribute_filters, get_item_sort_keys, chunks, get_attribute_map
 from ....utils.report_utils import blank_zeros
-from ....utils.stock_utils import STOCK_FIELDS, get_quantities_for_items, get_reorder_plan
+from ....utils.priority_utils import get_draft_qty, get_priority_settings, get_report_levels
+from ....utils.stock_utils import get_quantities_for_items, get_reorder_plan
 from ....utils.warehouse_utils import RAW_MATERIAL, READY, get_listed_warehouses, get_stock_bucket
 
 TEXT = ["Is RM", "Brand", "{bm} Quality", "Special Treatment", "Tool Type"]
@@ -41,7 +42,7 @@ def get_columns(warehouses):
             "RM::30", "Brand::60", "Qual::80", "SPL::50", "TT::120",
             "D1:Float:50", "W1:Float:50", "L1:Float:50",
             ###Above are Attribute fields
-            "Future Stock::100", "Current Stock::100", "Order Qty:Float:70",
+            "Make or Buy::150", "Make Pri:Int:40", "Push::150", "Push Pri:Int:40", "Order Qty:Float:70",
             "Lead Time:Int:50", "Total:Float:50",
             "RO:Float:40", "SO:Float:40", "PO:Float:40",
             "PL:Float:40", "IND:Float:50", "PRD:Float:50",
@@ -52,7 +53,7 @@ def get_items(filters, warehouses):
     """
     The purchase items of the filters that have Bins, with their stock and reorder status. The
     attributes come from get_attribute_map and the stock from grouped Bin queries (#187), in place
-    of 10 self-joins. Future Stock and Order Qty count the open orders, Current Stock does not.
+    of 10 self-joins. Make or Buy and Order Qty count the open orders, Push does not (priority_utils.get_report_levels).
     """
     bm = filters.get("bm")
     if not bm:
@@ -63,6 +64,8 @@ def get_items(filters, warehouses):
     stock = get_stock(names, warehouses)
     qty_by_item = get_quantities_for_items(items)
     att_map = get_attribute_map(names, text + NUMERIC)
+    draft_qty = get_draft_qty(names)
+    settings = get_priority_settings()
     sort_keys = get_item_sort_keys(names)
     items.sort(key=lambda it: sort_keys[it.name])
     actual_data = []
@@ -73,11 +76,12 @@ def get_items(filters, warehouses):
         actual = [flt(qty.get(column_key(index))) for index in range(len(warehouses))]
 
         plan = get_reorder_plan(qd)
-        current = get_reorder_plan(qd, fields=STOCK_FIELDS)
+        # Purchase items: Raw Material stock is ready stock, the same rule as Items For Production
+        levels = get_report_levels(qd, is_rm=True, draft_qty=draft_qty.get(it.name), settings=settings)
         actual_data.append(blank_zeros(
             [it.name] + [values.get(att) or "-" for att in text]
             + [flt(values[att], 3) if values.get(att) is not None else None for att in NUMERIC]
-            + [plan.status or "-", current.status or "-", plan.order_qty, it.lead_time_days,
+            + [levels.make, levels.make_priority, levels.push, levels.push_priority, plan.order_qty, it.lead_time_days,
                 plan.position + qd.on_so, qd.re_order_level, qd.on_so, qd.on_po, qd.planned_qty,
                 qd.on_indent, qd.reserved_for_prd, it.description] + actual
         ))

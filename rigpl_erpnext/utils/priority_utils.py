@@ -7,18 +7,24 @@ numbers are in docs/superpowers/specs/2026-12-13-priority-helper-design.md.
 from typing import Dict, List, Set, Tuple
 
 import frappe
+from frappe.query_builder.functions import Sum
 from frappe.utils import cint, flt, getdate, now_datetime, nowdate
 
 from ..manufacturing_rigpl.utils.batch_qty_utils import get_item_rows
+from .item_attribute_utils import chunks
 from .sales_utils import get_open_so_lines
-from .stock_utils import get_quantities_for_items, parse_class_values
+from .stock_utils import get_quantities_for_items, get_reorder_plan, parse_class_values
 
 SO_RANGE = (1, 20)
 PRODUCTION_RANGE = (21, 40)
 LEVEL_WIDTH = 5
 PLAN, OK, OVER, NO_NEED, NO_SO = 70, 80, 85, 91, 999
+# Priorities up to this one are urgent: the reports shade them and show Push
+LAST_URGENT = 60
 DEFAULT_LIMITS = "41:0.25, 46:0.5, 51:0.75, 56:1"
 DEFAULT_AGE_DAYS, DEFAULT_AGE_CAP = 30, 6
+# The names of the levels below the ROL, in the order of the limits of RIGPL Settings
+LEVEL_NAMES = ("2 Critical", "3 Urgent", "4 Order Now", "5 Order")
 # Ready stock: WIP is left out, because it is supply of the Process Sheets
 READY_FIELDS = ("finished_qty", "raw_material_qty", "dead_qty", "on_po", "on_indent")
 SHEET_FIELDS = ["name", "docstatus", "status", "priority", "production_item", "quantity", "produced_qty",
@@ -48,6 +54,52 @@ def get_sheet_priority(doc) -> int:
         creation=doc.creation or now_datetime()))
     priorities, _ = get_priorities(sheets)
     return priorities.get(doc.name, NO_NEED)
+
+
+def get_report_levels(qty_dict, is_rm=False, draft_qty=0, settings=None) -> frappe._dict:
+    """
+    Returns the Make/Buy and Push levels of a stock item for the reports, with priority and qty.
+    Make/Buy: the future position (stock, WIP, Process Sheets with Drafts, PO, indent). Only Make/Buy
+    asks to make or buy more. Push: the ready stock, only for an urgent level with open supply to
+    finish or chase, and its qty is not more than that supply. A Raw Material item counts its Raw
+    Material stock as ready, other items as WIP.
+    """
+    settings = settings or get_priority_settings()
+    if flt(qty_dict.get("dead_qty")) > 0:
+        return frappe._dict(make="Dead Stock", make_priority=NO_NEED, push="Dead Stock", push_priority=NO_NEED,
+            ready_level="Dead Stock", ready_min_qty=0)
+    rol = max(flt(qty_dict.get("re_order_level")), 0)
+    roq = (flt(qty_dict.get("re_order_qty")) or rol) if rol else 0
+    has_so = flt(qty_dict.get("on_so")) > 0
+    future = frappe._dict(qty_dict, planned_qty=flt(qty_dict.get("planned_qty")) + flt(draft_qty))
+    plan = get_reorder_plan(future)
+    make = stock_level(plan.position, rol, roq, settings.limits, has_so)
+    ready = get_reorder_plan(qty_dict, fields=("finished_qty", "dead_qty") + (("raw_material_qty",) if is_rm else ()))
+    open_qty = sum(flt(future.get(field)) for field in ("wip_qty", "planned_qty", "on_po", "on_indent")) \
+        + (0 if is_rm else flt(qty_dict.get("raw_material_qty")))
+    push = stock_level(ready.position, rol, roq, settings.limits, has_so)
+    push_qty = min(open_qty, ready.max_qty)
+    if push.first > LAST_URGENT or push_qty < 1:
+        push, push_qty = frappe._dict(text="", first=None), 0
+    ready_level = stock_level(ready.position, rol, roq, settings.limits, has_so)
+    # A blank level (no ROL, no order) has no priority to show
+    return frappe._dict(make=level_text(make.text, plan.order_qty), make_priority=make.first if make.text else None,
+        push=level_text(push.text, push_qty), push_priority=push.first,
+        ready_level=ready_level.text, ready_min_qty=ready.min_qty)
+
+
+def get_draft_qty(items) -> Dict[str, float]:
+    """{item: qty of its Draft Process Sheets}. Planned qty counts only submitted sheets."""
+    ps = frappe.qb.DocType("Process Sheet")
+    result = {}
+    for chunk in chunks(items):
+        rows = (
+            frappe.qb.from_(ps).select(ps.production_item, Sum(ps.quantity).as_("qty"))
+            .where((ps.docstatus == 0) & ps.production_item.isin(chunk))
+            .groupby(ps.production_item).run(as_dict=True)
+        )
+        result.update({row.production_item: flt(row.qty) for row in rows})
+    return result
 
 
 def get_process_sheet_priorities(sheets, item_rows, qty_maps, so_lines) -> Tuple[Dict[str, int], Set[str]]:
@@ -124,19 +176,14 @@ class ItemQueue:
         return lots + [(sheet, flt(sheet.quantity)) for sheet in sheets if sheet.docstatus == 0]
 
     def grade_lot(self, name, qty) -> frappe._dict:
-        if self.position < 0 and self.so_left > 0:
+        level = stock_level(self.position, self.rol, self.roq, self.limits, has_so=self.so_left > 0)
+        if level.first == SO_RANGE[0]:
             return self.grade_so(name, min(qty, -self.position, self.so_left))
-        if self.position < 0:
+        if level.first == PRODUCTION_RANGE[0]:
             return ranked(name, PRODUCTION_RANGE, min(qty, -self.position) * self.rate)
-        if not self.rol:
-            return fixed(name, NO_NEED)
-        for first, share in self.limits:
-            if self.position < share * self.rol:
-                gap = min(qty, share * self.rol - self.position)
-                return ranked(name, (first, first + LEVEL_WIDTH - 1), gap * self.rate)
-        if self.position < self.rol + self.roq / 2:
-            return fixed(name, PLAN)
-        return fixed(name, OK if self.position < self.rol + self.roq else OVER)
+        if level.top is None:
+            return fixed(name, level.first)
+        return ranked(name, (level.first, level.last), min(qty, level.top - self.position) * self.rate)
 
     def grade_so(self, name, qty) -> frappe._dict:
         """Covers `qty` of the oldest open Sales Order lines. Value = qty value x days old."""
@@ -155,6 +202,28 @@ class ItemQueue:
 
     def is_over(self):
         return self.rol > 0 and self.position >= self.rol + self.roq
+
+
+def stock_level(position, rol, roq, limits, has_so=False) -> frappe._dict:
+    """
+    Returns the level of a stock position: first and last priority, text, and `top`, the position
+    where the level ends (None for a level with 1 number). One rule for sheets and reports.
+    """
+    if position < 0:
+        if has_so:
+            return frappe._dict(first=SO_RANGE[0], last=SO_RANGE[1], text="1 Order for SO", top=0)
+        return frappe._dict(first=PRODUCTION_RANGE[0], last=PRODUCTION_RANGE[1], text="1 For Production", top=0)
+    if not rol:
+        return frappe._dict(first=NO_NEED, last=NO_NEED, text="", top=None)
+    for index, (first, share) in enumerate(limits):
+        if position < share * rol:
+            name = LEVEL_NAMES[min(index, len(LEVEL_NAMES) - 1)]
+            return frappe._dict(first=first, last=first + LEVEL_WIDTH - 1, text=name, top=share * rol)
+    if position < rol + roq / 2:
+        return frappe._dict(first=PLAN, last=PLAN, text="6 Plan", top=None)
+    if position <= rol + roq:
+        return frappe._dict(first=OK, last=OK, text="7 OK", top=None)
+    return frappe._dict(first=OVER, last=OVER, text="8 Over Stocked", top=None)
 
 
 def grade_made_to_order(sheet, so_lines) -> frappe._dict:
@@ -195,6 +264,10 @@ def get_priority_settings() -> frappe._dict:
         age_days=cint(get("so_priority_age_days")) or DEFAULT_AGE_DAYS,
         age_cap=cint(get("so_priority_age_cap")) or DEFAULT_AGE_CAP,
     )
+
+
+def level_text(text, qty):
+    return "%s Qty= %s" % (text, int(qty)) if text and qty >= 1 else text
 
 
 def ranked(name, span, value, age=0):

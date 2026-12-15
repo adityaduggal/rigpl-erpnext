@@ -105,7 +105,7 @@ class TestPendingPurchaseOrders(ReportTestCase):
 
         # The old report read the ROL from the PO row, so Min Qty was always empty here
         self.assertEqual([row[0] for row in data], [po])
-        self.assertEqual(data[0][11:], ["2 Urgent", qty.re_order_level])
+        self.assertEqual(data[0][11:], ["2 Critical", qty.re_order_level])
 
 
 class TestPendingPurchaseOrderUrgency(FrappeTestCase):
@@ -115,10 +115,10 @@ class TestPendingPurchaseOrderUrgency(FrappeTestCase):
         return pending_purchase_orders.get_urgency(frappe._dict(pend_qty=pend_qty, qty=10), qd)
 
     def test_urgency_is_the_stock_against_the_rol(self):
-        self.assertEqual(self.urgency(-5), ("1 Order for SO", 105))
-        self.assertEqual(self.urgency(40), ("2 Urgent", 60))
-        self.assertEqual(self.urgency(60), ("3 Order Now", 40))
-        self.assertEqual(self.urgency(120), ("4 OK", 0))
+        self.assertEqual(self.urgency(-5), ("1 For Production", 105))
+        self.assertEqual(self.urgency(40), ("3 Urgent", 60))
+        self.assertEqual(self.urgency(60), ("4 Order Now", 40))
+        self.assertEqual(self.urgency(120), ("7 OK", 0))
 
     def test_almost_received_can_be_short_closed(self):
         self.assertEqual(self.urgency(-5, pend_qty=0.5), ("Can be Short Closed", 0))
@@ -141,14 +141,14 @@ class TestRawMaterialNeeded(ReportTestCase):
         insert_reorder(ITEM, 4, idx=1)
         insert_reorder(ITEM, 7, idx=2)
 
-        columns, data = self.assert_queries(9, lambda: raw_material_needed.execute(frappe._dict(bm=BM, brand=BRAND)))
+        columns, data = self.assert_queries(10, lambda: raw_material_needed.execute(frappe._dict(bm=BM, brand=BRAND)))
 
         self.assertEqual(len(data), 1)
         row = data[0]
         self.assertEqual(row[:3], [ITEM, "-", BRAND])
-        # ROL 4: stock 5 + PO 3 - SO 2 = 6 is enough, without the PO 3 is below the ROL
-        self.assertEqual(row[6:12], [6, None, None, "4 OK", "3 Order Now", None])
-        self.assertEqual(row[13:17], [8, 4, 2, 3])
+        # ROL 4: stock 5 + PO 3 - SO 2 = 6 is enough. Ready stock 3 is below the ROL: push the PO 3
+        self.assertEqual(row[6:14], [6, None, None, "7 OK", 80, "5 Order Qty= 3", 56, None])
+        self.assertEqual(row[15:19], [8, 4, 2, 3])
         # 1 column for each listed Raw Material or ready warehouse, titled by its short code
         self.assertEqual(row[columns.index("_TORM:Float:50")], 5)
         self.assertRaises(frappe.ValidationError, raw_material_needed.execute, frappe._dict(brand=BRAND))
