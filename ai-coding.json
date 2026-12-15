@@ -5,6 +5,9 @@
     "version-13",
     "version-13-hotfix"
   ],
+  "parked_branches": {
+    "docs/shopfloor-roadmap": "Shop-floor epic #304: keep out of version-13 until the user says go"
+  },
   "requirements": {
     "prod": "requirements.txt",
     "dev": "requirements-dev.txt"
