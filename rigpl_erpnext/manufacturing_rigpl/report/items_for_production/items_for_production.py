@@ -1,12 +1,13 @@
 # Copyright (c) 2013, Rohit Industries Ltd. and contributors
 # For license information, please see license.txt
 
-from __future__ import unicode_literals
+
 import frappe
 from frappe.query_builder.functions import IfNull
 from frappe.utils import cint, flt, nowdate
+
 from ....utils.item_attribute_utils import attribute_filters, get_attribute_map, get_item_sort_keys
-from ....utils.priority_utils import NO_NEED, SO_RANGE, get_draft_qty, get_priority_settings, get_report_levels
+from ....utils.priority_utils import get_priority_settings, get_report_levels
 from ....utils.report_utils import blank_zeros
 from ....utils.stock_utils import get_quantities_for_items, get_stock_position, get_wh_wise_qty_for_items
 from ....utils.warehouse_utils import get_listed_warehouses
@@ -61,7 +62,9 @@ def get_columns(wh_dict):
 
 def get_items(filters, wh_dict):
     """
-    Returns the rows with the 1 Order for SO rows first. Without a Base Material it returns only those.
+    Returns the rows of the on-load items first. Without a Base Material it returns only those. An
+    item is on-load when its open Sales Order qty is more than its supply: stock, WIP and the submitted
+    Process Sheets, Purchase Orders and indents (manual-ai-instructions.md). A Draft is not supply.
     """
     ordered, others = [], []
     bm = filters.get("bm")
@@ -74,7 +77,6 @@ def get_items(filters, wh_dict):
     # No made_to_order in the rows: a made to order item shows its Bin quantities too
     qty_by_item = get_quantities_for_items(items)
     qty_dicts = get_wh_wise_qty_for_items(names, non_zero=True)
-    draft_qty = get_draft_qty(names)
     settings = get_priority_settings()
     sort_keys = get_item_sort_keys(names)
     items.sort(key=lambda d: sort_keys[d.name])
@@ -100,7 +102,7 @@ def get_items(filters, wh_dict):
                 d["prd"] += flt(q.prd)
                 d["plan"] += flt(q.plan)
                 d[q.scode] = flt(q.actual)
-        levels = get_report_levels(qd, is_rm=d.is_rm == "Yes", draft_qty=draft_qty.get(d.name), settings=settings)
+        levels = get_report_levels(qd, is_rm=d.is_rm == "Yes", settings=settings)
         d["total"] = get_stock_position(qd)
         row = [d.name, d.is_rm, d.brand, d.series, d.qual, d.spl, d.tt, d.d1, d.w1, d.l1, d.d2, d.l2, d.zn,
             levels.make, levels.make_priority, levels.push, levels.push_priority, d.total if d.get("total", 0) > 0 else None,
@@ -115,9 +117,14 @@ def get_items(filters, wh_dict):
             if wh.rig_listing_serial >= 10:
                 row += [d.get(wh.rig_short_code, 0) if d.get(wh.rig_short_code, 0) > 0 else None]
         row += [d.jw if d.jw > 0 else None, d.pur if d.pur > 0 else None, d.sale if d.sale > 0 else None]
-        # A blank level has no priority
-        (ordered if (levels.make_priority or NO_NEED) <= SO_RANGE[1] else others).append(blank_zeros(row))
+        # The position is the supply less the Sales Orders and the qty reserved for production
+        (ordered if is_short_for_so(qd) else others).append(blank_zeros(row))
     return ordered + others if bm else ordered
+
+
+def is_short_for_so(qd):
+    """The open Sales Order qty is more than the supply: stock, WIP, submitted sheets, PO and indents"""
+    return flt(qd.on_so) > 0 and get_stock_position(qd) + flt(qd.reserved_for_prd) < 0
 
 
 def get_item_list(filters):

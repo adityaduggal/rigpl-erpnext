@@ -1,14 +1,15 @@
 # Copyright (c) 2013, Rohit Industries Ltd. and contributors
 # For license information, please see license.txt
 
-from __future__ import unicode_literals
+
 import frappe
 from frappe.query_builder.functions import IfNull, Sum
 from frappe.utils import cint, flt, nowdate
 from pypika.terms import Case
-from ....utils.item_attribute_utils import attribute_filters, get_item_sort_keys, chunks, get_attribute_map
+
+from ....utils.item_attribute_utils import attribute_filters, chunks, get_attribute_map, get_item_sort_keys
+from ....utils.priority_utils import get_priority_settings, get_report_levels
 from ....utils.report_utils import blank_zeros
-from ....utils.priority_utils import get_draft_qty, get_priority_settings, get_report_levels
 from ....utils.stock_utils import get_quantities_for_items, get_reorder_plan
 from ....utils.warehouse_utils import RAW_MATERIAL, READY, get_listed_warehouses, get_stock_bucket
 
@@ -64,7 +65,6 @@ def get_items(filters, warehouses):
     stock = get_stock(names, warehouses)
     qty_by_item = get_quantities_for_items(items)
     att_map = get_attribute_map(names, text + NUMERIC)
-    draft_qty = get_draft_qty(names)
     settings = get_priority_settings()
     sort_keys = get_item_sort_keys(names)
     items.sort(key=lambda it: sort_keys[it.name])
@@ -77,7 +77,7 @@ def get_items(filters, warehouses):
 
         plan = get_reorder_plan(qd)
         # Purchase items: Raw Material stock is ready stock, the same rule as Items For Production
-        levels = get_report_levels(qd, is_rm=True, draft_qty=draft_qty.get(it.name), settings=settings)
+        levels = get_report_levels(qd, is_rm=True, settings=settings)
         actual_data.append(blank_zeros(
             [it.name] + [values.get(att) or "-" for att in text]
             + [flt(values[att], 3) if values.get(att) is not None else None for att in NUMERIC]

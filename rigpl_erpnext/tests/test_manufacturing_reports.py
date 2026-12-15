@@ -1,4 +1,3 @@
-
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
@@ -10,9 +9,9 @@ from rigpl_erpnext.manufacturing_rigpl.report.production_and_planning_report_rig
 )
 from rigpl_erpnext.manufacturing_rigpl.utils.job_card_utils import pick_last_jc
 from rigpl_erpnext.rigpl_erpnext.report.mto_stock_ledger import mto_stock_ledger
-from rigpl_erpnext.utils.priority_utils import get_report_levels
 from rigpl_erpnext.tests.test_buying_reports import insert_subcontracting_warehouse
 from rigpl_erpnext.tests.test_selling_reports import ReportTestCase, insert_warehouse, raw
+from rigpl_erpnext.utils.priority_utils import get_report_levels
 
 
 def job_card(name, idx, operation, docstatus=1, completed=10):
@@ -183,21 +182,25 @@ class TestTimeLogFanOut(ReportTestCase):
 
 IFP_WH = "_Test RIGPL IFP WH"
 IFP_SHORT_ITEM, IFP_STOCKED_ITEM = "_Test RIGPL IFP Short", "_Test RIGPL IFP Stocked"
+IFP_ON_PO_ITEM = "_Test RIGPL IFP On PO"
 
 
 class TestItemsForProduction(ReportTestCase):
-    def test_without_base_material_only_rows_to_order_for_so(self):
+    def test_without_base_material_only_items_short_for_so(self):
         insert_warehouse(IFP_WH, "Finished Stock", 99, "_TIFP")
-        for item, actual in ((IFP_SHORT_ITEM, 0), (IFP_STOCKED_ITEM, 100)):
+        # Open SO qty 10 in each Bin: only the short item is not covered by its supply
+        for item, actual, ordered in ((IFP_SHORT_ITEM, 0, 0), (IFP_STOCKED_ITEM, 100, 0), (IFP_ON_PO_ITEM, 0, 10)):
             raw("Item", name=item, item_code=item, item_name=item, item_group="All Item Groups", stock_uom="Nos")
-            raw("Bin", item_code=item, warehouse=IFP_WH, actual_qty=actual, reserved_qty=10)
+            raw("Bin", item_code=item, warehouse=IFP_WH, actual_qty=actual, ordered_qty=ordered, reserved_qty=10)
+        # A Draft Process Sheet is not supply: it does not take the item out of the list
+        raw("Process Sheet", production_item=IFP_SHORT_ITEM, quantity=50, docstatus=0)
 
-        rows = ifp.execute(frappe._dict())[1]
+        rows = {row[0]: row for row in ifp.execute(frappe._dict())[1]}
 
-        items = {row[0] for row in rows}
-        self.assertIn(IFP_SHORT_ITEM, items)
-        self.assertNotIn(IFP_STOCKED_ITEM, items)
-        self.assertTrue(all(row[13].startswith("1 Order for SO") for row in rows))
+        self.assertIn(IFP_SHORT_ITEM, rows)
+        self.assertNotIn(IFP_STOCKED_ITEM, rows)
+        self.assertNotIn(IFP_ON_PO_ITEM, rows)
+        self.assertTrue(rows[IFP_SHORT_ITEM][13].startswith("1 Order for SO"))
 
 
 PRIORITY_SETTINGS = frappe._dict(limits=[(41, 0.25), (46, 0.5), (51, 0.75), (56, 1.0)], age_days=30, age_cap=6)

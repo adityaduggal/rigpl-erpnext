@@ -75,7 +75,7 @@ frappe.query_reports["Items For Production"] = {
             },
         },
     ],
-    // The priority of each level gives its shade: docs/user/reorder_level.md, Priority levels
-    formatter: rigpl_erpnext.report.level_formatter({ make_or_buy: "make_pri", push: "push_pri" }),
+    // The row takes the shade of Make Pri, the Push cell the shade of Push Pri: docs/user/reorder_level.md, Priority levels
+    formatter: rigpl_erpnext.report.row_level_formatter("make_pri", { push: "push_pri" }),
     onload: rigpl_erpnext.add_rol_guide_button,
 };

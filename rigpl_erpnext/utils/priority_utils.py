@@ -7,11 +7,9 @@ numbers are in docs/superpowers/specs/2026-12-13-priority-helper-design.md.
 from typing import Dict, List, Optional, Set, Tuple
 
 import frappe
-from frappe.query_builder.functions import Sum
 from frappe.utils import cint, flt, getdate, now_datetime, nowdate
 
 from ..manufacturing_rigpl.utils.batch_qty_utils import get_item_rows
-from .item_attribute_utils import chunks
 from .sales_utils import get_open_so_lines
 from .stock_utils import get_quantities_for_items, get_reorder_plan, parse_class_values
 
@@ -59,10 +57,11 @@ def get_sheet_priority(doc) -> int:
     return priorities.get(doc.name, NO_NEED)
 
 
-def get_report_levels(qty_dict, is_rm=False, draft_qty=0, settings=None) -> frappe._dict:
+def get_report_levels(qty_dict, is_rm=False, settings=None) -> frappe._dict:
     """
     Returns the Make/Buy and Push levels of a stock item for the reports, with priority and qty.
-    Make/Buy: the future position (stock, WIP, Process Sheets with Drafts, PO, indent). Only Make/Buy
+    Make/Buy: the future position (stock, WIP, submitted Process Sheets, PO, indent). A Draft
+    Process Sheet is not in PLAN and does not count. Only Make/Buy
     asks to make or buy more. Push: the ready stock, only for an urgent level with open supply to
     finish or chase, and its qty is not more than that supply. A Raw Material item counts its Raw
     Material stock as ready, other items as WIP.
@@ -74,11 +73,10 @@ def get_report_levels(qty_dict, is_rm=False, draft_qty=0, settings=None) -> frap
     rol = max(flt(qty_dict.get("re_order_level")), 0)
     roq = (flt(qty_dict.get("re_order_qty")) or rol) if rol else 0
     has_so = flt(qty_dict.get("on_so")) > 0
-    future = frappe._dict(qty_dict, planned_qty=flt(qty_dict.get("planned_qty")) + flt(draft_qty))
-    plan = get_reorder_plan(future)
+    plan = get_reorder_plan(qty_dict)
     make = stock_level(plan.position, rol, roq, settings.limits, has_so)
     ready = get_reorder_plan(qty_dict, fields=("finished_qty", "dead_qty") + (("raw_material_qty",) if is_rm else ()))
-    open_qty = sum(flt(future.get(field)) for field in ("wip_qty", "planned_qty", "on_po", "on_indent")) \
+    open_qty = sum(flt(qty_dict.get(field)) for field in ("wip_qty", "planned_qty", "on_po", "on_indent")) \
         + (0 if is_rm else flt(qty_dict.get("raw_material_qty")))
     push = stock_level(ready.position, rol, roq, settings.limits, has_so)
     push_qty = min(open_qty, ready.max_qty)
@@ -89,20 +87,6 @@ def get_report_levels(qty_dict, is_rm=False, draft_qty=0, settings=None) -> frap
     return frappe._dict(make=level_text(make.text, plan.order_qty), make_priority=make.first if make.text else None,
         push=level_text(push.text, push_qty), push_priority=push.first,
         ready_level=ready_level.text, ready_min_qty=ready.min_qty, ready_position=ready.position)
-
-
-def get_draft_qty(items) -> Dict[str, float]:
-    """{item: qty of its Draft Process Sheets}. Planned qty counts only submitted sheets."""
-    ps = frappe.qb.DocType("Process Sheet")
-    result = {}
-    for chunk in chunks(items):
-        rows = (
-            frappe.qb.from_(ps).select(ps.production_item, Sum(ps.quantity).as_("qty"))
-            .where((ps.docstatus == 0) & ps.production_item.isin(chunk))
-            .groupby(ps.production_item).run(as_dict=True)
-        )
-        result.update({row.production_item: flt(row.qty) for row in rows})
-    return result
 
 
 def get_process_sheet_priorities(sheets, item_rows, qty_maps, so_lines) -> Tuple[Dict[str, int], Set[str]]:

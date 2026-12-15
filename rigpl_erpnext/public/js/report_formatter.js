@@ -67,3 +67,16 @@ rigpl_erpnext.report.level_formatter = function (priority_of) {
             rigpl_erpnext.report.priority_color(data[priority_of[column.fieldname]])
     );
 };
+
+// IFP style (#329): the whole row takes the shade of its row priority, for example "make_pri".
+// A column with its own priority, for example {push: "push_pri"}, takes the shade of that priority
+// and, when it is not urgent or blank, the shade of the row.
+rigpl_erpnext.report.row_level_formatter = function (row_priority, priority_of) {
+    return rigpl_erpnext.report.color_formatter((data, column) => {
+        const own = column && priority_of[column.fieldname];
+        return (
+            (own && rigpl_erpnext.report.priority_color(data[own])) ||
+            rigpl_erpnext.report.priority_color(data[row_priority])
+        );
+    });
+};
