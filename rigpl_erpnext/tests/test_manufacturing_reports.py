@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
@@ -201,6 +203,18 @@ class TestItemsForProduction(ReportTestCase):
         self.assertNotIn(IFP_STOCKED_ITEM, rows)
         self.assertNotIn(IFP_ON_PO_ITEM, rows)
         self.assertTrue(rows[IFP_SHORT_ITEM][13].startswith("1 Order for SO"))
+
+
+class TestItemsForProductionExplainer(FrappeTestCase):
+    def test_explainer_has_both_sections_and_the_live_settings(self):
+        settings = frappe._dict(limits=[(41, 0.25), (46, 0.5), (51, 0.75), (56, 1.0)], age_days=45, age_cap=8)
+        with patch.object(ifp, "get_priority_settings", return_value=settings):
+            html = ifp.get_explainer()
+
+        self.assertEqual(html.count("<details"), 2)
+        for text in ("What each column means", "For managers: how to change it", "Make or Buy", "Make Pri",
+                "Push", "Push Pri", "2 Critical: below 0.25 x ROL (priority 41-45)", "SO Priority Age Days (now 45)"):
+            self.assertIn(text, html)
 
 
 PRIORITY_SETTINGS = frappe._dict(limits=[(41, 0.25), (46, 0.5), (51, 0.75), (56, 1.0)], age_days=30, age_cap=6)

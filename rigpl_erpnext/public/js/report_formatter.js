@@ -80,3 +80,16 @@ rigpl_erpnext.report.row_level_formatter = function (row_priority, priority_of) 
         );
     });
 };
+
+// Shows the explainer of a report below its data (#330): `method` is a whitelisted method that
+// returns the HTML. Call it from after_datatable_render of the report.
+rigpl_erpnext.report.show_explainer = function (method) {
+    const main = frappe.query_report.page.main;
+    frappe.call({
+        method: method,
+        callback: function (r) {
+            main.find(".rigpl-explainer").remove();
+            $('<div class="rigpl-explainer mt-4">').html(r.message).appendTo(main);
+        },
+    });
+};

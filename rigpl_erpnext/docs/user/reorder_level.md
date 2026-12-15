@@ -313,7 +313,7 @@ Example: an item has a Sales Order of 6, no stock, a ROL of 42 and a ROQ of 40. 
 
 **Pending Purchase Orders**: the urgency is the level of the ready stock, without the open orders, so it says which PO to chase. Min Qty brings the stock up to the ROL.
 
-Only levels with priority 1 to 60 get a shade. Other rows stay white. In **Items For Production** the whole row has the shade of Make Pri and the Push cell has the shade of Push Pri.
+Only levels with priority 1 to 60 get a shade. Other rows stay white. In **Items For Production** the whole row has the shade of Make Pri and the Push cell has the shade of Push Pri. Below the data the report has a collapsible explanation of each column and of the settings that change it.
 
 #### Industry standard (DDMRP)
 
