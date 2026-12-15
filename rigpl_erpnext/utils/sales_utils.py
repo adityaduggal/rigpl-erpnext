@@ -529,7 +529,7 @@ def get_open_so_lines(items):
             frappe.qb.from_(sod)
             .select(
                 sod.parent.as_("name"), sod.name.as_("so_detail"), sod.item_code,
-                sod.qty.as_("order_qty"),
+                sod.qty.as_("order_qty"), (sod.qty - sod.delivered_qty).as_("pending_qty"),
                 (sod.base_rate * (sod.qty - sod.delivered_qty)).as_("balance_amt"),
             )
             .where(sod.parenttype == "Sales Order")

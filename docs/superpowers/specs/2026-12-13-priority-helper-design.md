@@ -76,7 +76,7 @@ The field `priority` stays Int on both DocTypes. 1 is the most urgent.
 | 999 | Job Card to check again | existing sentinel of `create_new_job_cards` | - | white |
 
 - Percentile: on each cron run, the lots in one range are sorted by their value, highest first. The highest value gets the first number of the range. The steps do not use a currency.
-- Age cap: a Sales Order line older than N days gets priority M or better (RIGPL Settings).
+- Age cap: Sales Order lots older than N days rank by percentile inside 1 to M, highest value first (RIGPL Settings). Newer Sales Order lots rank inside 1-20.
 - The ratio "short qty / Process Sheet qty" of the old Sales Order score is removed: it made a large Process Sheet look less urgent.
 - The hidden ROL multiplier for cheap items (old Items For Production and Raw Material Needed) is removed. The settings Minimum ROL Value and ROQ Months of Demand control the stock of cheap items.
 
