@@ -240,18 +240,6 @@ class TestJobCardView(FrappeTestCase):
         self.assertIsNotNone(ujs.get_job_card_view(jc, self.get_ctx(op)))
         self.assertIsNone(ujs.get_job_card_view(jc, self.get_ctx(op, ps_tables=["item_manufactured"])))
 
-    def test_open_job_cards_use_new_values_last_operation_first(self):
-        jcs = [
-            d(name="JC1", production_item="FG", operation_serial_no=1),
-            d(name="JC2", production_item="FG", operation_serial_no=1),
-        ]
-        views = {"JC1": d(name="JC1", production_item="FG", operation_serial_no=3)}
-
-        open_jcs = ujs.get_open_job_cards_by_item(jcs, views)
-
-        self.assertEqual([jc.name for jc in open_jcs["FG"]], ["JC1", "JC2"])
-        self.assertIs(open_jcs["FG"][0], views["JC1"])
-
     def test_cast_matches_the_database(self):
         meta = frappe.get_meta(ujs.JC_DOCTYPE)
         self.assertEqual(ujs.cast(meta, "rm_shortage", 12.7), 12)

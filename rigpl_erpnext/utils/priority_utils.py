@@ -7,9 +7,11 @@ numbers are in docs/superpowers/specs/2026-12-13-priority-helper-design.md.
 from typing import Dict, List, Set, Tuple
 
 import frappe
-from frappe.utils import cint, flt, getdate, nowdate
+from frappe.utils import cint, flt, getdate, now_datetime, nowdate
 
-from .stock_utils import parse_class_values
+from ..manufacturing_rigpl.utils.batch_qty_utils import get_item_rows
+from .sales_utils import get_open_so_lines
+from .stock_utils import get_quantities_for_items, parse_class_values
 
 SO_RANGE = (1, 20)
 PRODUCTION_RANGE = (21, 40)
@@ -19,6 +21,33 @@ DEFAULT_LIMITS = "41:0.25, 46:0.5, 51:0.75, 56:1"
 DEFAULT_AGE_DAYS, DEFAULT_AGE_CAP = 30, 6
 # Ready stock: WIP is left out, because it is supply of the Process Sheets
 READY_FIELDS = ("finished_qty", "raw_material_qty", "dead_qty", "on_po", "on_indent")
+SHEET_FIELDS = ["name", "docstatus", "status", "priority", "production_item", "quantity", "produced_qty",
+    "sales_order_item", "creation"]
+OPEN_SHEETS = [["docstatus", "<", 2], ["status", "is", "set"],
+    ["status", "not in", ["Completed", "Short Closed", "Stopped"]]]
+
+
+def get_open_sheets(items=None) -> List[frappe._dict]:
+    """The open Process Sheets (Draft or Submitted), of `items` when given"""
+    filters = OPEN_SHEETS + ([["production_item", "in", list(items)]] if items else [])
+    return frappe.get_all("Process Sheet", filters=filters, fields=SHEET_FIELDS, order_by="creation asc")
+
+
+def get_priorities(sheets) -> Tuple[Dict[str, int], Set[str]]:
+    """get_process_sheet_priorities for `sheets`, with the item data read in batches"""
+    item_rows = get_item_rows({sheet.production_item for sheet in sheets})
+    qty_maps = get_quantities_for_items(item_rows.values())
+    return get_process_sheet_priorities(sheets, item_rows, qty_maps, get_open_so_lines(list(item_rows)))
+
+
+def get_sheet_priority(doc) -> int:
+    """The priority of 1 Process Sheet as it is now, in the queue of the open sheets of its item"""
+    sheets = [sheet for sheet in get_open_sheets([doc.production_item]) if sheet.name != doc.name]
+    sheets.append(frappe._dict(name=doc.name, docstatus=doc.docstatus, production_item=doc.production_item,
+        quantity=doc.quantity, produced_qty=doc.produced_qty, sales_order_item=doc.sales_order_item,
+        creation=doc.creation or now_datetime()))
+    priorities, _ = get_priorities(sheets)
+    return priorities.get(doc.name, NO_NEED)
 
 
 def get_process_sheet_priorities(sheets, item_rows, qty_maps, so_lines) -> Tuple[Dict[str, int], Set[str]]:
@@ -81,7 +110,7 @@ class ItemQueue:
 
     def lots(self, sheets):
         """(sheet, qty) in queue order: WIP of submitted sheets, left over WIP, planned, Draft."""
-        sheets = sorted(sheets, key=lambda sheet: sheet.creation)
+        sheets = sorted(sheets, key=lambda sheet: str(sheet.creation))
         submitted = [sheet for sheet in sheets if sheet.docstatus == 1]
         wip, lots = flt(self.qd.wip_qty), []
         for sheet in submitted:

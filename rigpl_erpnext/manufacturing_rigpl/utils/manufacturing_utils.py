@@ -48,67 +48,6 @@ def get_items_from_process_sheet_for_job_card(document, table_name, pro_sheet=No
         )
 
 
-def get_priority_for_stock_prd(it_name, qty_dict, qty_before_process=0):
-    # This would give priority from 20 and above for a factor. Factor to be like for SO only
-    # factor = calc_rol * vr / qty
-    factor = 0
-    resd_prd = qty_dict["reserved_for_prd"]
-    # The ROL already holds the demand of the lead time, so the lead time is not used again
-    rol_vr_lead_factor = qty_dict["re_order_level"] * (qty_dict["valuation_rate"] + 1)
-    bal_fin = qty_dict["finished_qty"] - qty_dict["on_so"]
-    bal_aft_prd = bal_fin - resd_prd + qty_before_process
-    if bal_fin < 0:
-        bal_fin = 0
-    if bal_aft_prd < 0:
-        bal_aft_prd = 0
-    if resd_prd == 0:
-        factor = rol_vr_lead_factor / (bal_fin + 1)
-    else:
-        factor = rol_vr_lead_factor / (bal_aft_prd + 1)
-    if resd_prd == 0:
-        if factor > 1000000:
-            return 30
-        elif factor > 500000:
-            return 31
-        elif factor > 250000:
-            return 32
-        elif factor > 150000:
-            return 33
-        elif factor > 100000:
-            return 34
-        elif factor > 50000:
-            return 35
-        elif factor > 25000:
-            return 36
-        elif factor > 10000:
-            return 37
-        elif factor > 5000:
-            return 38
-        else:
-            return 39
-    else:
-        if factor > 1000000:
-            return 20
-        elif factor > 500000:
-            return 21
-        elif factor > 250000:
-            return 22
-        elif factor > 150000:
-            return 23
-        elif factor > 100000:
-            return 24
-        elif factor > 50000:
-            return 25
-        elif factor > 25000:
-            return 26
-        elif factor > 10000:
-            return 27
-        elif factor > 5000:
-            return 28
-        else:
-            return 29
-
-
 def get_qty_to_manufacture(it_doc, qty_dict=None):
     """
     Returns the get_reorder_plan of an item: min_qty, order_qty (suggested) and max_qty to

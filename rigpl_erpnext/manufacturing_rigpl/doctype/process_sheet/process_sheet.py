@@ -8,7 +8,7 @@ from frappe.query_builder.functions import Sum
 from frappe.utils import cint, flt, nowdate
 
 from ....utils.item_attribute_utils import get_size_sort_keys
-from ....utils.sales_utils import get_priority_for_so
+from ....utils.priority_utils import get_sheet_priority
 from ....utils.stock_utils import get_quantities_for_item, get_stock_ages
 from ...utils.job_card_utils import delete_job_card
 from ...utils.manufacturing_utils import (
@@ -21,7 +21,6 @@ from ...utils.manufacturing_utils import (
     get_best_rm_bypass,
     get_free_qty_map,
     get_fg_attribute_rows,
-    get_priority_for_stock_prd,
     get_qty_to_manufacture,
     get_rm_check_settings,
     get_rm_rule_errors,
@@ -133,7 +132,7 @@ class ProcessSheet(Document):
 
     def validate(self):
         itd = frappe.get_doc("Item", self.production_item)
-        update_priority_psd(self, itd)
+        self.priority = get_sheet_priority(self)
         # Priority and Auto Quantity
         self.update_ps_status()
         self.validate_other_psheet(itd)
@@ -697,68 +696,3 @@ class ProcessSheet(Document):
             rm_dict["description"] = d.description
             rm_item_dict.append(rm_dict.copy())
         return rm_item_dict
-
-
-def return_priority_psd(psd, itd, qty_dict=None, so_lines=None):
-    """
-    Returns the priority of the Process Sheet. Pass `qty_dict` (get_quantities_for_items) and
-    `so_lines` (the item's rows of get_open_so_lines) when checking many sheets.
-    """
-    if itd.made_to_order == 1:
-        priority = get_priority_for_so(
-            it_name=itd.name,
-            prd_qty=psd.quantity,
-            short_qty=psd.quantity,
-            so_detail=psd.sales_order_item,
-            so_lines=so_lines,
-        )
-    else:
-        if qty_dict is None:
-            qty_dict = get_quantities_for_item(itd)
-        prd_qty = psd.quantity
-        soqty, poqty, _pqty = (
-            qty_dict["on_so"],
-            qty_dict["on_po"],
-            qty_dict["planned_qty"],
-        )
-        fqty, _res_prd_qty, wipqty = (
-            qty_dict["finished_qty"],
-            qty_dict["reserved_for_prd"],
-            qty_dict["wip_qty"],
-        )
-        dead_qty = qty_dict["dead_qty"]
-        if soqty > 0:
-            if soqty > fqty + dead_qty:
-                # SO Qty is Greater than Finished Stock
-                shortage = soqty - fqty - dead_qty
-                if shortage > wipqty + poqty:
-                    # Shortage of Material is More than WIP Qty
-                    shortage -= wipqty + poqty
-                    priority = get_priority_for_so(
-                        it_name=itd.name, prd_qty=prd_qty, short_qty=shortage, so_lines=so_lines
-                    )
-                else:
-                    # Shortage is Less than Items in Production now get shortage for the Job Card First
-                    priority = get_priority_for_stock_prd(
-                        it_name=itd.name, qty_dict=qty_dict
-                    )
-            else:
-                # Qty in Production is for Stock Only
-                priority = get_priority_for_stock_prd(
-                    it_name=itd.name, qty_dict=qty_dict
-                )
-        else:
-            # No Order for Item, For Stock Production Priority
-            priority = get_priority_for_stock_prd(it_name=itd.name, qty_dict=qty_dict)
-    return priority
-
-
-def update_priority_psd(psd, itd, backend=0):
-    priority = return_priority_psd(psd, itd)
-    old_priority = psd.priority
-    if old_priority != priority:
-        if backend == 1:
-            print(f"Updated Priority for {psd.name} from {old_priority} to {priority}")
-            frappe.db.set_value("Process Sheet", psd.name, "priority", priority)
-        else:
-            psd.priority = priority
