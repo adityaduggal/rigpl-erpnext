@@ -1,13 +1,20 @@
 # Copyright (c) 2013, Rohit Industries Ltd. and contributors
 # For license information, please see license.txt
 
-from __future__ import unicode_literals
+
 import frappe
 from frappe.query_builder.functions import IfNull
 from frappe.utils import cint, flt, nowdate
+
 from ....utils.item_attribute_utils import attribute_filters, get_attribute_map, get_item_sort_keys
-from ....utils.priority_utils import NO_NEED, SO_RANGE, get_draft_qty, get_priority_settings, get_report_levels
-from ....utils.report_utils import blank_zeros
+from ....utils.priority_utils import (
+    LAST_URGENT,
+    LEVEL_NAMES,
+    LEVEL_WIDTH,
+    get_priority_settings,
+    get_report_levels,
+)
+from ....utils.report_utils import blank_zeros, explainer_html
 from ....utils.stock_utils import get_quantities_for_items, get_stock_position, get_wh_wise_qty_for_items
 from ....utils.warehouse_utils import get_listed_warehouses
 
@@ -21,6 +28,56 @@ TEXT_COLUMNS = [
 NUMERIC_COLUMNS = ["d1", "w1", "l1", "d2", "l2"]
 NUMERIC_ATTS = ["d1_mm", "w1_mm", "l1_mm", "d2_mm", "l2_mm"]
 ZN_ATT = "Number of Flutes Zn"
+
+
+@frappe.whitelist()
+def get_explainer():
+    """
+    Returns the explainer below the report (#330): the columns, and the settings that change them.
+    The level limits and the ages are the live RIGPL Settings.
+    """
+    settings = get_priority_settings()
+    limits = ", ".join("%s: below %g x ROL (priority %s-%s)" % (name, share, first, first + LEVEL_WIDTH - 1)
+        for name, (first, share) in zip(LEVEL_NAMES, settings.limits))
+    columns = [
+        ("Make or Buy", "What to make or buy now. The position is the stock, the WIP, the submitted Process Sheets, "
+            "the open Purchase Orders and the indents, less the open Sales Orders and the qty reserved for production. "
+            "A Draft Process Sheet is not in PLAN and does not count. Below 0 the level is 1 Order for SO (an open "
+            "Sales Order) or 1 For Production (another Process Sheet needs the item). Above 0 the level is set by the "
+            "ROL: %s. Then 6 Plan, 7 OK (up to ROL + ROQ) and 8 Over Stocked. The qty is the qty to make or buy." % limits),
+        ("Make Pri", "The priority number of the Make or Buy level. A low number is more urgent. 1-20 is a Sales "
+            "Order, 21-40 is for production, 41-60 is below the ROL. A Sales Order older than %s days ranks "
+            "inside 1-%s. A blank level has no priority." % (settings.age_days, settings.age_cap)),
+        ("Push", "What to finish or chase. It uses only the ready stock (finished stock, and for a Raw Material item "
+            "the Raw Material stock), without the WIP and the open orders. It shows only when the level is urgent "
+            "(priority %s or lower) and there is open supply to finish: the WIP, the planned qty, the open "
+            "Purchase Orders, the indents, and for other than Raw Material items the Raw Material stock. Its qty "
+            "is not more than that supply." % LAST_URGENT),
+        ("Push Pri", "The priority number of the Push level, in the same ranges as Make Pri."),
+        ("Row color", "The row has the color of Make Pri: red 1-20, purple 21-40, yellow 41-60, deep to light. "
+            "The Push cell has the color of Push Pri. With no color the level is 6 Plan or less urgent."),
+        ("Total", "The stock position: the stock and the open orders, less the Sales Orders and the qty reserved for production."),
+        ("RO, SO, PO, PL, PRD_RES", "The ROL, the open Sales Order qty, the open Purchase Order qty (and the "
+            "stock at a subcontractor), the planned qty of the submitted Process Sheets, and the qty reserved for production."),
+        ("Warehouse columns", "The actual qty in each listed warehouse, by its short code."),
+        ("JW, Pur, Sale", "1 when the item is a job work, purchase or sales item."),
+        ("Rows on load", "With no Base Material filter the report shows only the items whose open Sales Order qty is more "
+            "than their supply: the stock, the WIP and the submitted Process Sheets, Purchase Orders and indents. "
+            "These items need a Process Sheet or a Purchase Order now. A Draft is not supply. "
+            "With a Base Material it shows all the items of that material, these items first."),
+    ]
+    managers = [
+        ("Filters", "Base Material and Quality list all the items of that material. The other filters (Is RM, "
+            "Series, Special Treatment, Tool Type, Item Code) narrow the list."),
+        ("Level limits", "RIGPL Settings > Priority Settings > Priority Level Limits: the first priority and the "
+            "share of the ROL of each level 2 to 5. Now: %s." % limits),
+        ("Sales Order age", "RIGPL Settings > Priority Settings > SO Priority Age Days (now %s) and SO Priority Age "
+            "Cap (now %s): an older Sales Order ranks inside 1 to the cap." % (settings.age_days, settings.age_cap)),
+        ("ROL and ROQ", "On the Item (Reorder Levels). The quarterly job sets them. Check one in the report "
+            "Calculate ROL. The guide Lead Time and ROL Help explains each step."),
+        ("More", "The guide docs/user/reorder_level.md, section Priority levels, has the full rules."),
+    ]
+    return explainer_html(columns, managers)
 
 
 def execute(filters=None):
@@ -61,7 +118,9 @@ def get_columns(wh_dict):
 
 def get_items(filters, wh_dict):
     """
-    Returns the rows with the 1 Order for SO rows first. Without a Base Material it returns only those.
+    Returns the rows of the on-load items first. Without a Base Material it returns only those. An
+    item is on-load when its open Sales Order qty is more than its supply: stock, WIP and the submitted
+    Process Sheets, Purchase Orders and indents (manual-ai-instructions.md). A Draft is not supply.
     """
     ordered, others = [], []
     bm = filters.get("bm")
@@ -74,7 +133,6 @@ def get_items(filters, wh_dict):
     # No made_to_order in the rows: a made to order item shows its Bin quantities too
     qty_by_item = get_quantities_for_items(items)
     qty_dicts = get_wh_wise_qty_for_items(names, non_zero=True)
-    draft_qty = get_draft_qty(names)
     settings = get_priority_settings()
     sort_keys = get_item_sort_keys(names)
     items.sort(key=lambda d: sort_keys[d.name])
@@ -100,7 +158,7 @@ def get_items(filters, wh_dict):
                 d["prd"] += flt(q.prd)
                 d["plan"] += flt(q.plan)
                 d[q.scode] = flt(q.actual)
-        levels = get_report_levels(qd, is_rm=d.is_rm == "Yes", draft_qty=draft_qty.get(d.name), settings=settings)
+        levels = get_report_levels(qd, is_rm=d.is_rm == "Yes", settings=settings)
         d["total"] = get_stock_position(qd)
         row = [d.name, d.is_rm, d.brand, d.series, d.qual, d.spl, d.tt, d.d1, d.w1, d.l1, d.d2, d.l2, d.zn,
             levels.make, levels.make_priority, levels.push, levels.push_priority, d.total if d.get("total", 0) > 0 else None,
@@ -115,9 +173,14 @@ def get_items(filters, wh_dict):
             if wh.rig_listing_serial >= 10:
                 row += [d.get(wh.rig_short_code, 0) if d.get(wh.rig_short_code, 0) > 0 else None]
         row += [d.jw if d.jw > 0 else None, d.pur if d.pur > 0 else None, d.sale if d.sale > 0 else None]
-        # A blank level has no priority
-        (ordered if (levels.make_priority or NO_NEED) <= SO_RANGE[1] else others).append(blank_zeros(row))
+        # The position is the supply less the Sales Orders and the qty reserved for production
+        (ordered if is_short_for_so(qd) else others).append(blank_zeros(row))
     return ordered + others if bm else ordered
+
+
+def is_short_for_so(qd):
+    """The open Sales Order qty is more than the supply: stock, WIP, submitted sheets, PO and indents"""
+    return flt(qd.on_so) > 0 and get_stock_position(qd) + flt(qd.reserved_for_prd) < 0
 
 
 def get_item_list(filters):

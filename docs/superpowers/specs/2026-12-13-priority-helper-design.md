@@ -90,7 +90,7 @@ The cron deletes a Draft Process Sheet (never a submitted one) when:
 ### Reports
 
 - Items For Production and Raw Material Needed use the same 2 columns:
-  - Make/Buy: future position (stock, WIP, Process Sheets including Draft, PO, indent). This is the DDMRP planning priority. Only this column asks to make or buy more.
+  - Make/Buy: future position (stock, WIP, submitted Process Sheets (Drafts do not count, #329), PO, indent). This is the DDMRP planning priority. Only this column asks to make or buy more.
   - Push: ready stock only. It shows only when open WIP, Process Sheets or PO exist, and its qty is not more than that open qty. This is the DDMRP execution priority: finish the WIP or chase the PO.
 - Pending Purchase Orders: the same level text from ready stock.
 - Process Sheet Analysis, Production and Planning, Pending Orders: they show the stored priority. The shared formatter gives the shade.

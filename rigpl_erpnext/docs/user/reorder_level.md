@@ -282,7 +282,7 @@ One helper (`rigpl_erpnext/utils/priority_utils.py`, #323) gives the level of an
 | (blank) | no ROL and no order | 91 | white |
 | `Dead Stock` | the item has dead stock | 91 | white |
 
-The limits of levels 2 to 5 are in **RIGPL Settings > Priority Settings > Priority Level Limits**.
+The limits of levels 2 to 5 are in **RIGPL Settings > Priority Settings > Priority Level Limits**. The shades come from the same helper (`get_priority_color`, #331), so every report uses the same colors.
 
 #### Process Sheets and Job Cards
 
@@ -308,12 +308,12 @@ Example: an item has a Sales Order of 6, no stock, a ROL of 42 and a ROQ of 40. 
 
 **Items For Production** and **Raw Material Needed** show 2 levels for each item:
 
-- **Make or Buy** uses the position with the Draft Process Sheets. Only this column asks to make or buy more. Its qty is the suggested quantity.
+- **Make or Buy** uses the position with the submitted Process Sheets. A Draft Process Sheet is not in PLAN and does not count. Only this column asks to make or buy more. Its qty is the suggested quantity.
 - **Push** uses only the ready stock: finished and dead stock, and raw material stock for a Raw Material item. It shows only for levels 1 to 5, when open WIP, Process Sheets, PO or indents exist. Its qty is not more than that open supply: finish the WIP or chase the PO.
 
 **Pending Purchase Orders**: the urgency is the level of the ready stock, without the open orders, so it says which PO to chase. Min Qty brings the stock up to the ROL.
 
-Only levels with priority 1 to 60 get a shade. Other rows stay white.
+Only levels with priority 1 to 60 get a shade. Other rows stay white. In **Items For Production** the whole row has the shade of Make Pri and the Push cell has the shade of Push Pri. Below the data the report has a collapsible explanation of each column and of the settings that change it.
 
 #### Industry standard (DDMRP)
 

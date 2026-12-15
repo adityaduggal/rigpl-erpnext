@@ -33,23 +33,11 @@ rigpl_erpnext.report.fill_cell = function (html, color) {
         background-color: ${color}">${html || "&nbsp;"}</div>`;
 };
 
-// [first, last, hue] of the urgent priorities (#323): red for Sales Orders, purple for
-// production, yellow for stock below the ROL. Priorities above 60 stay white.
-rigpl_erpnext.report.PRIORITY_BANDS = [
-    [1, 20, 0],
-    [21, 40, 280],
-    [41, 60, 50],
-];
-
-// The first priority of a band is the darkest. Returns undefined outside the bands
+// The shade of a priority comes from the priority helper (utils/priority_utils.py,
+// get_priority_color) through the boot session (#331). Returns undefined for a priority that is
+// not urgent
 rigpl_erpnext.report.priority_color = function (priority) {
-    const value = cint(priority);
-    const band = rigpl_erpnext.report.PRIORITY_BANDS.find(
-        ([first, last]) => value >= first && value <= last
-    );
-    if (!band) return;
-    const [first, last, hue] = band;
-    return `hsl(${hue}, 90%, ${Math.round(68 + (24 * (value - first)) / (last - first))}%)`;
+    return (frappe.boot.rigpl_priority_colors || {})[cint(priority)];
 };
 
 // A report formatter with colour: blank_zero_formatter, then the cell is filled with the colour
@@ -78,4 +66,30 @@ rigpl_erpnext.report.level_formatter = function (priority_of) {
             priority_of[column.fieldname] &&
             rigpl_erpnext.report.priority_color(data[priority_of[column.fieldname]])
     );
+};
+
+// IFP style (#329): the whole row takes the shade of its row priority, for example "make_pri".
+// A column with its own priority, for example {push: "push_pri"}, takes the shade of that priority
+// and, when it is not urgent or blank, the shade of the row.
+rigpl_erpnext.report.row_level_formatter = function (row_priority, priority_of) {
+    return rigpl_erpnext.report.color_formatter((data, column) => {
+        const own = column && priority_of[column.fieldname];
+        return (
+            (own && rigpl_erpnext.report.priority_color(data[own])) ||
+            rigpl_erpnext.report.priority_color(data[row_priority])
+        );
+    });
+};
+
+// Shows the explainer of a report below its data (#330): `method` is a whitelisted method that
+// returns the HTML. Call it from after_datatable_render of the report.
+rigpl_erpnext.report.show_explainer = function (method) {
+    const main = frappe.query_report.page.main;
+    frappe.call({
+        method: method,
+        callback: function (r) {
+            main.find(".rigpl-explainer").remove();
+            $('<div class="rigpl-explainer mt-4">').html(r.message).appendTo(main);
+        },
+    });
 };

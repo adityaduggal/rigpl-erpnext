@@ -17,6 +17,7 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import frappe
+from frappe.utils import escape_html
 from frappe.utils.nestedset import get_descendants_of
 
 
@@ -61,3 +62,18 @@ def permitted_names(doctype: str, filters: Optional[Dict] = None) -> Set[str]:
     """Names of `doctype` that the session user can read, with User Permissions applied. Use it to
     limit the rows of a raw `frappe.qb` or `frappe.db.sql` read in a report."""
     return set(frappe.get_list(doctype, filters=filters or {}, pluck="name", limit_page_length=0))
+
+
+def explainer_html(columns: Sequence[tuple[str, str]], managers: Sequence[tuple[str, str]]) -> str:
+    """
+    Returns the explainer of a report (#330): 2 collapsed sections, "What each column means" from
+    `columns` and "For managers: how to change it" from `managers`. Both are (name, text) pairs.
+    """
+
+    def section(title, rows):
+        body = "".join(f"<tr><td><b>{escape_html(name)}</b></td><td>{escape_html(text)}</td></tr>"
+            for name, text in rows)
+        return (f"<details class='mb-2'><summary><b>{escape_html(title)}</b></summary>"
+            f"<table class='table table-bordered table-sm mt-2'>{body}</table></details>")
+
+    return section("What each column means", columns) + section("For managers: how to change it", managers)

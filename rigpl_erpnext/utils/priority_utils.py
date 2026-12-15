@@ -4,14 +4,12 @@
 One priority for Process Sheets, Job Cards and the stock reports (#323). The levels and the
 numbers are in docs/superpowers/specs/2026-12-13-priority-helper-design.md.
 """
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 import frappe
-from frappe.query_builder.functions import Sum
 from frappe.utils import cint, flt, getdate, now_datetime, nowdate
 
 from ..manufacturing_rigpl.utils.batch_qty_utils import get_item_rows
-from .item_attribute_utils import chunks
 from .sales_utils import get_open_so_lines
 from .stock_utils import get_quantities_for_items, get_reorder_plan, parse_class_values
 
@@ -21,6 +19,9 @@ LEVEL_WIDTH = 5
 PLAN, OK, OVER, NO_NEED, NO_SO = 70, 80, 85, 91, 999
 # Priorities up to this one are urgent: the reports shade them and show Push
 LAST_URGENT = 60
+# (first, last, hue) of the shades: red for Sales Orders, purple for production, yellow for stock
+# below the ROL. Every report takes its colors from get_priority_color (#331)
+PRIORITY_BANDS = ((*SO_RANGE, 0), (*PRODUCTION_RANGE, 280), (PRODUCTION_RANGE[1] + 1, LAST_URGENT, 50))
 DEFAULT_LIMITS = "41:0.25, 46:0.5, 51:0.75, 56:1"
 DEFAULT_AGE_DAYS, DEFAULT_AGE_CAP = 30, 6
 # The names of the levels below the ROL, in the order of the limits of RIGPL Settings
@@ -56,10 +57,11 @@ def get_sheet_priority(doc) -> int:
     return priorities.get(doc.name, NO_NEED)
 
 
-def get_report_levels(qty_dict, is_rm=False, draft_qty=0, settings=None) -> frappe._dict:
+def get_report_levels(qty_dict, is_rm=False, settings=None) -> frappe._dict:
     """
     Returns the Make/Buy and Push levels of a stock item for the reports, with priority and qty.
-    Make/Buy: the future position (stock, WIP, Process Sheets with Drafts, PO, indent). Only Make/Buy
+    Make/Buy: the future position (stock, WIP, submitted Process Sheets, PO, indent). A Draft
+    Process Sheet is not in PLAN and does not count. Only Make/Buy
     asks to make or buy more. Push: the ready stock, only for an urgent level with open supply to
     finish or chase, and its qty is not more than that supply. A Raw Material item counts its Raw
     Material stock as ready, other items as WIP.
@@ -71,11 +73,10 @@ def get_report_levels(qty_dict, is_rm=False, draft_qty=0, settings=None) -> frap
     rol = max(flt(qty_dict.get("re_order_level")), 0)
     roq = (flt(qty_dict.get("re_order_qty")) or rol) if rol else 0
     has_so = flt(qty_dict.get("on_so")) > 0
-    future = frappe._dict(qty_dict, planned_qty=flt(qty_dict.get("planned_qty")) + flt(draft_qty))
-    plan = get_reorder_plan(future)
+    plan = get_reorder_plan(qty_dict)
     make = stock_level(plan.position, rol, roq, settings.limits, has_so)
     ready = get_reorder_plan(qty_dict, fields=("finished_qty", "dead_qty") + (("raw_material_qty",) if is_rm else ()))
-    open_qty = sum(flt(future.get(field)) for field in ("wip_qty", "planned_qty", "on_po", "on_indent")) \
+    open_qty = sum(flt(qty_dict.get(field)) for field in ("wip_qty", "planned_qty", "on_po", "on_indent")) \
         + (0 if is_rm else flt(qty_dict.get("raw_material_qty")))
     push = stock_level(ready.position, rol, roq, settings.limits, has_so)
     push_qty = min(open_qty, ready.max_qty)
@@ -86,20 +87,6 @@ def get_report_levels(qty_dict, is_rm=False, draft_qty=0, settings=None) -> frap
     return frappe._dict(make=level_text(make.text, plan.order_qty), make_priority=make.first if make.text else None,
         push=level_text(push.text, push_qty), push_priority=push.first,
         ready_level=ready_level.text, ready_min_qty=ready.min_qty, ready_position=ready.position)
-
-
-def get_draft_qty(items) -> Dict[str, float]:
-    """{item: qty of its Draft Process Sheets}. Planned qty counts only submitted sheets."""
-    ps = frappe.qb.DocType("Process Sheet")
-    result = {}
-    for chunk in chunks(items):
-        rows = (
-            frappe.qb.from_(ps).select(ps.production_item, Sum(ps.quantity).as_("qty"))
-            .where((ps.docstatus == 0) & ps.production_item.isin(chunk))
-            .groupby(ps.production_item).run(as_dict=True)
-        )
-        result.update({row.production_item: flt(row.qty) for row in rows})
-    return result
 
 
 def get_process_sheet_priorities(sheets, item_rows, qty_maps, so_lines) -> Tuple[Dict[str, int], Set[str]]:
@@ -252,6 +239,23 @@ def rank(grades, settings) -> Dict[str, int]:
             priority = span[0] + index * (span[1] - span[0] + 1) // len(members) if span[1] else span[0]
             priorities[grade.name] = min(priority, priorities.get(grade.name, priority))
     return priorities
+
+
+def get_priority_color(priority) -> Optional[str]:
+    """
+    Returns the shade (an hsl text) of a priority for the reports, None for a priority that is not
+    urgent. The first priority of a band is the deepest.
+    """
+    value = cint(priority)
+    for first, last, hue in PRIORITY_BANDS:
+        if first <= value <= last:
+            return "hsl(%s, 90%%, %s%%)" % (hue, round(68 + 24 * (value - first) / (last - first)))
+    return None
+
+
+def boot_priority_colors(bootinfo):
+    """boot_session hook: the desk gets the shades of all urgent priorities, for report_formatter.js"""
+    bootinfo.rigpl_priority_colors = {value: get_priority_color(value) for value in range(1, LAST_URGENT + 1)}
 
 
 def get_priority_settings() -> frappe._dict:
