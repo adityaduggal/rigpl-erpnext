@@ -105,3 +105,23 @@ class TestRank(unittest.TestCase):
     def test_sheet_with_two_lots_gets_its_best_number(self):
         grades = [pu.ranked("A", (41, 45), 10), pu.fixed("A", pu.PLAN)]
         self.assertEqual(pu.rank(grades, SETTINGS), {"A": 41})
+
+
+class TestPriorityColor(unittest.TestCase):
+    def test_urgent_priorities_have_a_shade_and_the_others_none(self):
+        for priority in (1, 20, 21, 40, 41, 60):
+            self.assertTrue(pu.get_priority_color(priority).startswith("hsl("))
+        for priority in (0, 61, 70, pu.NO_NEED, None):
+            self.assertIsNone(pu.get_priority_color(priority))
+
+    def test_first_number_of_a_band_is_deeper_and_the_hues_differ(self):
+        self.assertEqual(pu.get_priority_color(1), "hsl(0, 90%, 68%)")
+        self.assertEqual(pu.get_priority_color(20), "hsl(0, 90%, 92%)")
+        self.assertEqual(pu.get_priority_color(21), "hsl(280, 90%, 68%)")
+        self.assertEqual(pu.get_priority_color(41), "hsl(50, 90%, 68%)")
+
+    def test_boot_has_the_shade_of_each_urgent_priority(self):
+        bootinfo = frappe._dict()
+        pu.boot_priority_colors(bootinfo)
+        self.assertEqual(sorted(bootinfo.rigpl_priority_colors), list(range(1, pu.LAST_URGENT + 1)))
+        self.assertEqual(bootinfo.rigpl_priority_colors[21], pu.get_priority_color(21))

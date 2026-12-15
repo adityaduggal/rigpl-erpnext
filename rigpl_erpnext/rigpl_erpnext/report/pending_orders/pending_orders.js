@@ -1,3 +1,4 @@
+/* global rigpl_erpnext */
 frappe.query_reports["Pending Orders"] = {
 	"filters": [
 		{
@@ -38,5 +39,5 @@ frappe.query_reports["Pending Orders"] = {
 			"default": frappe.datetime.get_today()
 		}
 	],
-	"formatter": rigpl_erpnext.report.blank_zero_formatter
+	"formatter": rigpl_erpnext.report.level_formatter({priority: "priority"})
 }

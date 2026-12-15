@@ -4,7 +4,7 @@
 One priority for Process Sheets, Job Cards and the stock reports (#323). The levels and the
 numbers are in docs/superpowers/specs/2026-12-13-priority-helper-design.md.
 """
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 import frappe
 from frappe.query_builder.functions import Sum
@@ -21,6 +21,9 @@ LEVEL_WIDTH = 5
 PLAN, OK, OVER, NO_NEED, NO_SO = 70, 80, 85, 91, 999
 # Priorities up to this one are urgent: the reports shade them and show Push
 LAST_URGENT = 60
+# (first, last, hue) of the shades: red for Sales Orders, purple for production, yellow for stock
+# below the ROL. Every report takes its colors from get_priority_color (#331)
+PRIORITY_BANDS = ((*SO_RANGE, 0), (*PRODUCTION_RANGE, 280), (PRODUCTION_RANGE[1] + 1, LAST_URGENT, 50))
 DEFAULT_LIMITS = "41:0.25, 46:0.5, 51:0.75, 56:1"
 DEFAULT_AGE_DAYS, DEFAULT_AGE_CAP = 30, 6
 # The names of the levels below the ROL, in the order of the limits of RIGPL Settings
@@ -252,6 +255,23 @@ def rank(grades, settings) -> Dict[str, int]:
             priority = span[0] + index * (span[1] - span[0] + 1) // len(members) if span[1] else span[0]
             priorities[grade.name] = min(priority, priorities.get(grade.name, priority))
     return priorities
+
+
+def get_priority_color(priority) -> Optional[str]:
+    """
+    Returns the shade (an hsl text) of a priority for the reports, None for a priority that is not
+    urgent. The first priority of a band is the deepest.
+    """
+    value = cint(priority)
+    for first, last, hue in PRIORITY_BANDS:
+        if first <= value <= last:
+            return "hsl(%s, 90%%, %s%%)" % (hue, round(68 + 24 * (value - first) / (last - first)))
+    return None
+
+
+def boot_priority_colors(bootinfo):
+    """boot_session hook: the desk gets the shades of all urgent priorities, for report_formatter.js"""
+    bootinfo.rigpl_priority_colors = {value: get_priority_color(value) for value in range(1, LAST_URGENT + 1)}
 
 
 def get_priority_settings() -> frappe._dict:

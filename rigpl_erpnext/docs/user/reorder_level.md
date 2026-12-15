@@ -282,7 +282,7 @@ One helper (`rigpl_erpnext/utils/priority_utils.py`, #323) gives the level of an
 | (blank) | no ROL and no order | 91 | white |
 | `Dead Stock` | the item has dead stock | 91 | white |
 
-The limits of levels 2 to 5 are in **RIGPL Settings > Priority Settings > Priority Level Limits**.
+The limits of levels 2 to 5 are in **RIGPL Settings > Priority Settings > Priority Level Limits**. The shades come from the same helper (`get_priority_color`, #331), so every report uses the same colors.
 
 #### Process Sheets and Job Cards
 

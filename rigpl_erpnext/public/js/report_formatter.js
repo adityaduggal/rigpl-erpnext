@@ -33,23 +33,11 @@ rigpl_erpnext.report.fill_cell = function (html, color) {
         background-color: ${color}">${html || "&nbsp;"}</div>`;
 };
 
-// [first, last, hue] of the urgent priorities (#323): red for Sales Orders, purple for
-// production, yellow for stock below the ROL. Priorities above 60 stay white.
-rigpl_erpnext.report.PRIORITY_BANDS = [
-    [1, 20, 0],
-    [21, 40, 280],
-    [41, 60, 50],
-];
-
-// The first priority of a band is the darkest. Returns undefined outside the bands
+// The shade of a priority comes from the priority helper (utils/priority_utils.py,
+// get_priority_color) through the boot session (#331). Returns undefined for a priority that is
+// not urgent
 rigpl_erpnext.report.priority_color = function (priority) {
-    const value = cint(priority);
-    const band = rigpl_erpnext.report.PRIORITY_BANDS.find(
-        ([first, last]) => value >= first && value <= last
-    );
-    if (!band) return;
-    const [first, last, hue] = band;
-    return `hsl(${hue}, 90%, ${Math.round(68 + (24 * (value - first)) / (last - first))}%)`;
+    return (frappe.boot.rigpl_priority_colors || {})[cint(priority)];
 };
 
 // A report formatter with colour: blank_zero_formatter, then the cell is filled with the colour

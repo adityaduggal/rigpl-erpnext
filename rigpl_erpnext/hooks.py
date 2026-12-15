@@ -46,6 +46,9 @@ app_include_js = [
     "/assets/rigpl_erpnext/js/breadcrumbs.js",
 ]
 
+# the desk gets the priority shades of the priority helper (#331)
+boot_session = "rigpl_erpnext.utils.priority_utils.boot_priority_colors"
+
 # include js, css files in header of web template
 # web_include_css = "/assets/rigpl_erpnext/css/rigpl_erpnext.css"
 # web_include_js = "/assets/rigpl_erpnext/js/rigpl_erpnext.js"
