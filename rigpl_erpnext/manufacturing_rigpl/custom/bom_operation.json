@@ -2246,7 +2246,7 @@
    "creation": "2026-11-01 16:00:00.000000",
    "default": null,
    "depends_on": "eval:doc.parenttype==\"BOM Template RIGPL\"",
-   "description": "The scrap that this operation makes. The Job Card estimates it and its Stock Entry receives it.",
+   "description": "The scrap that this operation makes, from item group Scrap. With a Scrap Qty Formula, the Job Card estimates it and its Stock Entry receives it.",
    "docstatus": 0,
    "dt": "BOM Operation",
    "fetch_from": null,

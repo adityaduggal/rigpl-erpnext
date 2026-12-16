@@ -143,7 +143,9 @@ Use it when the RM value depends on the FG value, and it is not the same value. 
   - Example: Coating, Special Treatment, **Not In**, None. An FG with Special Treatment = None gets no Coating operation.
   - The operation that consumes the RM and the final operation cannot have a condition.
   - With no condition, the operation is always used.
-- **Scrap** (open the operation row): the scrap that the operation makes, as an estimate. Set **Scrap Item**, **Scrap Qty Formula** and **Scrap Warehouse** (all 3, or none).
+- **Scrap** (open the operation row): the scrap that the operation makes. Set the **Scrap Item** on each operation that makes scrap. The Scrap Item must be in the item group Scrap.
+  - The **Scrap Qty Formula** is optional. A formula needs a **Scrap Warehouse**. With no formula, the Job Card does not estimate the scrap.
+  - Scrap Items: Carbide: ROD Cutting > Carbide Solid Scrap; CNC Grinding, Round FG, Round FG CYL, Blank Prep CNC Grinding, Finished Grinding > Carbide Sludge Scrap. HSS: Bandsaw Cutting, HSSG Cutting > HSS Solid Scrap; Rough Grinding, Finished Grinding, Round FG, Round RG > HSS Grinding Dust Scrap.
   - Example: ROD Cutting makes Carbide Solid Scrap; CNC Grinding makes Carbide Sludge Scrap; Marking makes no scrap (leave it empty).
   - 1 scrap item for each operation. A small scrap that is not worth tracking (for example the sludge of ROD Cutting) is left out.
   - The formula gives the scrap qty in the stock UOM of the scrap item (usually Kg). It can use `qty` (completed + rejected), `rm_qty` (RM used), `wip_qty`, `fg_`, `rm_`, `wip_` attributes and the renamed fields, for example `rm_oal`.
