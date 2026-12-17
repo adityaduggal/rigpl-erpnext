@@ -284,6 +284,36 @@ The Re Order Qty (ROQ) of an item is its demand of this number of months. A miss
 
 **Example**: an A item with a demand of 974 a month gets the ROQ 1,000. With `A:2`, it gets 2,000.
 
+## Priority Settings
+
+These settings set the priority of Process Sheets and Job Cards (#323). A low number is more urgent. The levels and their colors are in the Re Order Level guide > Priority levels.
+
+### Priority Level Limits
+
+**Default** `41:0.25, 46:0.5, 51:0.75, 56:1`. Pairs of `priority:share`.
+
+A Process Sheet whose stock position is below share x ROL gets this first priority. The next 4 numbers go by value, so the most valuable sheet in the level is first.
+
+**Effect**: a higher share puts more items in an urgent level.
+
+**Example**: with the default, an item below 0.25 x ROL gets a priority from 41 to 45 (`2 Critical`). An item below 0.5 x ROL gets 46 to 50 (`3 Urgent`).
+
+### SO Priority Age Days
+
+**Default** `30`.
+
+Sales Orders older than this number of days rank by value from 1 to the SO Priority Age Cap. Newer Sales Orders rank from 1 to 20.
+
+**Effect**: a lower number moves old orders up sooner.
+
+### SO Priority Age Cap
+
+**Default** `6`. **Range** 1 to 20.
+
+The lowest priority that an old Sales Order can get (see SO Priority Age Days).
+
+**Example**: with the default, a Sales Order older than 30 days always gets a priority from 1 to 6, even when its value is small.
+
 ## Customer Rating Settings
 
 ### Years to Consider
