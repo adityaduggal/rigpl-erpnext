@@ -11,6 +11,7 @@ from frappe.utils import add_years, flt, get_first_day, getdate, nowdate, strip_
 from rigpl_erpnext.manufacturing_rigpl.utils.rm_cost_utils import (
 	add_usage,
 	get_fg_attribute_values,
+	get_fg_shares,
 	get_item_weights,
 	get_manual_rm_costs,
 	get_rm_costs,
@@ -22,7 +23,7 @@ from rigpl_erpnext.utils.report_utils import blank_zeros, explainer_html, permit
 from rigpl_erpnext.utils.stock_utils import get_reorder_levels
 
 DEFAULT_GROUP_BY = ["Base Material", "Tool Type"]
-PERIOD_FIELDS = ("pieces", "rm_qty", "rm_cost")
+PERIOD_FIELDS = ("pieces", "rm_qty", "rm_cost", "wip_cost")
 QUALITY = "Quality"
 # Item Wise attribute columns: (label, attribute, is a number)
 ITEM_ATTRIBUTES = (
@@ -48,7 +49,7 @@ def get_explainer():
 		),
 		(
 			"How it works",
-			"It takes the submitted Job Cards of the raw material operations in each period and adds the FIFO cost of the raw material in their Stock Entries. Where a Job Card bypasses the RM Qty Check, it also adds the manual Material Issue and Repack entries that name the Job Card in their remarks. Pieces are completed plus rejected qty.",
+			"It takes the submitted Job Cards of the raw material operations in each period and adds the FIFO cost of the raw material in their Stock Entries. Where a Job Card bypasses the RM Qty Check, it also adds the manual Material Issue and Repack entries that name the Job Card in their remarks. Pieces are completed plus rejected qty. Where a Job Card also made WIP pieces, the BOM Template formula splits its RM, and only the part of the finished pieces counts.",
 		),
 		(
 			"How to use it",
@@ -94,7 +95,11 @@ def get_explainer():
 		("RM Qty P1 / P2", "Raw material qty used, in its stock UOM. A group can mix units."),
 		("RM Kg P1 / P2", "Item Wise only: the weight of that RM. Empty when the RM item has no weight."),
 		("Manual STE Cost P1 / P2", "Item Wise only: the part of RM Cost from the manual Stock Entries."),
-		("RM Cost P1 / P2", "FIFO cost of that raw material."),
+		("RM Cost P1 / P2", "FIFO cost of that raw material, for the finished pieces only."),
+		(
+			"RM Cost to WIP P1 / P2",
+			"The RM cost that went into WIP pieces of the same Job Cards. It is not in RM Cost.",
+		),
 		("RM Cost per Piece P1 / P2", "RM Cost divided by Pieces."),
 		("Change % (per Piece)", "Period 2 against Period 1. Empty when one period has no pieces."),
 	]
@@ -183,15 +188,18 @@ def card(label, value, datatype="Currency"):
 
 def get_period_summary(periods):
 	"""The total cards of the 2 periods: RM cost, and the part of it from manual Stock Entries."""
-	cost, manual = {1: 0, 2: 0}, {1: 0, 2: 0}
+	cost, manual, wip = {1: 0, 2: 0}, {1: 0, 2: 0}, {1: 0, 2: 0}
 	for n, job_cards, _values, usage in periods:
 		for jc in job_cards:
 			for used in usage.get(jc.name, {}).values():
 				cost[n] += used.cost
 				manual[n] += used.manual_cost
-	return [card(f"RM Cost P{n}", cost[n]) for n in (1, 2)] + [
-		card(f"Manual Entry Cost P{n}", manual[n]) for n in (1, 2)
-	]
+				wip[n] += used.wip_cost
+	return (
+		[card(f"RM Cost P{n}", cost[n]) for n in (1, 2)]
+		+ [card(f"Manual Entry Cost P{n}", manual[n]) for n in (1, 2)]
+		+ [card(f"RM Cost to WIP P{n}", wip[n]) for n in (1, 2)]
+	)
 
 
 def get_values(columns, data, fieldname):
@@ -284,6 +292,7 @@ def get_data(filters, group_by, periods):
 			for used in usage.get(jc.name, {}).values():
 				g[f"p{n}_rm_qty"] += used.qty
 				g[f"p{n}_rm_cost"] += used.cost
+				g[f"p{n}_wip_cost"] += used.wip_cost
 	data = []
 	for key in sorted(groups):
 		g = groups[key]
@@ -342,7 +351,10 @@ def get_job_cards(filters, from_date, to_date):
 
 
 def get_usage(job_cards):
-	"""{Job Card: {RM item: qty, kg, cost, manual_cost}} of the linked and manual Stock Entries."""
+	"""
+	{Job Card: {RM item: qty, kg, cost, manual_cost, wip_cost}} of the linked and manual Stock
+	Entries. All but wip_cost are the part of the FG pieces.
+	"""
 	linked = get_rm_costs(d.name for d in job_cards)
 	manual = get_manual_rm_costs(job_cards)
 	weights = get_item_weights([item for _jc, item in linked])
@@ -351,11 +363,17 @@ def get_usage(job_cards):
 		add_usage(total, (job_card, item), qty, qty * weights[item] if item in weights else None, cost)
 	for key, (qty, kg, cost) in manual.items():
 		add_usage(total, key, qty, kg, cost)
+	shares = get_fg_shares(job_cards, total)
 	usage = {}
 	for (job_card, item), (qty, kg, cost) in total.items():
 		manual_cost = manual.get((job_card, item), (0, 0, 0))[2]
+		share = shares.get((job_card, item), 1)
 		usage.setdefault(job_card, {})[item] = frappe._dict(
-			qty=qty, kg=kg, cost=cost, manual_cost=manual_cost
+			qty=qty * share,
+			kg=None if kg is None else kg * share,
+			cost=cost * share,
+			manual_cost=manual_cost * share,
+			wip_cost=cost * (1 - share),
 		)
 	return usage
 
@@ -395,6 +413,7 @@ def get_item_wise_rows(periods):
 				if used:
 					total.qty += used.qty
 					total.cost += used.cost
+					total.wip_cost += flt(used.wip_cost)
 					total.manual_cost += used.manual_cost
 					total.kg = None if total.kg is None or used.kg is None else total.kg + used.kg
 	return rows
@@ -662,7 +681,7 @@ def get_cells(attributes):
 
 
 def new_total():
-	return frappe._dict(pieces=0, qty=0, kg=0, cost=0, manual_cost=0)
+	return frappe._dict(pieces=0, qty=0, kg=0, cost=0, manual_cost=0, wip_cost=0)
 
 
 def build_item_wise(filters, rows, details, sort_keys, rm_values, levels):
@@ -693,6 +712,7 @@ def build_item_wise(filters, rows, details, sort_keys, rm_values, levels):
 			column(f"p{n}_rm_kg", f"RM Kg P{n}", "Float", 90),
 			column(f"p{n}_manual_cost", f"Manual STE Cost P{n}", "Currency", 130),
 			column(f"p{n}_rm_cost", f"RM Cost P{n}", "Currency", 110),
+			column(f"p{n}_wip_cost", f"RM Cost to WIP P{n}", "Currency", 130),
 			column(f"p{n}_per_piece", f"RM Cost per Piece P{n}", "Currency", 120),
 		]
 	columns.append(column("change", "Change % (per Piece)", "Percent", 110))
@@ -715,7 +735,15 @@ def build_item_wise(filters, rows, details, sort_keys, rm_values, levels):
 		for n in (1, 2):
 			total = rows[key][n]
 			per_piece.append(total.cost / total.pieces if total.pieces else 0)
-			row += [total.pieces, total.qty, total.kg, total.manual_cost, total.cost, per_piece[-1]]
+			row += [
+				total.pieces,
+				total.qty,
+				total.kg,
+				total.manual_cost,
+				total.cost,
+				total.wip_cost,
+				per_piece[-1],
+			]
 		row.append(change_percent(*per_piece))
 		data.append(blank_zeros(row))
 	return columns, data

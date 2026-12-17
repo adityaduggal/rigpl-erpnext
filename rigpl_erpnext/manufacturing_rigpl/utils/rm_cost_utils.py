@@ -11,9 +11,11 @@ import frappe
 from frappe.query_builder.functions import Sum
 from frappe.utils import add_days, flt
 
+from ...utils.formula_utils import evaluate_formula
 from ...utils.item_attribute_utils import chunks, get_attribute_map, get_attribute_rows
 from ...utils.report_utils import permitted_names
 from ...utils.uom_utils import get_factors_to
+from .manufacturing_utils import change_att_if_needed, get_formula_values
 
 # JC2727451, JC 2725390, JCR#2727451 in the remarks of a manual Stock Entry
 JOB_CARD_IN_REMARKS = re.compile(r"JCR?\s*[#-]?\s*(\d{6,7})", re.IGNORECASE)
@@ -102,6 +104,121 @@ def get_rm_costs(job_cards):
 	return costs
 
 
+def get_wip_rows(job_cards):
+	"""{Job Card: [WIP rows made (item_code, qty, calculated_qty)]}, 1 query per chunk."""
+	rows = {}
+	for chunk in chunks(job_cards):
+		for row in frappe.get_all(
+			"Process Sheet Items",
+			filters={
+				"parenttype": "Process Job Card RIGPL",
+				"parentfield": "item_manufactured",
+				"parent": ("in", chunk),
+				"qty": (">", 0),
+			},
+			fields=["parent", "item_code", "qty", "calculated_qty"],
+			order_by="parent, idx",
+		):
+			rows.setdefault(row.pop("parent"), []).append(row)
+	return rows
+
+
+def fg_share(fg_rm, wip_rm):
+	"""The part of the RM of a Job Card that went into its FG pieces, from the RM of each output."""
+	total = fg_rm + wip_rm
+	return fg_rm / total if total else 1
+
+
+def stored_fg_share(wip_calculated, rm_calculated):
+	"""The FG share from the Calculated Qty on the Job Card, for when the formula does not run."""
+	if not rm_calculated:
+		return 1
+	return max(0, 1 - flt(wip_calculated) / flt(rm_calculated))
+
+
+def get_fg_shares(job_cards, keys, wip_rows=None):
+	"""
+	{(Job Card, RM item): FG share} of the `keys` whose Job Card made WIP pieces. The RM of each
+	output comes from the BOM Template formula, unrounded. A key that is not here has a share of 1.
+	"""
+	job_cards = {d.name: d for d in job_cards}
+	if wip_rows is None:
+		wip_rows = get_wip_rows(job_cards)
+	keys = [key for key in keys if wip_rows.get(key[0])]
+	if not keys:
+		return {}
+	with_wip = [job_cards[name] for name in {key[0] for key in keys}]
+	rm_atts = get_attribute_rows({item for _jc, item in keys})
+	out_atts = get_output_attribute_rows(with_wip, wip_rows)
+	rm_rows = get_rm_rows(d.name for d in with_wip)
+
+	shares = {}
+	for name, rm_item in keys:
+		jc = job_cards[name]
+		try:
+			bt = frappe.get_cached_doc("BOM Template RIGPL", jc.bom_template)
+
+			def rm_needed(item, qty, table):
+				return get_formula_rm(
+					bt,
+					rm_atts.get(rm_item, []),
+					out_atts.get((item, jc.sales_order_item), []),
+					qty,
+					table,
+				)
+
+			made = flt(jc.total_completed_qty) + flt(jc.total_rejected_qty)
+			shares[(name, rm_item)] = fg_share(
+				rm_needed(jc.production_item, made, "fg"),
+				sum(rm_needed(r.item_code, r.qty, "wip") for r in wip_rows[name]),
+			)
+		except Exception:
+			# An old template or a missing attribute: use what the Job Card calculated
+			shares[(name, rm_item)] = stored_fg_share(
+				sum(flt(r.calculated_qty) for r in wip_rows[name]),
+				sum(flt(r.calculated_qty) for r in rm_rows.get(name, []) if r.item_code == rm_item),
+			)
+	return shares
+
+
+def get_formula_rm(bt, rm_rows, out_rows, qty, table):
+	"""The RM that `qty` pieces of an output need. `table` is "fg" or "wip" of the BOM Template."""
+	values = {"qty": flt(qty)}
+	for rows, restriction, prefix in ((rm_rows, "rm", "rm"), (out_rows, table, "fg")):
+		# Copies: change_att_if_needed renames the attributes in place
+		renamed = change_att_if_needed([frappe._dict(r) for r in rows], bt, restriction)
+		values.update(get_formula_values(renamed, bt.formula, prefix))
+	return flt(evaluate_formula(bt.formula, values))
+
+
+def get_output_attribute_rows(job_cards, wip_rows):
+	"""
+	{(item, Sales Order Item): attribute rows} of the FG and WIP items of the Job Cards. A variant
+	uses its own rows, a special item those of its Made to Order Item Attributes.
+	"""
+	keys = set()
+	for jc in job_cards:
+		keys.add((jc.production_item, jc.sales_order_item))
+		keys.update((r.item_code, jc.sales_order_item) for r in wip_rows.get(jc.name, []))
+	item_rows = get_attribute_rows({item for item, _so in keys})
+	docs = get_mto_docs(so for item, so in keys if so and item not in item_rows)
+	doc_rows = get_attribute_rows(docs.values(), parenttype="Made to Order Item Attributes")
+	return {key: item_rows.get(key[0]) or doc_rows.get(docs.get(key), []) for key in keys}
+
+
+def get_mto_docs(sales_order_items):
+	"""{(item, Sales Order Item): submitted Made to Order Item Attributes}."""
+	docs = {}
+	for chunk in chunks(sales_order_items):
+		for doc in frappe.get_all(
+			"Made to Order Item Attributes",
+			filters={"docstatus": 1, "sales_order_item": ("in", chunk)},
+			fields=["name", "item_code", "sales_order_item"],
+		):
+			docs[(doc.item_code, doc.sales_order_item)] = doc.name
+	return docs
+
+
 def get_fg_attribute_values(job_cards, attributes):
 	"""
 	{Job Card: {attribute: value}} of the FG items of the Job Cards. A variant uses its own
@@ -112,14 +229,7 @@ def get_fg_attribute_values(job_cards, attributes):
 	special = [d for d in job_cards if d.production_item not in variant_values and d.sales_order_item]
 	mto_values = {}
 	if special:
-		docs = {}
-		for chunk in chunks(d.sales_order_item for d in special):
-			for doc in frappe.get_all(
-				"Made to Order Item Attributes",
-				filters={"docstatus": 1, "sales_order_item": ("in", chunk)},
-				fields=["name", "item_code", "sales_order_item"],
-			):
-				docs[(doc.item_code, doc.sales_order_item)] = doc.name
+		docs = get_mto_docs(d.sales_order_item for d in special)
 		rows = get_attribute_rows(docs.values(), parenttype="Made to Order Item Attributes")
 		for key, doc in docs.items():
 			mto_values[key] = {
@@ -209,7 +319,7 @@ def get_bypassed_pieces(names):
 	return pieces
 
 
-def get_manual_rm_costs(job_cards):
+def get_manual_rm_costs(job_cards, entry_names=None):
 	"""
 	{(Job Card, RM item): (qty, kg, cost)} of the manual Stock Entries of the Job Cards that bypass
 	the RM Qty Check. A manual entry has no Job Card field: its remarks name the Job Card.
@@ -268,6 +378,8 @@ def get_manual_rm_costs(job_cards):
 					add_usage(
 						costs, (job_card, item), qty * share, None if kg is None else kg * share, cost * share
 					)
+					if entry_names is not None:
+						entry_names.setdefault((job_card, item), []).append(entry)
 	return costs
 
 

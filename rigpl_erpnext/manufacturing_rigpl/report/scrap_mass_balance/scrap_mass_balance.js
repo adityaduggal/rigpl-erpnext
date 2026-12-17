@@ -40,13 +40,51 @@ frappe.query_reports["Scrap Mass Balance"] = {
 			default: "2018-12-31",
 		},
 		{
-			fieldname: "base_material",
+			fieldname: "bm",
 			label: __("Base Material"),
 			fieldtype: "Link",
 			options: "Item Attribute Value",
-			get_query: () => ({ filters: { parent: "Base Material" } }),
+			ignore_link_validation: true,
+			get_query: () => ({ query: "rigpl_erpnext.utils.attribute_query.attribute_bm_query" }),
 		},
-		{ fieldname: "tool_type", label: __("Tool Type"), fieldtype: "Data" },
+		{
+			fieldname: "tt",
+			label: __("Tool Type"),
+			fieldtype: "Link",
+			options: "Item Attribute Value",
+			ignore_link_validation: true,
+			get_query: () => ({ query: "rigpl_erpnext.utils.attribute_query.attribute_tt_query" }),
+		},
+		{
+			fieldname: "quality",
+			label: __("Quality"),
+			fieldtype: "Link",
+			options: "Item Attribute Value",
+			ignore_link_validation: true,
+			get_query: () => ({
+				query: "rigpl_erpnext.utils.attribute_query.attribute_quality_query",
+			}),
+		},
+		{
+			fieldname: "series",
+			label: __("Series"),
+			fieldtype: "Link",
+			options: "Item Attribute Value",
+			ignore_link_validation: true,
+			get_query: () => ({
+				query: "rigpl_erpnext.utils.attribute_query.attribute_series_query",
+			}),
+		},
+		{
+			fieldname: "spl",
+			label: __("Special Treatment"),
+			fieldtype: "Link",
+			options: "Item Attribute Value",
+			ignore_link_validation: true,
+			get_query: () => ({
+				query: "rigpl_erpnext.utils.attribute_query.attribute_spl_query",
+			}),
+		},
 		{
 			fieldname: "bom_template",
 			label: __("BOM Template"),
@@ -65,6 +103,13 @@ frappe.query_reports["Scrap Mass Balance"] = {
 			fieldtype: "Select",
 			default: "Attributes",
 			options: ["Attributes", "BOM Template", "Operation"].join("\n"),
+		},
+		{
+			fieldname: "attribute_columns",
+			label: __("Attribute Columns"),
+			fieldtype: "MultiSelectList",
+			default: ["Base Material", "Tool Type"],
+			get_data: (txt) => frappe.db.get_link_options("Item Attribute", txt),
 		},
 	],
 	after_datatable_render: function () {

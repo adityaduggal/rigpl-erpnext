@@ -11,13 +11,22 @@ from frappe import _
 from frappe.query_builder.functions import Sum
 from frappe.utils import flt, getdate
 
-from ....utils.item_attribute_utils import chunks, get_attribute_map
+from ....utils.item_attribute_utils import chunks, get_attribute_map, get_attribute_values
 from ....utils.report_utils import blank_zeros, explainer_html, permitted_names
 from ...doctype.bom_template_rigpl.bom_template_rigpl import SCRAP_ITEM_GROUP
-from ...utils.rm_cost_utils import get_fg_attribute_values, get_item_weights, get_rm_costs, get_rm_job_cards
+from ...utils.rm_cost_utils import (
+	get_fg_attribute_values,
+	get_fg_shares,
+	get_item_weights,
+	get_rm_costs,
+	get_rm_job_cards,
+)
 
 JOB_CARD_START = getdate("2020-01-01")
+# The default attribute columns. Base Material is always the first: scrap items match on it
 ATTRIBUTES = ("Base Material", "Tool Type")
+# Filters that only a Job Card period can apply
+JOB_CARD_FILTERS = ("tt", "quality", "series", "spl", "bom_template", "operation")
 PURCHASE_VOUCHERS = ("Purchase Receipt", "Purchase Invoice")
 JC = "Process Job Card RIGPL"
 
@@ -32,7 +41,7 @@ def get_explainer():
 		),
 		(
 			"How it works",
-			"Loss = RM kg that went in minus FG kg that came out. From 2020 the RM comes from the Job Card Stock Entries and the FG from the completed qty x net weight. Before 2020 RM used = RM purchased less the change in RM stock, and FG made = FG sold plus the change in FG stock.",
+			"Loss = RM kg that went in minus FG kg that came out. From 2020 the RM comes from the Job Card Stock Entries and the FG from the completed qty x net weight. Where a Job Card also made WIP pieces, the BOM Template formula splits its RM, and only the part of the finished pieces is in RM Kg In. Before 2020 RM used = RM purchased less the change in RM stock, and FG made = FG sold plus the change in FG stock.",
 		),
 		(
 			"How to use it",
@@ -48,7 +57,18 @@ def get_explainer():
 		),
 	]
 	columns = [
-		("RM Kg In / FG Kg Out", "The raw material used and the finished goods made, in kg."),
+		(
+			"RM Kg In / FG Kg Out",
+			"The raw material used for the finished goods and the finished goods made, in kg.",
+		),
+		(
+			"RM Kg to WIP",
+			"The RM that went into WIP pieces of the same Job Cards. It is not in RM Kg In or in Loss.",
+		),
+		(
+			"Attribute columns",
+			"The FG attributes of the row. Base Material is always first. A blank cell means the item does not have that attribute.",
+		),
 		(
 			"Rejected Kg",
 			"The rejected qty of all Job Cards of the same Process Sheets, in FG weight. For information.",
@@ -76,7 +96,7 @@ def get_explainer():
 		),
 		(
 			"Periods",
-			"A period cannot start before 2020-01-01 and end after it. Tool Type, BOM Template and Operation filters need a period from 2020.",
+			"A period cannot start before 2020-01-01 and end after it. Only the Base Material filter works before 2020.",
 		),
 		(
 			"Scrap items",
@@ -101,14 +121,21 @@ def get_explainer():
 		),
 		("Base Material", "Only this material, also for the scrap items."),
 		("Tool Type", "Only this tool type. Needs a period from 2020."),
+		("Quality", "Only this quality. Select Base Material first. Needs a period from 2020."),
+		("Series", "Only this series. Needs a period from 2020."),
+		("Special Treatment", "Only this treatment. Needs a period from 2020."),
+		(
+			"Attribute Columns",
+			"With Group By Attributes: the Item Attributes that make 1 row. Default: Base Material and Tool Type.",
+		),
 		("BOM Template", "Only Job Cards of this BOM Template. Needs a period from 2020."),
 		(
 			"Operation",
-			"Only Job Cards of this RM operation. Needs a period from 2020. With Tool Type, BOM Template or Operation, a baseline before 2020 is left out.",
+			"Only Job Cards of this RM operation. Needs a period from 2020. With any filter but Base Material, a baseline before 2020 is left out.",
 		),
 		(
 			"Group By",
-			"Mass Balance rows: Attributes (Base Material and Tool Type), BOM Template or Operation.",
+			"Mass Balance rows: Attributes (see Attribute Columns), BOM Template or Operation.",
 		),
 	]
 	return explainer_html(columns, managers, about, filters)
@@ -133,7 +160,7 @@ def execute(filters=None):
 
 def has_baseline(filters):
 	"""A baseline before the Job Cards cannot use the Job Card filters."""
-	job_card_filters = any(filters.get(f) for f in ("tool_type", "bom_template", "operation"))
+	job_card_filters = any(filters.get(f) for f in JOB_CARD_FILTERS)
 	return not job_card_filters or getdate(filters.baseline_from_date) >= JOB_CARD_START
 
 
@@ -153,7 +180,21 @@ def get_period(filters, from_date, to_date):
 
 
 def new_row():
-	return frappe._dict(rm_kg=0.0, fg_kg=0.0, rejected_kg=0.0)
+	return frappe._dict(rm_kg=0.0, wip_kg=0.0, fg_kg=0.0, rejected_kg=0.0)
+
+
+def get_group_attributes(filters):
+	"""The attribute columns of the rows, Base Material first."""
+	chosen = filters.get("attribute_columns") or ATTRIBUTES
+	chosen = frappe.parse_json(chosen) if isinstance(chosen, str) else chosen
+	return list(dict.fromkeys([ATTRIBUTES[0], *chosen]))
+
+
+def get_wanted_attributes(filters):
+	"""{attribute: value} of the attribute filters."""
+	if filters.get("quality") and not filters.get("bm"):
+		frappe.throw(_("Select Base Material to filter by Quality"))
+	return {a: v for a, v in get_attribute_values(filters).items() if v}
 
 
 def get_job_card_balance(filters, from_date, to_date):
@@ -167,10 +208,13 @@ def get_job_card_balance(filters, from_date, to_date):
 	}
 	job_cards = [d for d in job_cards if d.name in operations]
 
-	attributes = get_fg_attribute_values(job_cards, ATTRIBUTES)
-	job_cards = [d for d in job_cards if matches(filters, attributes[d.name])]
+	group_attributes, wanted = get_group_attributes(filters), get_wanted_attributes(filters)
+	attributes = get_fg_attribute_values(job_cards, list(dict.fromkeys([*group_attributes, *wanted])))
+	job_cards = [d for d in job_cards if all(attributes[d.name].get(a) == v for a, v in wanted.items())]
+	rm_costs = get_rm_costs(d.name for d in job_cards)
+	shares = get_fg_shares(job_cards, rm_costs)
 	costs = {}
-	for (job_card, item_code), (qty, _cost) in get_rm_costs(d.name for d in job_cards).items():
+	for (job_card, item_code), (qty, _cost) in rm_costs.items():
 		costs.setdefault(job_card, []).append((item_code, qty))
 	weights = get_item_weights(
 		[d.production_item for d in job_cards] + [item for rows in costs.values() for item, _qty in rows]
@@ -190,9 +234,12 @@ def get_job_card_balance(filters, from_date, to_date):
 		elif group_by == "Operation":
 			key = (operations[d.name] or "",)
 		else:
-			key = tuple(values.get(a) or "" for a in ATTRIBUTES)
+			key = tuple(values.get(a) or "" for a in group_attributes)
 		row = rows.setdefault(key, new_row())
-		row.rm_kg += sum(qty * weights[item] for item, qty in rm)
+		for item, qty in rm:
+			kg, share = qty * weights[item], shares.get((d.name, item), 1)
+			row.rm_kg += kg * share
+			row.wip_kg += kg * (1 - share)
 		row.fg_kg += flt(d.total_completed_qty) * weights[d.production_item]
 		row.setdefault("templates", set()).add(d.bom_template)
 		row.setdefault("materials", set()).add(values.get("Base Material"))
@@ -202,6 +249,7 @@ def get_job_card_balance(filters, from_date, to_date):
 	return frappe._dict(
 		rows=rows,
 		group_by=group_by,
+		attributes=group_attributes,
 		job_cards=True,
 		coverage=weighed_qty / total_qty * 100 if total_qty else 0,
 	)
@@ -223,13 +271,6 @@ def add_rejected(sheets, from_date, to_date):
 		):
 			row, kg = sheets[d.process_sheet]
 			row.rejected_kg += flt(d.total_rejected_qty) * kg
-
-
-def matches(filters, values):
-	for fieldname, attribute in (("base_material", "Base Material"), ("tool_type", "Tool Type")):
-		if filters.get(fieldname) and values.get(attribute) != filters.get(fieldname):
-			return False
-	return True
 
 
 def get_sales_qty(from_date, to_date):
@@ -257,8 +298,8 @@ def get_stock_balance(filters, from_date, to_date):
 	RM used = RM purchased less the change of RM stock. FG made = FG sold plus the change of FG
 	stock. Only Base Material splits the RM, so the rows are by Base Material.
 	"""
-	if filters.get("tool_type") or filters.get("bom_template") or filters.get("operation"):
-		frappe.throw(_("Tool Type, BOM Template and Operation need a period from {0}").format(JOB_CARD_START))
+	if any(filters.get(f) for f in JOB_CARD_FILTERS):
+		frappe.throw(_("Only the Base Material filter works before {0}").format(JOB_CARD_START))
 	sle = frappe.qb.DocType("Stock Ledger Entry")
 	movements = (
 		frappe.qb.from_(sle)
@@ -282,7 +323,7 @@ def get_stock_balance(filters, from_date, to_date):
 	for item in items:
 		values = attributes.get(item, {})
 		material = values.get("Base Material")
-		if not material or (filters.get("base_material") and material != filters.base_material):
+		if not material or (filters.get("bm") and material != filters.bm):
 			continue
 		is_rm = values.get("Is RM") == "Yes"
 		if is_rm:
@@ -312,8 +353,8 @@ def get_scrap_material(item_code):
 def get_scrap(filters, from_date, to_date):
 	"""{scrap item: (kg received, kg sold)}. A Material Transfer is not a receipt."""
 	items = frappe.get_all("Item", filters={"item_group": SCRAP_ITEM_GROUP}, pluck="name")
-	if filters.get("base_material"):
-		items = [d for d in items if get_scrap_material(d) == filters.base_material]
+	if filters.get("bm"):
+		items = [d for d in items if get_scrap_material(d) == filters.bm]
 	if not items:
 		return {}
 	sle = frappe.qb.DocType("Stock Ledger Entry")
@@ -350,16 +391,21 @@ def percent(part, whole):
 	return part / whole * 100 if whole > 0 else 0
 
 
+def get_attribute_columns(period):
+	return [f"{a}::{120 if a == ATTRIBUTES[0] else 150}" for a in period.get("attributes") or ATTRIBUTES]
+
+
 def get_balance_rows(filters, period, baseline):
 	if period.group_by == "BOM Template":
 		labels = ["BOM Template:Link/BOM Template RIGPL:150"]
 	elif period.group_by == "Operation":
 		labels = ["Operation:Link/Operation:180"]
 	else:
-		labels = ["Base Material::120", "Tool Type::180"]
+		labels = get_attribute_columns(period)
 	columns = [
 		*labels,
 		"RM Kg In:Float:120",
+		"RM Kg to WIP:Float:130",
 		"FG Kg Out:Float:120",
 		"Rejected Kg:Float:110",
 		"Loss Kg:Float:120",
@@ -384,6 +430,7 @@ def get_balance_rows(filters, period, baseline):
 			[
 				*key,
 				row.rm_kg,
+				row.get("wip_kg", 0),
 				row.fg_kg,
 				row.rejected_kg,
 				loss,
@@ -443,8 +490,7 @@ def get_suggestion_rows(period):
 	columns = [
 		"Scrap Item:Link/Item:220",
 		"Operation::220",
-		"Base Material::120",
-		"Tool Type::180",
+		*get_attribute_columns(period),
 		"RM Kg In:Float:120",
 		"Loss Kg:Float:110",
 		"Allocated Scrap Kg:Float:150",
@@ -480,8 +526,7 @@ def get_suggestion_rows(period):
 				[
 					item,
 					", ".join(sorted(names)),
-					key[0],
-					key[1],
+					*key,
 					row.rm_kg,
 					row_loss,
 					allocated,

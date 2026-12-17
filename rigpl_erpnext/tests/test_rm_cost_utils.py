@@ -29,6 +29,18 @@ class TestRmCostUtils(FrappeTestCase):
 		shares = rm_cost_utils.split_by_pieces(["A", "B"], {"A": 30, "B": 10})
 		self.assertEqual(shares, {"A": 0.75, "B": 0.25})
 
+	def test_wip_pieces_take_their_share_of_the_rm(self):
+		self.assertEqual(rm_cost_utils.fg_share(30, 10), 0.75)
+		self.assertEqual(rm_cost_utils.fg_share(0, 0), 1)
+		self.assertEqual(rm_cost_utils.stored_fg_share(1, 4), 0.75)
+		self.assertEqual(rm_cost_utils.stored_fg_share(1, 0), 1)
+
+	def test_formula_rm_of_an_output(self):
+		bt = frappe._dict(formula="fg_l1_mm * qty / rm_l1_mm", rm_restrictions=[], wip_restrictions=[])
+		rm = [frappe._dict(attribute="l1_mm", attribute_value="300")]
+		wip = [frappe._dict(attribute="l1_mm", attribute_value="100")]
+		self.assertEqual(rm_cost_utils.get_formula_rm(bt, rm, wip, 6, "wip"), 2)
+
 	def test_item_wise_row(self):
 		jc = frappe._dict(name="A", production_item="FG", total_completed_qty=8, total_rejected_qty=2)
 		usage = {"A": {"ROD": frappe._dict(qty=5, kg=1.5, cost=200, manual_cost=50)}}

@@ -21,7 +21,11 @@ class TestScrapMassBalance(FrappeTestCase):
 		now = period({("HSS", "Drill"): row(100, 60, "HSS")})
 		old = period({("HSS", ""): row(200, 150, "HSS")}, job_cards=False)
 		data = smb.get_balance_rows(frappe._dict(), now, old)[1]
-		self.assertEqual(data, [["HSS", "Drill", 100, 60, 0, 40, 40, 25, 15]])
+		self.assertEqual(data, [["HSS", "Drill", 100, 0, 60, 0, 40, 40, 25, 15]])
+
+	def test_base_material_is_the_first_attribute_column(self):
+		filters = frappe._dict(attribute_columns='["Tool Type", "d1_mm"]')
+		self.assertEqual(smb.get_group_attributes(filters), ["Base Material", "Tool Type", "d1_mm"])
 
 	def test_scrap_items_ratio_and_change(self):
 		now = period({("HSS", "Drill"): row(100, 60, "HSS")}, {"HSS Grinding Dust Scrap": (10, 8)})
