@@ -13,13 +13,14 @@
       "Bash(gh pr list *)",
       "Bash(gh pr checks *)",
       "Bash(bench version *)",
-      "Bash(bench --site * list-apps *)"
+      "Bash(bench --site * list-apps *)",
+      "Bash(git commit *)",
+      "Bash(git -C * commit *)",
+      "Bash(gh issue create *)",
+      "Bash(gh issue comment *)"
     ],
     "ask": [
-      "Bash(git commit *)",
       "Bash(git push *)",
-      "Bash(gh issue create *)",
-      "Bash(gh issue comment *)",
       "Bash(gh pr create *)",
       "Bash(bench --site * console *)",
       "Bash(bench --site * mariadb *)",

@@ -19,7 +19,7 @@ from rigpl_erpnext.utils.item_attribute_utils import (
 	get_attribute_map,
 	get_item_sort_keys,
 )
-from rigpl_erpnext.utils.report_utils import blank_zeros
+from rigpl_erpnext.utils.report_utils import blank_zeros, explainer_html
 from rigpl_erpnext.utils.uom_utils import get_category, get_factors_to
 
 # Filter fieldname: Item Attribute. Quality is one of 3 attributes (QUERY_ATTRIBUTES).
@@ -33,6 +33,64 @@ ATTRIBUTE_FILTERS = {
 	"type": "Type Selector",
 	"mtm": "Material to Machine",
 }
+
+
+@frappe.whitelist()
+def get_explainer():
+	"""The help below the report: its use, its results and its columns."""
+	about = [
+		(
+			"Purpose",
+			"Check that the Net Weight Formula of each Item template gives the right weight, against weights measured by hand.",
+		),
+		(
+			"How it works",
+			"It lists the variants of the templates that have a formula. Calculated is the formula result. Actual is Weight Per Unit, entered on a sample item after weighing it.",
+		),
+		(
+			"How to use it",
+			"1. Run it for one template. 2. Weigh some items that have no Actual weight, in different sizes, and enter Weight Per Unit on them. 3. Read Error % by size. 4. Change the formula on the template and run it again.",
+		),
+		(
+			"Final result",
+			"A formula with a small mean absolute error. The calculated weights then feed Scrap Mass Balance and other weight based work, so a missing or wrong formula makes their kg wrong.",
+		),
+		(
+			"Limits",
+			"A template without a formula is not listed at all. Difference and Error % show only where both weights exist.",
+		),
+	]
+	columns = [
+		("Item, Description, Template", "The variant and its template."),
+		("Attribute columns", "The attribute values that the formula can use."),
+		("UOM", "Weight UOM of the item, or the one chosen in Weight in."),
+		("Actual, Calculated", "Weight measured by hand, and weight from the formula."),
+		("Difference, Error %", "Calculated less Actual, and that as a share of Actual."),
+		("Formula", "The Net Weight Formula of the template."),
+		(
+			"Cards above the table",
+			"Variants listed, how many have an Actual weight, and the mean absolute error %.",
+		),
+	]
+	managers = [
+		(
+			"Formula",
+			"On the Item template, field Net Weight Formula. Saving it recalculates the variants in the background.",
+		),
+		("Actual weight", "Weight Per Unit on the variant Item, in its Weight UOM."),
+	]
+	filters = [
+		(
+			"Weight in",
+			"Show the weights in this Mass UOM. Empty: the Weight UOM of each template. Error % does not change.",
+		),
+		("Only with Actual Weight", "Only the variants that somebody weighed, to judge a formula."),
+		("Template", "Only the variants of this template."),
+		("Base Material, Tool Type, Quality", "Narrow the variants by these attributes."),
+		("Brand, Series, Special Treatment", "Narrow the variants by these attributes."),
+		("Purpose, Type Selector, Material to Machine", "Narrow the variants by these attributes."),
+	]
+	return explainer_html(columns, managers, about, filters)
 
 
 def execute(filters=None):
