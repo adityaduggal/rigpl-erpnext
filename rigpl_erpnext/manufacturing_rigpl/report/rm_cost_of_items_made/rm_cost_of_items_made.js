@@ -11,7 +11,7 @@ frappe.query_reports["RM Cost of Items Made"] = {
 			fieldname: "view",
 			label: __("View"),
 			fieldtype: "Select",
-			options: ["Comparison", "Item Wise", "Made to Order"].join("\n"),
+			options: ["Comparison", "Item Wise", "Price vs Usage", "Made to Order"].join("\n"),
 			default: "Comparison",
 		},
 		{ fieldname: "item_code", label: __("Item Code"), fieldtype: "Link", options: "Item" },

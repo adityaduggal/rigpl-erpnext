@@ -52,7 +52,7 @@ def get_explainer():
 		),
 		(
 			"How to use it",
-			"1. Set Period 1 and Period 2 (default: last year to the same day, and this year). 2. View Comparison sums by the Group By attributes. View Item Wise shows one row for each finished item and RM item, with the descriptions, sizes and ROL of both. Set Sort By to FG ROL or RM ROL to see the high ROL items first. View Made to Order shows one row for each Sales Order line of a made to order item, with its selling value and RM margin, the lowest margin first. 3. Narrow with Item Code, Base Material, Tool Type, template or BOM Template.",
+			"1. Set Period 1 and Period 2 (default: last year to the same day, and this year). 2. View Comparison sums by the Group By attributes. View Item Wise shows one row for each finished item and RM item, with the descriptions, sizes and ROL of both. Set Sort By to FG ROL or RM ROL to see the high ROL items first. View Price vs Usage shows why the cost per piece of each item changed between the periods, the largest money impact first. View Made to Order shows one row for each Sales Order line of a made to order item, with its selling value and RM margin, the lowest margin first. 3. Narrow with Item Code, Base Material, Tool Type, template or BOM Template.",
 		),
 		(
 			"Final result",
@@ -80,6 +80,16 @@ def get_explainer():
 			"Made to Order: RM Margin, RM Margin %",
 			"Selling Value less the RM cost of all Job Cards of the line. It is not gross profit: there is no process cost. Check Pieces Made against Order Qty: with fewer pieces made, the margin is too high. Empty without a selling value or an RM cost.",
 		),
+		(
+			"Price vs Usage: From RM Price",
+			"The change of the RM rate for the RM used in both periods, at the usage of Period 2. A purchase matter.",
+		),
+		(
+			"Price vs Usage: From Usage and RM Choice",
+			"The rest of the change: more or less RM per piece, or a different RM. RM Changed is ticked when the list of RM items differs. A shop floor matter.",
+		),
+		("Price vs Usage: Cost Impact on P2", "Change per Piece x Pieces P2: what the change cost in money."),
+		("Cards above the table", "The totals of the rows of the view."),
 		("Pieces P1 / P2", "Completed plus rejected qty of the period."),
 		("RM Qty P1 / P2", "Raw material qty used, in its stock UOM. A group can mix units."),
 		("RM Kg P1 / P2", "Item Wise only: the weight of that RM. Empty when the RM item has no weight."),
@@ -108,11 +118,73 @@ def get_explainer():
 def execute(filters=None):
 	filters = frappe._dict(filters or {})
 	if filters.view == "Made to Order":
-		return get_made_to_order(filters)
+		columns, data = get_made_to_order(filters)
+		return columns, data, None, None, get_made_to_order_summary(columns, data)
+	if filters.view == "Price vs Usage":
+		return get_price_usage(filters)
 	if filters.view == "Item Wise":
-		return get_item_wise(filters)
+		periods = list(get_period_usage(filters, get_item_attributes()))
+		columns, data = get_item_wise(filters, periods)
+		return columns, data, None, None, get_period_summary(periods) + get_no_kg_summary(columns, data)
 	group_by = get_group_by(filters)
-	return get_columns(group_by, filters), get_data(filters, group_by)
+	periods = list(get_period_usage(filters, group_by))
+	data = get_data(filters, group_by, periods)
+	return get_columns(group_by, filters), data, None, None, get_period_summary(periods)
+
+
+def get_item_attributes():
+	"""The Item Attributes behind the ITEM_ATTRIBUTES columns."""
+	return [a for _label, a, _number in ITEM_ATTRIBUTES if a != QUALITY] + list(QUERY_ATTRIBUTES["quality"])
+
+
+def card(label, value, datatype="Currency"):
+	return {"label": label, "value": value, "datatype": datatype}
+
+
+def get_period_summary(periods):
+	"""The total cards of the 2 periods: RM cost, and the part of it from manual Stock Entries."""
+	cost, manual = {1: 0, 2: 0}, {1: 0, 2: 0}
+	for n, job_cards, _values, usage in periods:
+		for jc in job_cards:
+			for used in usage.get(jc.name, {}).values():
+				cost[n] += used.cost
+				manual[n] += used.manual_cost
+	return [card(f"RM Cost P{n}", cost[n]) for n in (1, 2)] + [
+		card(f"Manual Entry Cost P{n}", manual[n]) for n in (1, 2)
+	]
+
+
+def get_values(columns, data, fieldname):
+	i = [c["fieldname"] for c in columns].index(fieldname)
+	return [row[i] for row in data]
+
+
+def get_no_kg_summary(columns, data):
+	"""The number of Item Wise rows that have an RM cost but no RM weight."""
+	missing = set()
+	for n in (1, 2):
+		costs, kgs = get_values(columns, data, f"p{n}_rm_cost"), get_values(columns, data, f"p{n}_rm_kg")
+		missing.update(i for i, (cost, kg) in enumerate(zip(costs, kgs)) if cost and not kg)
+	return [card("Rows without RM Kg", len(missing), "Int")]
+
+
+def get_made_to_order_summary(columns, data):
+	"""The totals of the lines that have a margin."""
+	margins = get_values(columns, data, "margin")
+
+	def total(fieldname):
+		return sum(flt(v) for v, m in zip(get_values(columns, data, fieldname), margins) if m is not None)
+
+	value, margin = total("value"), total("margin")
+	kgs = get_values(columns, data, "rm_kg")
+	return [
+		card("Selling Value", value),
+		card("RM Cost", total("rm_cost")),
+		card("RM Margin", margin),
+		card("RM Margin %", margin / value * 100 if value else 0, "Percent"),
+		card("Manual Entry Cost", total("manual_cost")),
+		card("Lines without RM Kg", sum(1 for kg in kgs if not kg), "Int"),
+	]
 
 
 def get_group_by(filters):
@@ -155,14 +227,14 @@ def get_columns(group_by, filters):
 	return columns
 
 
-def get_data(filters, group_by):
+def get_data(filters, group_by, periods):
 	"""
 	Returns 1 row for each group of FG attribute values. RM cost is
 	the real FIFO cost of the Stock Entries of the submitted RM Job Cards, linked and manual.
 	Pieces are the completed and rejected qty of these Job Cards.
 	"""
 	groups = {}
-	for n, job_cards, values, usage in get_period_usage(filters, group_by):
+	for n, job_cards, values, usage in periods:
 		for jc in job_cards:
 			key = tuple(values[jc.name].get(attribute) or "" for attribute in group_by)
 			g = groups.setdefault(
@@ -248,12 +320,10 @@ def get_usage(job_cards):
 	return usage
 
 
-def get_item_wise(filters):
+def get_item_wise(filters, periods):
 	"""1 row for each FG item and RM item, with the sizes and ROL of both, and both periods."""
-	attributes = [a for _label, a, _number in ITEM_ATTRIBUTES if a != QUALITY] + list(
-		QUERY_ATTRIBUTES["quality"]
-	)
-	rows = get_item_wise_rows(get_period_usage(filters, attributes))
+	attributes = get_item_attributes()
+	rows = get_item_wise_rows(periods)
 	rm_items = {key[1] for key in rows if key[1]}
 	items = {key[0] for key in rows} | rm_items
 	details = {}
@@ -412,6 +482,134 @@ def build_made_to_order(lines, job_cards, values, usage, rm_details):
 		data[-1] += [margin, None if margin is None else margin / value * 100]
 	data.sort(key=lambda d: (d[-1] is None, d[-1] or 0, d[0]))
 	return columns, data
+
+
+def get_price_usage(filters):
+	"""
+	1 row for each FG item made in both periods: the change of its RM cost per piece, split into the
+	part from the RM price and the part from the usage and the RM choice. Not for Made to Order items.
+	"""
+	periods = list(get_period_usage(filters, get_item_attributes()))
+	items = get_item_totals(periods)
+	rm_items = {item for row in items.values() for n in (1, 2) for item in row[n].rm}
+	details = {}
+	for chunk in chunks({*items, *rm_items}):
+		for d in frappe.get_all(
+			"Item", filters={"name": ("in", chunk)}, fields=["name", "description", "made_to_order"]
+		):
+			details[d.name] = d
+	items = {name: row for name, row in items.items() if not details.get(name, {}).get("made_to_order")}
+	columns, data = build_price_usage(filters, items, details, get_reorder_levels(set(items)))
+
+	def total(fieldname):
+		pieces = get_values(columns, data, "p2_pieces")
+		return sum(flt(v) * flt(p) for v, p in zip(get_values(columns, data, fieldname), pieces))
+
+	summary = [
+		card("Items Compared", len(data), "Int"),
+		card("Cost Impact on P2", total("change_piece")),
+		card("From RM Price", total("price_effect")),
+		card("From Usage and RM Choice", total("usage_effect")),
+	]
+	return columns, data, None, None, summary
+
+
+def get_item_totals(periods):
+	"""{FG item: {period: pieces, rm: {RM item: [qty, cost]}}}, and the attribute cells of the item."""
+	items = {}
+	for n, job_cards, values, usage in periods:
+		for jc in job_cards:
+			row = items.setdefault(
+				jc.production_item,
+				{
+					"cells": get_cells(values[jc.name]),
+					1: frappe._dict(pieces=0, rm={}),
+					2: frappe._dict(pieces=0, rm={}),
+				},
+			)
+			row[n].pieces += get_pieces(jc)
+			for rm_item, used in usage.get(jc.name, {}).items():
+				total = row[n].rm.setdefault(rm_item, [0, 0])
+				total[0] += used.qty
+				total[1] += used.cost
+	return items
+
+
+def split_change(p1, p2):
+	"""
+	(cost per piece P1, P2, price effect) of 1 FG item. The price effect is the rate change of the RM
+	items used in both periods, at the usage of P2. The rest of the change is usage and RM choice.
+	"""
+	per_piece = [sum(cost for _qty, cost in p.rm.values()) / p.pieces for p in (p1, p2)]
+	price = 0
+	for rm_item, (qty, cost) in p2.rm.items():
+		old_qty, old_cost = p1.rm.get(rm_item, (0, 0))
+		if qty and old_qty:
+			price += qty / p2.pieces * (cost / qty - old_cost / old_qty)
+	return per_piece[0], per_piece[1], price
+
+
+def build_price_usage(filters, items, details, levels):
+	"""(columns, data), the highest cost impact first, or the highest FG ROL."""
+	used = get_used_attributes(row["cells"] for row in items.values())
+	columns = [
+		column("item", "Item", "Link", 130, "Item"),
+		column("description", "Description", "Data", 300),
+		column("rol", "ROL", "Float", 80),
+		*(attribute_column(f"att_{i}", ITEM_ATTRIBUTES[i][0], i) for i in used),
+		column("rm_1", "RM P1", "Data", 130),
+		column("rm_description_1", "RM Description P1", "Data", 280),
+		column("rm_2", "RM P2", "Data", 130),
+		column("rm_description_2", "RM Description P2", "Data", 280),
+		column("rm_changed", "RM Changed", "Check", 90),
+		column("p1_pieces", "Pieces P1", "Float", 90),
+		column("p2_pieces", "Pieces P2", "Float", 90),
+		column("p1_per_piece", "RM Cost per Piece P1", "Currency", 120),
+		column("p2_per_piece", "RM Cost per Piece P2", "Currency", 120),
+		column("change_piece", "Change per Piece", "Currency", 110),
+		column("price_effect", "From RM Price", "Currency", 110),
+		column("usage_effect", "From Usage and RM Choice", "Currency", 150),
+		column("change", "Change % (per Piece)", "Percent", 110),
+		column("impact", "Cost Impact on P2", "Currency", 130),
+	]
+	data = []
+	for item, row in items.items():
+		p1, p2 = row[1], row[2]
+		if not (p1.pieces and p2.pieces and p1.rm and p2.rm):
+			continue
+		old, new, price = split_change(p1, p2)
+		rm = [sorted(p.rm) for p in (p1, p2)]
+		rm_cells = []
+		for names in rm:
+			rm_cells += [
+				", ".join(names),
+				", ".join((details.get(d) or {}).get("description") or d for d in names),
+			]
+		data.append(
+			[
+				item,
+				(details.get(item) or {}).get("description"),
+				levels.get(item),
+				*(get_value(row["cells"], i) for i in used),
+				*rm_cells,
+				int(rm[0] != rm[1]),
+				p1.pieces,
+				p2.pieces,
+				old,
+				new,
+				new - old,
+				price,
+				new - old - price,
+				change_percent(old, new),
+				(new - old) * p2.pieces,
+			]
+		)
+	rol = [c["fieldname"] for c in columns].index("rol")
+	if filters.sort_by == "FG ROL":
+		data.sort(key=lambda d: (-flt(d[rol]), d[0]))
+	else:
+		data.sort(key=lambda d: (-abs(d[-1]), d[0]))
+	return columns, [blank_zeros(d) for d in data]
 
 
 def get_cells(attributes):

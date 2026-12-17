@@ -67,3 +67,14 @@ class TestRmCostUtils(FrappeTestCase):
 			(rows[0]["margin"], rows[0]["margin_percent"], rows[0]["description"]), (20, 25, "Special")
 		)
 		self.assertIsNone(rows[2]["margin"])
+
+	def test_change_splits_into_price_and_usage(self):
+		p1 = frappe._dict(pieces=10, rm={"ROD": [1, 500]})
+		p2 = frappe._dict(pieces=10, rm={"ROD": [1.1, 660]})
+		old, new, price = report.split_change(p1, p2)
+		self.assertEqual((old, new, round(price, 6)), (50, 66, 11))
+
+	def test_change_of_rm_is_not_a_price_change(self):
+		p1 = frappe._dict(pieces=10, rm={"ROD": [1, 500]})
+		p2 = frappe._dict(pieces=10, rm={"BAR": [2, 800]})
+		self.assertEqual(report.split_change(p1, p2), (50, 80, 0))
