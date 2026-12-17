@@ -89,7 +89,7 @@ frappe.query_reports["RM Cost of Items Made"] = {
 		},
 		{
 			fieldname: "sort_by",
-			label: __("Sort By (Item Wise)"),
+			label: __("Sort By"),
 			fieldtype: "Select",
 			options: ["Item", "FG ROL", "RM ROL"].join("\n"),
 			default: "Item",

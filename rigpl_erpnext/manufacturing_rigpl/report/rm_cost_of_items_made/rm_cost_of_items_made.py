@@ -112,7 +112,47 @@ def get_explainer():
 			"Groups come from Item attributes. A blank group means the item has no value for that attribute.",
 		),
 	]
-	return explainer_html(columns, managers, about)
+	filters = [
+		("View", "Chooses the question the report answers. The four options are below."),
+		(
+			"View: Comparison",
+			"Totals by group, Period 1 against Period 2. Use it for the overall picture: did a type of tool get costlier per piece? Rows are set by Group By.",
+		),
+		(
+			"View: Item Wise",
+			"One row for each finished item and RM item, with the descriptions, sizes and ROL of both. Use it to see what RM an item took, how much and at what cost.",
+		),
+		(
+			"View: Price vs Usage",
+			"One row for each finished item made in both periods. It splits the change in cost per piece into RM price against usage and choice of RM. Use it to decide if a rise is a purchase or a shop floor matter. No Made to Order items.",
+		),
+		(
+			"View: Made to Order",
+			"One row for each Sales Order line of a made to order item, with selling value and RM margin, the lowest first. A Job Card in either period selects the line; its cost counts all its Job Cards.",
+		),
+		("Item Code", "Only this finished item (not an RM item). All views."),
+		(
+			"Period 1 From, Period 1 To",
+			"The older period, by the posting date of the Job Card. Default: 1 January of last year to the same day as today, one year ago.",
+		),
+		(
+			"Period 2 From, Period 2 To",
+			"The newer period. Default: 1 January of this year to today. Change % compares Period 2 with Period 1.",
+		),
+		(
+			"Group By",
+			"Comparison only. Item Attributes that make 1 row, for example Base Material and Tool Type (the default when empty), or add d1_mm for a row for each diameter. A blank cell means the item does not have that attribute.",
+		),
+		("Base Material", "Only finished items of this material, for example HSS or Carbide. All views."),
+		("Tool Type", "Only finished items of this tool type, for example Square Tool Bits. All views."),
+		("Item Template", "Only the variants of this Item template. All views."),
+		("BOM Template", "Only Job Cards whose Process Sheet uses this BOM Template. All views."),
+		(
+			"Sort By",
+			"Item Wise: Item (the usual item order), FG ROL or RM ROL, highest first. Price vs Usage: FG ROL, else the largest money impact first. Not used in Comparison and Made to Order.",
+		),
+	]
+	return explainer_html(columns, managers, about, filters)
 
 
 def execute(filters=None):

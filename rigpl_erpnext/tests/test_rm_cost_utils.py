@@ -1,3 +1,5 @@
+import re
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
@@ -78,3 +80,21 @@ class TestRmCostUtils(FrappeTestCase):
 		p1 = frappe._dict(pieces=10, rm={"ROD": [1, 500]})
 		p2 = frappe._dict(pieces=10, rm={"BAR": [2, 800]})
 		self.assertEqual(report.split_change(p1, p2), (50, 80, 0))
+
+
+class TestReportHelp(FrappeTestCase):
+	def test_every_filter_has_help(self):
+		"""A new report filter needs a row in the Filters section of get_explainer."""
+		for report_module in (
+			"manufacturing_rigpl.report.rm_cost_of_items_made.rm_cost_of_items_made",
+			"manufacturing_rigpl.report.rm_wastage_analysis.rm_wastage_analysis",
+			"manufacturing_rigpl.report.scrap_mass_balance.scrap_mass_balance",
+			"rigpl_erpnext.report.item_weight_check.item_weight_check",
+		):
+			module = frappe.get_module(f"rigpl_erpnext.{report_module}")
+			with open(module.__file__[:-3] + ".js") as js:
+				labels = re.findall(r'label: (?:__\()?"([^"]+)"', js.read())
+			html = module.get_explainer()
+			filters = html[html.index("Filters: what each one does") :].split("</details>")[0]
+			self.assertTrue(labels, report_module)
+			self.assertEqual([label for label in labels if label not in filters], [], report_module)

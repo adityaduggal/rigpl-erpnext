@@ -83,7 +83,35 @@ def get_explainer():
 			"Items of the item group Scrap. An item code starting with HSS or Carbide gives its Base Material.",
 		),
 	]
-	return explainer_html(columns, managers, about)
+	filters = [
+		("View", "Mass Balance, Scrap Items or Suggested Scrap %. The next three rows explain them."),
+		("View: Mass Balance", "RM in, FG out and loss for each group, against the loss % of the baseline."),
+		(
+			"View: Scrap Items",
+			"Each scrap item: kg received and sold, against the loss and the baseline. It needs no item weights for the received and sold kg.",
+		),
+		(
+			"View: Suggested Scrap %",
+			"The received scrap shared between FG types, as a % of RM in, to write the BOM Template scrap formulas. It needs a period from 2020 and Group By = Attributes.",
+		),
+		("From Date, To Date", "The period to check. Default: the last 12 months."),
+		(
+			"Baseline From, Baseline To",
+			"The period to compare with. Default: 2018. Clear a date to drop the comparison.",
+		),
+		("Base Material", "Only this material, also for the scrap items."),
+		("Tool Type", "Only this tool type. Needs a period from 2020."),
+		("BOM Template", "Only Job Cards of this BOM Template. Needs a period from 2020."),
+		(
+			"Operation",
+			"Only Job Cards of this RM operation. Needs a period from 2020. With Tool Type, BOM Template or Operation, a baseline before 2020 is left out.",
+		),
+		(
+			"Group By",
+			"Mass Balance rows: Attributes (Base Material and Tool Type), BOM Template or Operation.",
+		),
+	]
+	return explainer_html(columns, managers, about, filters)
 
 
 def execute(filters=None):

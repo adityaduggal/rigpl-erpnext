@@ -73,9 +73,10 @@ def explainer_html(
 	columns: Sequence[tuple[str, str]],
 	managers: Sequence[tuple[str, str]],
 	about: Sequence[tuple[str, str]] = (),
+	filters: Sequence[tuple[str, str]] = (),
 ) -> str:
 	"""
-	Returns the explainer of a report (#330): collapsed sections, "Intended use and results" from `about` (if given), "What each column means" from
+	Returns the explainer of a report (#330): collapsed sections, "Intended use and results" from `about` and "Filters" from `filters` (if given), "What each column means" from
 	`columns` and "For managers: how to change it" from `managers`. Both are (name, text) pairs.
 	"""
 
@@ -89,6 +90,8 @@ def explainer_html(
 		)
 
 	intro = section("Intended use and results", about) if about else ""
+	if filters:
+		intro += section("Filters: what each one does", filters)
 	return (
 		intro
 		+ section("What each column means", columns)

@@ -69,7 +69,17 @@ def get_explainer():
 		),
 		("Effect", "Over Limit uses the settings of today, also for old Job Cards."),
 	]
-	return explainer_html(columns, managers, about)
+	filters = [
+		("From Date, To Date", "Job Cards posted in these dates. Default: the last month."),
+		(
+			"Group By",
+			"Empty: one row for each RM row of a Job Card, with the reason and the user. BOM Template, FG Item or RM Item: totals, the highest Excess Value first.",
+		),
+		("BOM Template", "Only Job Cards of this BOM Template."),
+		("Over Limit Only", "Only the rows that break the qty or value limit of today."),
+		("Bypassed Only", "Only the rows where a user ticked Bypass Qty Check."),
+	]
+	return explainer_html(columns, managers, about, filters)
 
 
 def execute(filters=None):

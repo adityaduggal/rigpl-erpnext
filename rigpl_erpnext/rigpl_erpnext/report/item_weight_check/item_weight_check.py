@@ -79,7 +79,18 @@ def get_explainer():
 		),
 		("Actual weight", "Weight Per Unit on the variant Item, in its Weight UOM."),
 	]
-	return explainer_html(columns, managers, about)
+	filters = [
+		(
+			"Weight in",
+			"Show the weights in this Mass UOM. Empty: the Weight UOM of each template. Error % does not change.",
+		),
+		("Only with Actual Weight", "Only the variants that somebody weighed, to judge a formula."),
+		("Template", "Only the variants of this template."),
+		("Base Material, Tool Type, Quality", "Narrow the variants by these attributes."),
+		("Brand, Series, Special Treatment", "Narrow the variants by these attributes."),
+		("Purpose, Type Selector, Material to Machine", "Narrow the variants by these attributes."),
+	]
+	return explainer_html(columns, managers, about, filters)
 
 
 def execute(filters=None):
