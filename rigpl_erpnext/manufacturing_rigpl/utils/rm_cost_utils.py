@@ -22,10 +22,10 @@ MANUAL_PURPOSES = ("Material Issue", "Repack")
 DAYS_BEFORE, DAYS_AFTER = 180, 90
 
 
-def get_rm_job_cards(from_date, to_date, bom_template=None):
+def get_rm_job_cards(from_date=None, to_date=None, bom_template=None, sales_order_items=None):
 	"""
 	Returns the submitted Job Cards of the RM operations posted from `from_date` to `to_date`, with
-	the BOM Template of their Process Sheet.
+	the BOM Template of their Process Sheet. Give the dates, or the Sales Order Items.
 	"""
 	jc = frappe.qb.DocType("Process Job Card RIGPL")
 	ps = frappe.qb.DocType("Process Sheet")
@@ -46,12 +46,16 @@ def get_rm_job_cards(from_date, to_date, bom_template=None):
 		)
 		.where(jc.docstatus == 1)
 		.where(jc.allow_consumption_of_rm == 1)
-		.where(jc.posting_date[from_date:to_date])
 		.orderby(jc.posting_date)
 	)
 	if bom_template:
 		query = query.where(ps.bom_template == bom_template)
-	return query.run(as_dict=True)
+	if sales_order_items is None:
+		return query.where(jc.posting_date[from_date:to_date]).run(as_dict=True)
+	job_cards = []
+	for chunk in chunks(sales_order_items):
+		job_cards += query.where(jc.sales_order_item.isin(chunk)).run(as_dict=True)
+	return job_cards
 
 
 def get_rm_rows(job_cards):

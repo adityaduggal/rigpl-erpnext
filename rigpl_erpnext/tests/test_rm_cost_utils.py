@@ -39,3 +39,31 @@ class TestRmCostUtils(FrappeTestCase):
 		self.assertEqual((row["att_1"], row["att_4"], row["rm_item"]), ("M2", 6, "ROD"))
 		self.assertEqual((row["p2_pieces"], row["p2_rm_kg"], row["p2_per_piece"]), (10, 1.5, 20))
 		self.assertEqual((row["rol"], row["rm_rol"], row["rm_att_4"]), (100, 5, 8))
+
+	def test_made_to_order_lowest_margin_first(self):
+		def jc(name, line):
+			return frappe._dict(name=name, sales_order_item=line, total_completed_qty=2)
+
+		def line(order, amount):
+			return frappe._dict(
+				parent=order,
+				order=frappe._dict(),
+				item_code="CSP",
+				description="<p>Special</p>",
+				qty=2,
+				base_net_rate=amount / 2,
+				base_net_amount=amount,
+			)
+
+		used = {"ROD": frappe._dict(kg=None, cost=60, manual_cost=0)}
+		lines = {"L1": line("SO1", 200), "L2": line("SO2", 80), "L3": line("SO3", 0)}
+		job_cards = [jc("A", "L1"), jc("B", "L2"), jc("C", "L3")]
+		columns, data = report.build_made_to_order(
+			lines, job_cards, {d.name: {} for d in job_cards}, {d.name: used for d in job_cards}, {}
+		)
+		rows = [dict(zip([c["fieldname"] for c in columns], d)) for d in data]
+		self.assertEqual([r["sales_order"] for r in rows], ["SO2", "SO1", "SO3"])
+		self.assertEqual(
+			(rows[0]["margin"], rows[0]["margin_percent"], rows[0]["description"]), (20, 25, "Special")
+		)
+		self.assertIsNone(rows[2]["margin"])

@@ -6,7 +6,7 @@ of each HSS Punch in 2025 against 2026.
 """
 
 import frappe
-from frappe.utils import add_years, flt, get_first_day, getdate, nowdate
+from frappe.utils import add_years, flt, get_first_day, getdate, nowdate, strip_html_tags
 
 from rigpl_erpnext.manufacturing_rigpl.utils.rm_cost_utils import (
 	add_usage,
@@ -52,7 +52,7 @@ def get_explainer():
 		),
 		(
 			"How to use it",
-			"1. Set Period 1 and Period 2 (default: last year to the same day, and this year). 2. View Comparison sums by the Group By attributes. View Item Wise shows one row for each finished item and RM item, with the descriptions, sizes and ROL of both. Set Sort By to FG ROL or RM ROL to see the high ROL items first. 3. Narrow with Item Code, Base Material, Tool Type, template or BOM Template.",
+			"1. Set Period 1 and Period 2 (default: last year to the same day, and this year). 2. View Comparison sums by the Group By attributes. View Item Wise shows one row for each finished item and RM item, with the descriptions, sizes and ROL of both. Set Sort By to FG ROL or RM ROL to see the high ROL items first. View Made to Order shows one row for each Sales Order line of a made to order item, with its selling value and RM margin, the lowest margin first. 3. Narrow with Item Code, Base Material, Tool Type, template or BOM Template.",
 		),
 		(
 			"Final result",
@@ -71,6 +71,14 @@ def get_explainer():
 		(
 			"ROL, RM ROL",
 			"Item Wise only: the highest warehouse reorder level of the item and of the raw material.",
+		),
+		(
+			"Made to Order: Sales Order to Selling Value",
+			"The Sales Order line: its description, order qty, net rate and net value in company currency. Sizes come from the Made to Order Item Attributes.",
+		),
+		(
+			"Made to Order: RM Margin, RM Margin %",
+			"Selling Value less the RM cost of all Job Cards of the line. It is not gross profit: there is no process cost. Check Pieces Made against Order Qty: with fewer pieces made, the margin is too high. Empty without a selling value or an RM cost.",
 		),
 		("Pieces P1 / P2", "Completed plus rejected qty of the period."),
 		("RM Qty P1 / P2", "Raw material qty used, in its stock UOM. A group can mix units."),
@@ -99,6 +107,8 @@ def get_explainer():
 
 def execute(filters=None):
 	filters = frappe._dict(filters or {})
+	if filters.view == "Made to Order":
+		return get_made_to_order(filters)
 	if filters.view == "Item Wise":
 		return get_item_wise(filters)
 	group_by = get_group_by(filters)
@@ -184,7 +194,7 @@ def change_percent(old, new):
 	return (new - old) / old * 100 if old and new else 0
 
 
-def get_period_usage(filters, attributes):
+def get_period_usage(filters, attributes, with_usage=True):
 	"""Yields (period number, Job Cards, {Job Card: attribute values}, usage) of the 2 periods."""
 	wanted = {
 		attribute: value
@@ -196,7 +206,7 @@ def get_period_usage(filters, attributes):
 		job_cards = get_job_cards(filters, from_date, to_date)
 		values = get_fg_attribute_values(job_cards, attributes)
 		job_cards = [d for d in job_cards if all(values[d.name].get(a) == v for a, v in wanted.items())]
-		yield n, job_cards, values, get_usage(job_cards)
+		yield n, job_cards, values, get_usage(job_cards) if with_usage else {}
 
 
 def get_job_cards(filters, from_date, to_date):
@@ -278,6 +288,130 @@ def get_item_wise_rows(periods):
 					total.manual_cost += used.manual_cost
 					total.kg = None if total.kg is None or used.kg is None else total.kg + used.kg
 	return rows
+
+
+def get_made_to_order(filters):
+	"""
+	1 row for each Sales Order line of a Made to Order item that has an RM Job Card in a period:
+	its selling value less the RM cost of all its Job Cards. The lowest margin first.
+	"""
+	attributes = [a for _label, a, _number in ITEM_ATTRIBUTES if a != QUALITY] + list(
+		QUERY_ATTRIBUTES["quality"]
+	)
+	job_cards = [
+		jc for _n, cards, _values, _usage in get_period_usage(filters, attributes, False) for jc in cards
+	]
+	mto_items = set()
+	for chunk in chunks(d.production_item for d in job_cards):
+		mto_items.update(
+			frappe.get_all("Item", filters={"name": ("in", chunk), "made_to_order": 1}, pluck="name")
+		)
+	lines = get_sales_order_lines(
+		{d.sales_order_item for d in job_cards if d.production_item in mto_items and d.sales_order_item}
+	)
+
+	# All the Job Cards of a line, also those outside the periods: else the cost is not complete
+	permitted = permitted_names("Process Job Card RIGPL", {"docstatus": 1, "sales_order_item": ("is", "set")})
+	job_cards = [d for d in get_rm_job_cards(sales_order_items=list(lines)) if d.name in permitted]
+	values = get_fg_attribute_values(job_cards, attributes)
+	usage = get_usage(job_cards)
+
+	rm_items = {item for used in usage.values() for item in used}
+	rm_details = {}
+	for chunk in chunks(rm_items):
+		for d in frappe.get_all("Item", filters={"name": ("in", chunk)}, fields=["name", "description"]):
+			rm_details[d.name] = d.description
+	return build_made_to_order(lines, job_cards, values, usage, rm_details)
+
+
+def get_sales_order_lines(names):
+	"""{Sales Order Item: line with its Sales Order} of the submitted Sales Orders the user can read."""
+	items = []
+	for chunk in chunks(names):
+		items += frappe.get_all(
+			"Sales Order Item",
+			filters={"name": ("in", chunk), "docstatus": 1},
+			fields=["name", "parent", "item_code", "description", "qty", "base_net_rate", "base_net_amount"],
+		)
+	orders = {}
+	for chunk in chunks(d.parent for d in items):
+		for d in frappe.get_list(
+			"Sales Order",
+			filters={"name": ("in", chunk)},
+			fields=["name", "customer_name", "transaction_date"],
+			limit_page_length=0,
+		):
+			orders[d.name] = d
+	return {d.name: frappe._dict(d, order=orders[d.parent]) for d in items if d.parent in orders}
+
+
+def build_made_to_order(lines, job_cards, values, usage, rm_details):
+	"""(columns, data) of the Made to Order view."""
+	rows = {}
+	for jc in job_cards:
+		row = rows.setdefault(
+			jc.sales_order_item,
+			frappe._dict(cells=get_cells(values[jc.name]), pieces=0, rm=new_total(), rm_items=set()),
+		)
+		row.pieces += flt(jc.total_completed_qty)
+		for rm_item, used in usage.get(jc.name, {}).items():
+			row.rm_items.add(rm_item)
+			row.rm.cost += used.cost
+			row.rm.manual_cost += used.manual_cost
+			row.rm.kg = None if row.rm.kg is None or used.kg is None else row.rm.kg + used.kg
+
+	used_attributes = get_used_attributes(row.cells for row in rows.values())
+	columns = [
+		column("sales_order", "Sales Order", "Link", 120, "Sales Order"),
+		column("so_date", "SO Date", "Date", 90),
+		column("customer", "Customer", "Data", 200),
+		column("item", "Item", "Link", 130, "Item"),
+		column("description", "SO Description", "Data", 320),
+		*(attribute_column(f"att_{i}", ITEM_ATTRIBUTES[i][0], i) for i in used_attributes),
+		column("order_qty", "Order Qty", "Float", 90),
+		column("pieces", "Pieces Made", "Float", 100),
+		column("rate", "Selling Rate", "Currency", 100),
+		column("value", "Selling Value", "Currency", 110),
+		column("rm_items", "RM Items", "Data", 140),
+		column("rm_description", "RM Description", "Data", 300),
+		column("rm_kg", "RM Kg", "Float", 80),
+		column("manual_cost", "Manual STE Cost", "Currency", 120),
+		column("rm_cost", "RM Cost", "Currency", 110),
+		column("margin", "RM Margin", "Currency", 110),
+		column("margin_percent", "RM Margin %", "Percent", 100),
+	]
+	data = []
+	for name, row in rows.items():
+		line = lines[name]
+		value = flt(line.base_net_amount)
+		# No margin without a selling value or an RM cost: it would read as a full loss or a full profit
+		margin = value - row.rm.cost if value and row.rm.cost else None
+		rm_items = sorted(row.rm_items)
+		data.append(
+			blank_zeros(
+				[
+					line.parent,
+					line.order.transaction_date,
+					line.order.customer_name,
+					line.item_code,
+					strip_html_tags(line.description or "").strip(),
+					*(get_value(row.cells, i) for i in used_attributes),
+					line.qty,
+					row.pieces,
+					line.base_net_rate,
+					value,
+					", ".join(rm_items),
+					", ".join(rm_details.get(d) or d for d in rm_items),
+					row.rm.kg if rm_items else None,
+					row.rm.manual_cost,
+					row.rm.cost,
+				]
+			)
+		)
+		# A margin of 0 is a result, not an empty cell
+		data[-1] += [margin, None if margin is None else margin / value * 100]
+	data.sort(key=lambda d: (d[-1] is None, d[-1] or 0, d[0]))
+	return columns, data
 
 
 def get_cells(attributes):
