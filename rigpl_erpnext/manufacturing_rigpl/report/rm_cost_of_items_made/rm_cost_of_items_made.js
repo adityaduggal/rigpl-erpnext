@@ -8,6 +8,14 @@ const rm_cost_year = frappe.datetime.get_today().slice(0, 4);
 frappe.query_reports["RM Cost of Items Made"] = {
 	filters: [
 		{
+			fieldname: "view",
+			label: __("View"),
+			fieldtype: "Select",
+			options: ["Comparison", "Item Wise"].join("\n"),
+			default: "Comparison",
+		},
+		{ fieldname: "item_code", label: __("Item Code"), fieldtype: "Link", options: "Item" },
+		{
 			fieldname: "from_date_1",
 			label: __("Period 1 From"),
 			fieldtype: "Date",

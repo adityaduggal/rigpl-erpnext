@@ -9,15 +9,32 @@ import frappe
 from frappe.utils import add_years, flt, get_first_day, getdate, nowdate
 
 from rigpl_erpnext.manufacturing_rigpl.utils.rm_cost_utils import (
+	add_usage,
 	get_fg_attribute_values,
+	get_item_weights,
+	get_manual_rm_costs,
 	get_rm_costs,
 	get_rm_job_cards,
-	get_rm_rows,
 )
-from rigpl_erpnext.utils.report_utils import blank_zeros, explainer_html
+from rigpl_erpnext.utils.attribute_query import QUERY_ATTRIBUTES
+from rigpl_erpnext.utils.item_attribute_utils import chunks, get_item_sort_keys
+from rigpl_erpnext.utils.report_utils import blank_zeros, explainer_html, permitted_names
 
 DEFAULT_GROUP_BY = ["Base Material", "Tool Type"]
 PERIOD_FIELDS = ("pieces", "rm_qty", "rm_cost")
+QUALITY = "Quality"
+# Item Wise attribute columns: (label, attribute, is a number)
+ITEM_ATTRIBUTES = (
+	("Base Material", "Base Material", False),
+	(QUALITY, QUALITY, False),
+	("Tool Type", "Tool Type", False),
+	("Special Treatment", "Special Treatment", False),
+	("d1", "d1_mm", True),
+	("w1", "w1_mm", True),
+	("l1", "l1_mm", True),
+	("d2", "d2_mm", True),
+	("l2", "l2_mm", True),
+)
 
 
 @frappe.whitelist()
@@ -30,11 +47,11 @@ def get_explainer():
 		),
 		(
 			"How it works",
-			"It takes the submitted Job Cards of the raw material operations in each period and adds the FIFO cost of the raw material in their Stock Entries. Pieces are completed plus rejected qty. Groups come from the attributes of the finished item.",
+			"It takes the submitted Job Cards of the raw material operations in each period and adds the FIFO cost of the raw material in their Stock Entries. Where a Job Card bypasses the RM Qty Check, it also adds the manual Material Issue and Repack entries that name the Job Card in their remarks. Pieces are completed plus rejected qty.",
 		),
 		(
 			"How to use it",
-			"1. Set Period 1 and Period 2 (default: last year to the same day, and this year). 2. Choose Group By attributes. 3. Narrow with Base Material, Tool Type, template or BOM Template. 4. Tick Show Items to see each item and its raw material.",
+			"1. Set Period 1 and Period 2 (default: last year to the same day, and this year). 2. View Comparison sums by the Group By attributes. View Item Wise shows one row for each finished item and RM item, with its description and sizes. 3. Narrow with Item Code, Base Material, Tool Type, template or BOM Template.",
 		),
 		(
 			"Final result",
@@ -51,7 +68,9 @@ def get_explainer():
 			"The group of the finished item, and with Show Items the item and the raw material used.",
 		),
 		("Pieces P1 / P2", "Completed plus rejected qty of the period."),
-		("RM Qty P1 / P2", "Raw material qty issued, in its stock UOM. A group can mix units."),
+		("RM Qty P1 / P2", "Raw material qty used, in its stock UOM. A group can mix units."),
+		("RM Kg P1 / P2", "Item Wise only: the weight of that RM. Empty when the RM item has no weight."),
+		("Manual STE Cost P1 / P2", "Item Wise only: the part of RM Cost from the manual Stock Entries."),
 		("RM Cost P1 / P2", "FIFO cost of that raw material."),
 		("RM Cost per Piece P1 / P2", "RM Cost divided by Pieces."),
 		("Change % (per Piece)", "Period 2 against Period 1. Empty when one period has no pieces."),
@@ -60,6 +79,10 @@ def get_explainer():
 		(
 			"Data",
 			"A wrong value comes from the Job Card or its Stock Entry, or from the purchase rate of the raw material.",
+		),
+		(
+			"Manual entries",
+			"Write the Job Card number in the remarks, for example JC2727451. An entry that names several Job Cards is shared by their pieces. RM returned by a Repack is taken off the cost.",
 		),
 		(
 			"Grouping",
@@ -71,6 +94,8 @@ def get_explainer():
 
 def execute(filters=None):
 	filters = frappe._dict(filters or {})
+	if filters.view == "Item Wise":
+		return get_item_wise(filters)
 	group_by = get_group_by(filters)
 	return get_columns(group_by, filters), get_data(filters, group_by)
 
@@ -123,36 +148,11 @@ def get_columns(group_by, filters):
 def get_data(filters, group_by):
 	"""
 	Returns 1 row for each group of FG attribute values (and FG item with Show Items). RM cost is
-	the cost of the RM rows of the Stock Entries of the submitted RM Job Cards (the real FIFO cost).
+	the real FIFO cost of the Stock Entries of the submitted RM Job Cards, linked and manual.
 	Pieces are the completed and rejected qty of these Job Cards.
 	"""
-	wanted = {
-		attribute: value
-		for attribute, value in (("Base Material", filters.bm), ("Tool Type", filters.tt))
-		if value
-	}
-	attributes = list(dict.fromkeys(group_by + list(wanted)))
 	groups = {}
-	for n, (_label, from_date, to_date) in enumerate(get_periods(filters), start=1):
-		job_cards = get_rm_job_cards(from_date, to_date, filters.bom_template)
-		if filters.item_template:
-			templates = (
-				dict(
-					frappe.get_all(
-						"Item",
-						filters={"name": ("in", list({d.production_item for d in job_cards}))},
-						fields=["name", "variant_of"],
-						as_list=True,
-					)
-				)
-				if job_cards
-				else {}
-			)
-			job_cards = [d for d in job_cards if templates.get(d.production_item) == filters.item_template]
-		values = get_fg_attribute_values(job_cards, attributes)
-		job_cards = [d for d in job_cards if all(values[d.name].get(a) == v for a, v in wanted.items())]
-		names = [d.name for d in job_cards]
-		rm_rows, costs = get_rm_rows(names), get_rm_costs(names)
+	for n, job_cards, values, usage in get_period_usage(filters, group_by):
 		for jc in job_cards:
 			key = tuple(values[jc.name].get(attribute) or "" for attribute in group_by)
 			if filters.show_items:
@@ -160,12 +160,11 @@ def get_data(filters, group_by):
 			g = groups.setdefault(
 				key, frappe._dict(rm_items=set(), **{f"p{i}_{f}": 0 for i in (1, 2) for f in PERIOD_FIELDS})
 			)
-			g[f"p{n}_pieces"] += flt(jc.total_completed_qty) + flt(jc.total_rejected_qty)
-			for row in rm_rows.get(jc.name, []):
-				qty, cost = costs.get((jc.name, row.item_code), (0, 0))
-				g[f"p{n}_rm_qty"] += qty
-				g[f"p{n}_rm_cost"] += cost
-				g.rm_items.add(row.item_code)
+			g[f"p{n}_pieces"] += get_pieces(jc)
+			for rm_item, used in usage.get(jc.name, {}).items():
+				g[f"p{n}_rm_qty"] += used.qty
+				g[f"p{n}_rm_cost"] += used.cost
+				g.rm_items.add(rm_item)
 	data = []
 	for key in sorted(groups):
 		g = groups[key]
@@ -177,6 +176,170 @@ def get_data(filters, group_by):
 			pieces, cost = g[f"p{n}_pieces"], g[f"p{n}_rm_cost"]
 			per_piece.append(cost / pieces if pieces else 0)
 			row += [pieces, g[f"p{n}_rm_qty"], cost, per_piece[-1]]
-		row.append((per_piece[1] - per_piece[0]) / per_piece[0] * 100 if per_piece[0] and per_piece[1] else 0)
+		row.append(change_percent(*per_piece))
 		data.append(blank_zeros(row))
 	return data
+
+
+def get_pieces(jc):
+	return flt(jc.total_completed_qty) + flt(jc.total_rejected_qty)
+
+
+def change_percent(old, new):
+	return (new - old) / old * 100 if old and new else 0
+
+
+def get_period_usage(filters, attributes):
+	"""Yields (period number, Job Cards, {Job Card: attribute values}, usage) of the 2 periods."""
+	wanted = {
+		attribute: value
+		for attribute, value in (("Base Material", filters.bm), ("Tool Type", filters.tt))
+		if value
+	}
+	attributes = list(dict.fromkeys([*attributes, *wanted]))
+	for n, (_label, from_date, to_date) in enumerate(get_periods(filters), start=1):
+		job_cards = get_job_cards(filters, from_date, to_date)
+		values = get_fg_attribute_values(job_cards, attributes)
+		job_cards = [d for d in job_cards if all(values[d.name].get(a) == v for a, v in wanted.items())]
+		yield n, job_cards, values, get_usage(job_cards)
+
+
+def get_job_cards(filters, from_date, to_date):
+	"""The RM Job Cards of the period that the user can read, narrowed by the filters."""
+	permitted = permitted_names(
+		"Process Job Card RIGPL", {"docstatus": 1, "posting_date": ("between", [from_date, to_date])}
+	)
+	job_cards = [d for d in get_rm_job_cards(from_date, to_date, filters.bom_template) if d.name in permitted]
+	if filters.item_code:
+		job_cards = [d for d in job_cards if d.production_item == filters.item_code]
+	if filters.item_template:
+		templates = {}
+		for chunk in chunks(d.production_item for d in job_cards):
+			templates.update(
+				frappe.get_all(
+					"Item", filters={"name": ("in", chunk)}, fields=["name", "variant_of"], as_list=True
+				)
+			)
+		job_cards = [d for d in job_cards if templates.get(d.production_item) == filters.item_template]
+	return job_cards
+
+
+def get_usage(job_cards):
+	"""{Job Card: {RM item: qty, kg, cost, manual_cost}} of the linked and manual Stock Entries."""
+	linked = get_rm_costs(d.name for d in job_cards)
+	manual = get_manual_rm_costs(job_cards)
+	weights = get_item_weights([item for _jc, item in linked])
+	total = {}
+	for (job_card, item), (qty, cost) in linked.items():
+		add_usage(total, (job_card, item), qty, qty * weights[item] if item in weights else None, cost)
+	for key, (qty, kg, cost) in manual.items():
+		add_usage(total, key, qty, kg, cost)
+	usage = {}
+	for (job_card, item), (qty, kg, cost) in total.items():
+		manual_cost = manual.get((job_card, item), (0, 0, 0))[2]
+		usage.setdefault(job_card, {})[item] = frappe._dict(
+			qty=qty, kg=kg, cost=cost, manual_cost=manual_cost
+		)
+	return usage
+
+
+def get_item_wise(filters):
+	"""1 row for each FG item and RM item, with the attributes of the FG item and both periods."""
+	attributes = [a for _label, a, _number in ITEM_ATTRIBUTES if a != QUALITY] + list(
+		QUERY_ATTRIBUTES["quality"]
+	)
+	rows = get_item_wise_rows(get_period_usage(filters, attributes))
+	items = {key[0] for key in rows} | {key[1] for key in rows if key[1]}
+	details = {}
+	for chunk in chunks(items):
+		for d in frappe.get_all(
+			"Item", filters={"name": ("in", chunk)}, fields=["name", "description", "stock_uom"]
+		):
+			details[d.name] = d
+	return build_item_wise(filters, rows, details, get_item_sort_keys(key[0] for key in rows))
+
+
+def get_item_wise_rows(periods):
+	"""{(FG item, RM item, attribute values): totals of the 2 periods}. RM item is "" without RM."""
+	rows = {}
+	for n, job_cards, values, usage in periods:
+		for jc in job_cards:
+			attributes = values[jc.name]
+			quality = attributes.get(f"{attributes.get('Base Material')} Quality")
+			cells = tuple(
+				quality if attribute == QUALITY else attributes.get(attribute)
+				for _label, attribute, _number in ITEM_ATTRIBUTES
+			)
+			for rm_item, used in (usage.get(jc.name) or {"": None}).items():
+				row = rows.setdefault((jc.production_item, rm_item, cells), {1: new_total(), 2: new_total()})
+				total = row[n]
+				total.pieces += get_pieces(jc)
+				if used:
+					total.qty += used.qty
+					total.cost += used.cost
+					total.manual_cost += used.manual_cost
+					total.kg = None if total.kg is None or used.kg is None else total.kg + used.kg
+	return rows
+
+
+def new_total():
+	return frappe._dict(pieces=0, qty=0, kg=0, cost=0, manual_cost=0)
+
+
+def build_item_wise(filters, rows, details, sort_keys):
+	"""(columns, data). An attribute column shows only when a row has a value."""
+	used = [i for i in range(len(ITEM_ATTRIBUTES)) if any(key[2][i] is not None for key in rows)]
+	columns = [
+		column("item", "Item", "Link", 130, "Item"),
+		column("description", "Description", "Data", 300),
+		*(
+			column(
+				f"att_{i}",
+				ITEM_ATTRIBUTES[i][0],
+				"Float" if ITEM_ATTRIBUTES[i][2] else "Data",
+				80 if ITEM_ATTRIBUTES[i][2] else 110,
+			)
+			for i in used
+		),
+		column("rm_item", "RM Item", "Link", 130, "Item"),
+		column("rm_description", "RM Description", "Data", 300),
+		column("rm_uom", "RM UOM", "Data", 70),
+	]
+	for n in (1, 2):
+		columns += [
+			column(f"p{n}_pieces", f"Pieces P{n}", "Float", 90),
+			column(f"p{n}_rm_qty", f"RM Qty P{n}", "Float", 90),
+			column(f"p{n}_rm_kg", f"RM Kg P{n}", "Float", 90),
+			column(f"p{n}_manual_cost", f"Manual STE Cost P{n}", "Currency", 130),
+			column(f"p{n}_rm_cost", f"RM Cost P{n}", "Currency", 110),
+			column(f"p{n}_per_piece", f"RM Cost per Piece P{n}", "Currency", 120),
+		]
+	columns.append(column("change", "Change % (per Piece)", "Percent", 110))
+
+	data = []
+	for key in sorted(rows, key=lambda k: (sort_keys.get(k[0], ()), k[0], k[1])):
+		item, rm_item, cells = key
+		fg, rm = details.get(item) or {}, details.get(rm_item) or {}
+		row = [item, fg.get("description")]
+		for i in used:
+			value = cells[i]
+			row.append(flt(value) if ITEM_ATTRIBUTES[i][2] and value is not None else value)
+		row += [rm_item, rm.get("description"), rm.get("stock_uom")]
+		per_piece = []
+		for n in (1, 2):
+			total = rows[key][n]
+			per_piece.append(total.cost / total.pieces if total.pieces else 0)
+			row += [total.pieces, total.qty, total.kg, total.manual_cost, total.cost, per_piece[-1]]
+		row.append(change_percent(*per_piece))
+		data.append(blank_zeros(row))
+	return columns, data
+
+
+def column(fieldname, label, fieldtype, width, options=None):
+	return {
+		"fieldname": fieldname,
+		"label": label,
+		"fieldtype": fieldtype,
+		"width": width,
+		"options": options,
+	}

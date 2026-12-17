@@ -13,9 +13,8 @@ from frappe.utils import flt, getdate
 
 from ....utils.item_attribute_utils import chunks, get_attribute_map
 from ....utils.report_utils import blank_zeros, explainer_html, permitted_names
-from ....utils.uom_utils import get_factors_to
 from ...doctype.bom_template_rigpl.bom_template_rigpl import SCRAP_ITEM_GROUP
-from ...utils.rm_cost_utils import get_fg_attribute_values, get_rm_costs, get_rm_job_cards
+from ...utils.rm_cost_utils import get_fg_attribute_values, get_item_weights, get_rm_costs, get_rm_job_cards
 
 JOB_CARD_START = getdate("2020-01-01")
 ATTRIBUTES = ("Base Material", "Tool Type")
@@ -127,25 +126,6 @@ def get_period(filters, from_date, to_date):
 
 def new_row():
 	return frappe._dict(rm_kg=0.0, fg_kg=0.0, rejected_kg=0.0)
-
-
-def get_item_weights(items):
-	"""{item: kg of 1 stock unit}. An item without a weight is not in the result. 1 query per chunk."""
-	to_kg = get_factors_to("Kg")
-	weights = {}
-	for chunk in chunks(items):
-		for item in frappe.get_all(
-			"Item",
-			filters={"name": ("in", chunk)},
-			fields=["name", "stock_uom", "weight_uom", "weight_per_unit", "rig_calculated_weight"],
-		):
-			kg = to_kg.get(item.stock_uom)
-			if not kg:
-				weight = flt(item.weight_per_unit) or flt(item.rig_calculated_weight)
-				kg = weight * flt(to_kg.get(item.weight_uom))
-			if kg:
-				weights[item.name] = kg
-	return weights
 
 
 def get_job_card_balance(filters, from_date, to_date):
