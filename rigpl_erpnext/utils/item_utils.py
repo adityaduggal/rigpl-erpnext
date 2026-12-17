@@ -1,650 +1,591 @@
-# -*- coding: utf-8 -*-
 # Copyright (c) 2019, Rohit Industries Ltd. and contributors
 # For license information, please see license.txt
-
-from __future__ import unicode_literals
 
 import datetime
 
 import frappe
 from frappe.utils import cint, flt
 
+from rigpl_erpnext.utils.formula_utils import evaluate_formula
 from rigpl_erpnext.utils.item_attribute_utils import chunks, get_attribute_rows
 from rigpl_erpnext.website_rigpl.item_sync import set_web_long_description
 
 
 def delete_web_item(item_code):
-    """
-    Deletes the Website Item for an Item Code if it exists
-    """
-    wb_it = frappe.get_doc("Website Item", {"item_code": item_code})
-    if wb_it:
-        frappe.delete_doc(wb_it.doctype, wb_it.name, delete_permanently=True)
+	"""
+	Deletes the Website Item for an Item Code if it exists
+	"""
+	wb_it = frappe.get_doc("Website Item", {"item_code": item_code})
+	if wb_it:
+		frappe.delete_doc(wb_it.doctype, wb_it.name, delete_permanently=True)
 
 
 def get_pricing_rules_for_items(items, frm_dt=None, to_dt=None):
-    """
-    Returns {item_code: [Pricing Rules of the item code, for all customers]}, by Valid Upto and
-    Min Qty, 1 query for each chunk. A rule must start on or before `frm_dt` and end on or after
-    `to_dt`.
-    """
-    pr = frappe.qb.DocType("Pricing Rule")
-    pri = frappe.qb.DocType("Pricing Rule Item Code")
-    rules = {}
-    for chunk in chunks(items):
-        query = (
-            frappe.qb.from_(pr)
-            .join(pri).on(pri.parent == pr.name)
-            .select(pri.item_code, pr.name, pr.min_qty, pr.min_amt, pr.max_qty, pr.max_amt, pr.currency,
-                    pr.rate, pr.valid_from, pr.valid_upto)
-            .where((pr.apply_on == "Item Code") & (pr.applicable_for.isnull() | (pr.applicable_for == "")))
-            .where(pri.item_code.isin(chunk))
-            .orderby(pr.valid_upto)
-            .orderby(pr.min_qty)
-        )
-        if frm_dt:
-            query = query.where(pr.valid_from <= frm_dt)
-        if to_dt:
-            query = query.where(pr.valid_upto >= to_dt)
-        for row in query.run(as_dict=1):
-            rules.setdefault(row.pop("item_code"), []).append(row)
-    return rules
+	"""
+	Returns {item_code: [Pricing Rules of the item code, for all customers]}, by Valid Upto and
+	Min Qty, 1 query for each chunk. A rule must start on or before `frm_dt` and end on or after
+	`to_dt`.
+	"""
+	pr = frappe.qb.DocType("Pricing Rule")
+	pri = frappe.qb.DocType("Pricing Rule Item Code")
+	rules = {}
+	for chunk in chunks(items):
+		query = (
+			frappe.qb.from_(pr)
+			.join(pri)
+			.on(pri.parent == pr.name)
+			.select(
+				pri.item_code,
+				pr.name,
+				pr.min_qty,
+				pr.min_amt,
+				pr.max_qty,
+				pr.max_amt,
+				pr.currency,
+				pr.rate,
+				pr.valid_from,
+				pr.valid_upto,
+			)
+			.where((pr.apply_on == "Item Code") & (pr.applicable_for.isnull() | (pr.applicable_for == "")))
+			.where(pri.item_code.isin(chunk))
+			.orderby(pr.valid_upto)
+			.orderby(pr.min_qty)
+		)
+		if frm_dt:
+			query = query.where(pr.valid_from <= frm_dt)
+		if to_dt:
+			query = query.where(pr.valid_upto >= to_dt)
+		for row in query.run(as_dict=1):
+			rules.setdefault(row.pop("item_code"), []).append(row)
+	return rules
 
 
 def get_distinct_attributes(item_dict, field_name):
-    att_dict = frappe.db.sql(
-        """SELECT DISTINCT(iva.attribute) as att_name,
+	att_dict = frappe.db.sql(
+		"""SELECT DISTINCT(iva.attribute) as att_name,
         ia.short_name as att_sn
         FROM `tabItem Variant Attribute` iva, `tabItem Attribute` ia
         WHERE ia.name = iva.attribute AND iva.parent in (%s)
         ORDER BY iva.idx"""
-        % (", ".join(["%s"] * len(item_dict))),
-        tuple([d.get(field_name) for d in item_dict]),
-        as_dict=1,
-    )
-    return att_dict
+		% (", ".join(["%s"] * len(item_dict))),
+		tuple([d.get(field_name) for d in item_dict]),
+		as_dict=1,
+	)
+	return att_dict
 
 
 def check_and_copy_attributes_to_variant(template, variant, insert_type=None):
-    from frappe.model import no_value_fields
+	from frappe.model import no_value_fields
 
-    check = 0
-    save_chk = 0
-    copy_field_list = frappe.db.sql(
-        """SELECT field_name FROM `tabVariant Field`""", as_list=1
-    )
-    include_fields = []
-    for fields in copy_field_list:
-        include_fields.append(fields[0])
-    for field in template.meta.fields:
-        if (
-            field.fieldtype not in no_value_fields
-            and (not field.no_copy)
-            and field.fieldname in include_fields
-        ):
-            if variant.get(field.fieldname) != template.get(field.fieldname):
-                if insert_type == "frontend":
-                    variant.set(field.fieldname, template.get(field.fieldname))
-                    frappe.msgprint(
-                        "Updated Item "
-                        + variant.name
-                        + " Field Changed = "
-                        + str(field.label)
-                        + " Updated Value to "
-                        + str(template.get(field.fieldname))
-                    )
-                else:
-                    frappe.db.set_value(
-                        "Item",
-                        variant.name,
-                        field.fieldname,
-                        template.get(field.fieldname),
-                    )
-                    print(
-                        "Updated Item "
-                        + variant.name
-                        + " Field Changed = "
-                        + str(field.label)
-                        + " Updated Value to "
-                        + str(template.get(field.fieldname))
-                    )
-                check += 1
-        elif field.fieldname == "description":
-            description, long_desc = generate_description(variant)
-            if insert_type != "frontend":
-                # The frontend save writes it in the Item on_update hook.
-                set_web_long_description(variant.name, long_desc)
-            if variant.get(field.fieldname) != description:
-                if insert_type == "frontend":
-                    variant.set(field.fieldname, template.get(field.fieldname))
-                else:
-                    frappe.db.set_value(
-                        "Item", variant.name, field.fieldname, description
-                    )
-                    frappe.db.set_value("Item", variant.name, "item_name", long_desc)
-                    print(
-                        "Updated Item "
-                        + variant.name
-                        + " Field Changed = "
-                        + str(field.label)
-                        + " Updated Value to "
-                        + description
-                    )
-        if insert_type != "frontend":
-            frappe.db.set_value(
-                "Item", variant.name, "modified", datetime.datetime.now()
-            )
-    return check
+	check = 0
+	copy_field_list = frappe.db.sql("""SELECT field_name FROM `tabVariant Field`""", as_list=1)
+	include_fields = []
+	for fields in copy_field_list:
+		include_fields.append(fields[0])
+	for field in template.meta.fields:
+		if (
+			field.fieldtype not in no_value_fields
+			and (not field.no_copy)
+			and field.fieldname in include_fields
+		):
+			if variant.get(field.fieldname) != template.get(field.fieldname):
+				if insert_type == "frontend":
+					variant.set(field.fieldname, template.get(field.fieldname))
+					frappe.msgprint(
+						"Updated Item "
+						+ variant.name
+						+ " Field Changed = "
+						+ str(field.label)
+						+ " Updated Value to "
+						+ str(template.get(field.fieldname))
+					)
+				else:
+					frappe.db.set_value(
+						"Item",
+						variant.name,
+						field.fieldname,
+						template.get(field.fieldname),
+					)
+					print(
+						"Updated Item "
+						+ variant.name
+						+ " Field Changed = "
+						+ str(field.label)
+						+ " Updated Value to "
+						+ str(template.get(field.fieldname))
+					)
+				check += 1
+		elif field.fieldname == "description":
+			description, long_desc = generate_description(variant)
+			if insert_type != "frontend":
+				# The frontend save writes it in the Item on_update hook.
+				set_web_long_description(variant.name, long_desc)
+			if variant.get(field.fieldname) != description:
+				if insert_type == "frontend":
+					variant.set(field.fieldname, template.get(field.fieldname))
+				else:
+					frappe.db.set_value("Item", variant.name, field.fieldname, description)
+					frappe.db.set_value("Item", variant.name, "item_name", long_desc)
+					print(
+						"Updated Item "
+						+ variant.name
+						+ " Field Changed = "
+						+ str(field.label)
+						+ " Updated Value to "
+						+ description
+					)
+		if insert_type != "frontend":
+			frappe.db.set_value("Item", variant.name, "modified", datetime.datetime.now())
+	return check
 
 
 def web_catalog(it_doc):
-    validate_stock_fields(it_doc)
-    validate_restriction(it_doc)
-    validate_item_defaults(it_doc)
+	validate_stock_fields(it_doc)
+	validate_restriction(it_doc)
+	validate_item_defaults(it_doc)
 
 
 def validate_attribute_numeric(it_doc):
-    for d in it_doc.attributes:
-        d.numeric_values = frappe.get_value(
-            "Item Attribute", d.attribute, "numeric_values"
-        )
+	for d in it_doc.attributes:
+		d.numeric_values = frappe.get_value("Item Attribute", d.attribute, "numeric_values")
 
 
 def validate_restriction(it_doc):
-    if it_doc.has_variants == 1:
-        # Check if the Restrictions Numeric check field is correctly selected
-        for d in it_doc.item_variant_restrictions:
-            if d.is_numeric == 1:
-                if d.allowed_values:
-                    frappe.throw(
-                        "Allowed Values field not allowed for numeric attribute {0}".format(
-                            d.attribute
-                        )
-                    )
-            elif d.is_numeric == 0:
-                if d.rule:
-                    frappe.throw(
-                        "Rule not allowed for non-numeric attribute {0}".format(
-                            d.attribute
-                        )
-                    )
+	if it_doc.has_variants == 1:
+		# Check if the Restrictions Numeric check field is correctly selected
+		for d in it_doc.item_variant_restrictions:
+			if d.is_numeric == 1:
+				if d.allowed_values:
+					frappe.throw(
+						"Allowed Values field not allowed for numeric attribute {0}".format(d.attribute)
+					)
+			elif d.is_numeric == 0:
+				if d.rule:
+					frappe.throw("Rule not allowed for non-numeric attribute {0}".format(d.attribute))
 
 
 def validate_item_defaults(it_doc):
-    if it_doc.item_defaults:
-        if len(it_doc.item_defaults) > 1:
-            frappe.throw("Currently Only one line of defaults are supported")
-        for d in it_doc.item_defaults:
-            if d.default_warehouse:
-                def_warehouse = d.default_warehouse
-            else:
-                frappe.throw(
-                    "Default Warehouse is Mandatory for Item Code: {}".format(
-                        it_doc.name
-                    )
-                )
-            if d.default_price_list:
-                def_price_list = d.default_price_list
-            else:
-                if it_doc.is_sales_item == 1:
-                    frappe.throw(
-                        "Default Price List is Mandatory for Item Code: {}".format(
-                            it_doc.name
-                        )
-                    )
+	if it_doc.item_defaults:
+		if len(it_doc.item_defaults) > 1:
+			frappe.throw("Currently Only one line of defaults are supported")
+		for d in it_doc.item_defaults:
+			if not d.default_warehouse:
+				frappe.throw("Default Warehouse is Mandatory for Item Code: {}".format(it_doc.name))
+			if not d.default_price_list and it_doc.is_sales_item == 1:
+				frappe.throw("Default Price List is Mandatory for Item Code: {}".format(it_doc.name))
 
 
 def generate_description(it_doc):
-    """Return (description, long description) of a variant from its attribute rows."""
-    if not it_doc.variant_of:
-        return it_doc.name, it_doc.name
-    template_rows, numeric, value_desc = get_description_data(
-        [it_doc.variant_of], it_doc.attributes
-    )
-    return make_description(
-        it_doc.attributes, template_rows.get(it_doc.variant_of, {}), numeric, value_desc
-    )
+	"""Return (description, long description) of a variant from its attribute rows."""
+	if not it_doc.variant_of:
+		return it_doc.name, it_doc.name
+	template_rows, numeric, value_desc = get_description_data([it_doc.variant_of], it_doc.attributes)
+	return make_description(it_doc.attributes, template_rows.get(it_doc.variant_of, {}), numeric, value_desc)
 
 
 def get_description_data(templates, variant_rows):
-    """Return the data `make_description` needs for variants of `templates`:
-    ({template: {attribute: row}}, numeric attributes, {(attribute, value key): (desc, long desc)}).
-    """
-    template_rows = {}
-    for template, rows in get_attribute_rows(templates).items():
-        by_attribute = template_rows.setdefault(template, {})
-        for row in rows:
-            by_attribute.setdefault(row.attribute, row)
-    attributes = list({d.attribute for d in variant_rows})
-    values = list({d.attribute_value for d in variant_rows if d.attribute_value})
-    if not attributes:
-        return template_rows, set(), {}
-    numeric = set(
-        frappe.get_all(
-            "Item Attribute",
-            filters={"name": ("in", attributes), "numeric_values": 1},
-            pluck="name",
-        )
-    )
-    value_desc = {}
-    text_attributes = [att for att in attributes if att not in numeric]
-    if text_attributes and values:
-        for row in frappe.get_all(
-            "Item Attribute Value",
-            filters={"parent": ("in", text_attributes), "attribute_value": ("in", values)},
-            fields=["parent", "attribute_value", "description", "long_description"],
-            order_by="idx",
-        ):
-            value_desc.setdefault(
-                (row.parent, value_key(row.attribute_value)),
-                (row.description, row.long_description),
-            )
-    return template_rows, numeric, value_desc
+	"""Return the data `make_description` needs for variants of `templates`:
+	({template: {attribute: row}}, numeric attributes, {(attribute, value key): (desc, long desc)}).
+	"""
+	template_rows = {}
+	for template, rows in get_attribute_rows(templates).items():
+		by_attribute = template_rows.setdefault(template, {})
+		for row in rows:
+			by_attribute.setdefault(row.attribute, row)
+	attributes = list({d.attribute for d in variant_rows})
+	values = list({d.attribute_value for d in variant_rows if d.attribute_value})
+	if not attributes:
+		return template_rows, set(), {}
+	numeric = set(
+		frappe.get_all(
+			"Item Attribute",
+			filters={"name": ("in", attributes), "numeric_values": 1},
+			pluck="name",
+		)
+	)
+	value_desc = {}
+	text_attributes = [att for att in attributes if att not in numeric]
+	if text_attributes and values:
+		for row in frappe.get_all(
+			"Item Attribute Value",
+			filters={"parent": ("in", text_attributes), "attribute_value": ("in", values)},
+			fields=["parent", "attribute_value", "description", "long_description"],
+			order_by="idx",
+		):
+			value_desc.setdefault(
+				(row.parent, value_key(row.attribute_value)),
+				(row.description, row.long_description),
+			)
+	return template_rows, numeric, value_desc
 
 
 def value_key(value):
-    """Attribute values match like MySQL `=` does: without case and trailing spaces."""
-    return (value or "").casefold().rstrip()
+	"""Attribute values match like MySQL `=` does: without case and trailing spaces."""
+	return (value or "").casefold().rstrip()
 
 
 def make_description(variant_rows, template_rows, numeric, value_desc):
-    """Return (description, long description) of one variant. The template row of an attribute
-    gives use_in_description, prefix and suffix. Prefix, suffix and value descriptions are
-    stored in quotes, and '""' means none."""
-    desc = []
-    for d in variant_rows:
-        template_row = template_rows.get(d.attribute)
-        if not template_row:
-            frappe.throw(f"Attribute {d.attribute} is not in the Template")
-        if template_row.use_in_description != 1:
-            continue
-        prefix = template_row.prefix or ""
-        suffix = template_row.suffix or ""
-        if d.attribute in numeric:
-            concat = ""
-            if flt(d.attribute_value) > 0:
-                concat = "{0:g}".format(flt(d.attribute_value))
-                if prefix != '""':
-                    concat = prefix[1:-1] + concat
-            if suffix != '""' and concat:
-                concat = concat + suffix[1:-1]
-            desc.append([concat, concat, d.idx])
-            continue
+	"""Return (description, long description) of one variant. The template row of an attribute
+	gives use_in_description, prefix and suffix. Prefix, suffix and value descriptions are
+	stored in quotes, and '""' means none."""
+	desc = []
+	for d in variant_rows:
+		template_row = template_rows.get(d.attribute)
+		if not template_row:
+			frappe.throw(f"Attribute {d.attribute} is not in the Template")
+		if template_row.use_in_description != 1:
+			continue
+		prefix = template_row.prefix or ""
+		suffix = template_row.suffix or ""
+		if d.attribute in numeric:
+			concat = ""
+			if flt(d.attribute_value) > 0:
+				concat = "{0:g}".format(flt(d.attribute_value))
+				if prefix != '""':
+					concat = prefix[1:-1] + concat
+			if suffix != '""' and concat:
+				concat = concat + suffix[1:-1]
+			desc.append([concat, concat, d.idx])
+			continue
 
-        values = value_desc.get((d.attribute, value_key(d.attribute_value)))
-        if not values:
-            frappe.throw(
-                f"No Value found for Attribute {d.attribute} bearing Value {d.attribute_value}"
-            )
-        short, long = values
-        concat1 = ""
-        concat2 = ""
-        if prefix != '""':
-            if short:
-                concat1 = prefix[1:-1] + short[1:-1]
-            if long:
-                concat2 = prefix[1:-1] + long[1:-1]
-        else:
-            if short and short != '""':
-                concat1 = short[1:-1]
-            if long and long != '""':
-                concat2 = long[1:-1]
-        if suffix != '""':
-            concat1 = concat1 + suffix[1:-1]
-            concat2 = concat2 + suffix[1:-1]
-        desc.append([concat1, concat2, d.idx])
+		values = value_desc.get((d.attribute, value_key(d.attribute_value)))
+		if not values:
+			frappe.throw(f"No Value found for Attribute {d.attribute} bearing Value {d.attribute_value}")
+		short, long = values
+		concat1 = ""
+		concat2 = ""
+		if prefix != '""':
+			if short:
+				concat1 = prefix[1:-1] + short[1:-1]
+			if long:
+				concat2 = prefix[1:-1] + long[1:-1]
+		else:
+			if short and short != '""':
+				concat1 = short[1:-1]
+			if long and long != '""':
+				concat2 = long[1:-1]
+		if suffix != '""':
+			concat1 = concat1 + suffix[1:-1]
+			concat2 = concat2 + suffix[1:-1]
+		desc.append([concat1, concat2, d.idx])
 
-    # The lowest idx comes first.
-    desc.sort(key=lambda x: x[2])
-    description = "".join(d[0] for d in desc if d[0] != '""')
-    long_desc = "".join(d[1] for d in desc if d[1] != '""')
-    return description, long_desc
+	# The lowest idx comes first.
+	desc.sort(key=lambda x: x[2])
+	description = "".join(d[0] for d in desc if d[0] != '""')
+	long_desc = "".join(d[1] for d in desc if d[1] != '""')
+	return description, long_desc
 
 
 def validate_reoder(it_doc):
-    for val in it_doc.item_defaults:
-        def_warehouse = val.default_warehouse
-    for d in it_doc.reorder_levels:
-        if d.warehouse != def_warehouse:
-            d.warehouse = def_warehouse
-    validate_valuation_rate(it_doc)
+	for val in it_doc.item_defaults:
+		def_warehouse = val.default_warehouse
+	for d in it_doc.reorder_levels:
+		if d.warehouse != def_warehouse:
+			d.warehouse = def_warehouse
+	validate_valuation_rate(it_doc)
 
 
 def validate_valuation_rate(it_doc):
-    if it_doc.has_variants == 1 and it_doc.is_sales_item == 1:
-        if it_doc.valuation_as_percent_of_default_selling_price == 0:
-            frappe.throw("Valuation Rate Percent cannot be ZERO")
+	if it_doc.has_variants == 1 and it_doc.is_sales_item == 1:
+		if it_doc.valuation_as_percent_of_default_selling_price == 0:
+			frappe.throw("Valuation Rate Percent cannot be ZERO")
 
 
 def validate_variants(it_doc, comm_type=None):
-    user = frappe.session.user
-    roles = frappe.get_roles(user)
+	user = frappe.session.user
+	roles = frappe.get_roles(user)
 
-    if it_doc.published_in_website == 1:
-        if it_doc.image is None:
-            frappe.throw(
-                f"For Website Items, Website Image is Mandatory for Item Code {it_doc.name}"
-            )
-    if it_doc.variant_of:
-        # Check if all variants are mentioned in the Item Variant Table as per the Template.
-        template = frappe.get_doc("Item", it_doc.variant_of)
-        check_item_defaults(template, it_doc, comm_type)
-        template_attribute = []
-        variant_attribute = []
-        template_restricted_attributes = {}
-        template_rest_summary = []
+	if it_doc.published_in_website == 1:
+		if it_doc.image is None:
+			frappe.throw(f"For Website Items, Website Image is Mandatory for Item Code {it_doc.name}")
+	if it_doc.variant_of:
+		# Check if all variants are mentioned in the Item Variant Table as per the Template.
+		template = frappe.get_doc("Item", it_doc.variant_of)
+		check_item_defaults(template, it_doc, comm_type)
+		template_attribute = []
+		variant_attribute = []
+		template_restricted_attributes = {}
+		template_rest_summary = []
 
-        for t in template.attributes:
-            template_attribute.append(t.attribute)
+		for t in template.attributes:
+			template_attribute.append(t.attribute)
 
-        count = 0
-        for d in it_doc.attributes:
-            variant_attribute.append([d.attribute])
-            variant_attribute[count].append(d.attribute_value)
-            count += 1
+		count = 0
+		for d in it_doc.attributes:
+			variant_attribute.append([d.attribute])
+			variant_attribute[count].append(d.attribute_value)
+			count += 1
 
-        # First check the order of all the variants is as per the template or not.
-        for i in range(len(template_attribute)):
-            if (
-                len(template_attribute) == len(variant_attribute)
-                and template_attribute[i] != variant_attribute[i][0]
-            ):
-                frappe.throw(
-                    "Item Code: {0} Row# {1} should have {2} as per the template".format(
-                        it_doc.name, i + 1, template_attribute[i]
-                    )
-                )
+		# First check the order of all the variants is as per the template or not.
+		for i in range(len(template_attribute)):
+			if (
+				len(template_attribute) == len(variant_attribute)
+				and template_attribute[i] != variant_attribute[i][0]
+			):
+				frappe.throw(
+					"Item Code: {0} Row# {1} should have {2} as per the template".format(
+						it_doc.name, i + 1, template_attribute[i]
+					)
+				)
 
-            elif len(template_attribute) != len(variant_attribute):
-                frappe.throw(
-                    "Item Code: {0} number of attributes not as per the template".format(
-                        it_doc.name
-                    )
-                )
+			elif len(template_attribute) != len(variant_attribute):
+				frappe.throw(
+					"Item Code: {0} number of attributes not as per the template".format(it_doc.name)
+				)
 
-        # Now check the values of the Variant and if they are within the restrictions.
-        # 1. Check if the Select field is as per restriction table
-        # 2. Check the rule of the numeric fields like d1_mm < d2_mm
+		# Now check the values of the Variant and if they are within the restrictions.
+		# 1. Check if the Select field is as per restriction table
+		# 2. Check the rule of the numeric fields like d1_mm < d2_mm
 
-        for t in template.item_variant_restrictions:
-            template_rest_summary.append(t.attribute)
-            template_restricted_attributes.setdefault(
-                t.attribute, {"rules": [], "allows": []}
-            )
-            if t.is_numeric == 1:
-                template_restricted_attributes[t.attribute]["rules"].append(t.rule)
-            else:
-                template_restricted_attributes[t.attribute]["allows"].append(
-                    t.allowed_values
-                )
+		for t in template.item_variant_restrictions:
+			template_rest_summary.append(t.attribute)
+			template_restricted_attributes.setdefault(t.attribute, {"rules": [], "allows": []})
+			if t.is_numeric == 1:
+				template_restricted_attributes[t.attribute]["rules"].append(t.rule)
+			else:
+				template_restricted_attributes[t.attribute]["allows"].append(t.allowed_values)
 
-        ctx = {}
-        for d in it_doc.attributes:
-            is_numeric = frappe.db.get_value(
-                "Item Attribute", d.attribute, "numeric_values"
-            )
-            """
+		ctx = {}
+		for d in it_doc.attributes:
+			"""
             # Below code was un-necessarily changing the Attribute Value basically not changing but showing
             # in Versioning
             if is_numeric == 1:
                 d.attribute_value = flt(d.attribute_value)
             """
-            ctx[d.attribute] = flt(d.attribute_value)
+			ctx[d.attribute] = flt(d.attribute_value)
 
-        original_keys = ctx.keys()
+		original_keys = ctx.keys()
 
-        for d in it_doc.attributes:
-            chk_numeric = frappe.db.get_value(
-                "Item Attribute", d.attribute, "numeric_values"
-            )
+		for d in it_doc.attributes:
+			chk_numeric = frappe.db.get_value("Item Attribute", d.attribute, "numeric_values")
 
-            if chk_numeric == 1:
-                if template_restricted_attributes.get(d.attribute):
-                    rules = template_restricted_attributes.get(d.attribute, {}).get(
-                        "rules", []
-                    )
-                    for rule in rules:
-                        repls = {
-                            "!": " not ",
-                            "false": "False",
-                            "true": "True",
-                            "&&": " and ",
-                            "||": " or ",
-                            "&gt;": ">",
-                            "&lt;": "<",
-                        }
-                        for k, v in repls.items():
-                            rule = rule.replace(k, v)
-                        try:
-                            valid = eval(rule, ctx, ctx)
-                        except Exception as e:
-                            frappe.throw(
-                                "\n\n".join(
-                                    map(
-                                        str,
-                                        [
-                                            rule,
-                                            {
-                                                k: v
-                                                for k, v in ctx.items()
-                                                if k in original_keys
-                                            },
-                                            e,
-                                        ],
-                                    )
-                                )
-                            )
+			if chk_numeric == 1:
+				if template_restricted_attributes.get(d.attribute):
+					rules = template_restricted_attributes.get(d.attribute, {}).get("rules", [])
+					for rule in rules:
+						try:
+							valid = evaluate_formula(rule, ctx)
+						except Exception as e:
+							frappe.throw(
+								"\n\n".join(
+									map(
+										str,
+										[
+											rule,
+											{k: v for k, v in ctx.items() if k in original_keys},
+											e,
+										],
+									)
+								)
+							)
 
-                        if not valid:
-                            frappe.throw(
-                                'Item Code: {0} Rule "{1}" failing for field "{2}"'.format(
-                                    it_doc.name, rule, d.attribute
-                                )
-                            )
-            else:
-                if template_restricted_attributes.get(d.attribute, {}).get(
-                    "allows", False
-                ):
-                    if d.attribute_value not in template_restricted_attributes.get(
-                        d.attribute, {}
-                    ).get("allows", []):
-                        frappe.throw(
-                            "Item Code: {0} Attribute value {1} not allowed".format(
-                                it_doc.name, d.attribute_value
-                            )
-                        )
+						if not valid:
+							frappe.throw(
+								'Item Code: {0} Rule "{1}" failing for field "{2}"'.format(
+									it_doc.name, rule, d.attribute
+								)
+							)
+			else:
+				if template_restricted_attributes.get(d.attribute, {}).get("allows", False):
+					if d.attribute_value not in template_restricted_attributes.get(d.attribute, {}).get(
+						"allows", []
+					):
+						frappe.throw(
+							"Item Code: {0} Attribute value {1} not allowed".format(
+								it_doc.name, d.attribute_value
+							)
+						)
 
-        # Check the limit in the Template
-        limit = template.variant_limit
-        actual = frappe.db.count("Item", {"variant_of": template.name})
-        check = frappe.db.exists("Item", it_doc.name)
+		# Check the limit in the Template
+		limit = template.variant_limit
+		actual = frappe.db.count("Item", {"variant_of": template.name})
+		check = frappe.db.exists("Item", it_doc.name)
 
-        if check:
-            if actual > limit:
-                frappe.throw(
-                    (
-                        "Template Limit reached. Set Limit = {0} whereas total number of variants = {1} "
-                        "increase the limit to save the variant"
-                    ).format(limit, actual)
-                )
-            else:
-                pass
-        else:
-            if actual >= limit:
-                frappe.throw(
-                    (
-                        "Template Limit reached. Set Limit = {0} whereas total number of variants = {1} "
-                        "increase the limit to save New Item Code"
-                    ).format(limit, actual)
-                )
-    elif it_doc.has_variants != 1:
-        if "System Manager" in roles:
-            pass
-        else:
-            frappe.throw(
-                "Only System Managers are Allowed to Create Non Template or Variant Items"
-            )
-    elif it_doc.has_variants == 1:
-        if "System Manager" in roles:
-            pass
-        else:
-            frappe.throw("Only System Managers are Allowed to Edit Templates")
+		if check:
+			if actual > limit:
+				frappe.throw(
+					(
+						"Template Limit reached. Set Limit = {0} whereas total number of variants = {1} "
+						"increase the limit to save the variant"
+					).format(limit, actual)
+				)
+			else:
+				pass
+		else:
+			if actual >= limit:
+				frappe.throw(
+					(
+						"Template Limit reached. Set Limit = {0} whereas total number of variants = {1} "
+						"increase the limit to save New Item Code"
+					).format(limit, actual)
+				)
+	elif it_doc.has_variants != 1:
+		if "System Manager" in roles:
+			pass
+		else:
+			frappe.throw("Only System Managers are Allowed to Create Non Template or Variant Items")
+	elif it_doc.has_variants == 1:
+		if "System Manager" in roles:
+			pass
+		else:
+			frappe.throw("Only System Managers are Allowed to Edit Templates")
 
 
 def check_item_defaults(template, variant, comm_type=None):
-    field_list = [
-        "company",
-        "default_warehouse",
-        "default_price_list",
-        "income_account",
-        "buying_cost_center",
-        "selling_cost_center",
-    ]
-    if template.item_defaults:
-        # Check if Item Defaults exists in the Template
-        t_def = 1
-    else:
-        t_def = 0
+	field_list = [
+		"company",
+		"default_warehouse",
+		"default_price_list",
+		"income_account",
+		"buying_cost_center",
+		"selling_cost_center",
+	]
+	if template.item_defaults:
+		# Check if Item Defaults exists in the Template
+		t_def = 1
+	else:
+		t_def = 0
 
-    if variant.item_defaults:
-        # Check if Item Defaults exists in the Template
-        v_def = 1
-    else:
-        v_def = 0
+	if variant.item_defaults:
+		# Check if Item Defaults exists in the Template
+		v_def = 1
+	else:
+		v_def = 0
 
-    if t_def == 1:
-        if v_def == 1:
-            is_it_def_same = compare_item_defaults(
-                template, variant, field_list, comm_type
-            )
-            if is_it_def_same == 1:
-                pass
-            else:
-                copy_item_defaults(template, variant, field_list, comm_type)
-    # condition when template defaults are there then copy them
-    else:
-        frappe.throw(
-            "Item Defaults are Mandatory for Template {}".format(template.name)
-        )
+	if t_def == 1:
+		if v_def == 1:
+			is_it_def_same = compare_item_defaults(template, variant, field_list, comm_type)
+			if is_it_def_same == 1:
+				pass
+			else:
+				copy_item_defaults(template, variant, field_list, comm_type)
+	# condition when template defaults are there then copy them
+	else:
+		frappe.throw("Item Defaults are Mandatory for Template {}".format(template.name))
 
 
 def compare_item_defaults(template, variant, field_list, comm_type=None):
-    i = 0
-    for t in template.item_defaults:
-        for v in variant.item_defaults:
-            for f in field_list:
-                if t.get(f) == v.get(f):
-                    i += 1
-    if len(field_list) == i:
-        # All fields are same so return 1 meaning item defaults are Same
-        return 1
-    else:
-        return 0
+	i = 0
+	for t in template.item_defaults:
+		for v in variant.item_defaults:
+			for f in field_list:
+				if t.get(f) == v.get(f):
+					i += 1
+	if len(field_list) == i:
+		# All fields are same so return 1 meaning item defaults are Same
+		return 1
+	else:
+		return 0
 
 
 def copy_item_defaults(template, variant, field_list, comm_type=None):
-    variant.item_defaults = []
-    variant_defaults = []
-    var_def_dict = {}
-    for t in template.item_defaults:
-        for f in field_list:
-            var_def_dict[f] = t.get(f)
-        variant_defaults.append(var_def_dict)
-    for i in variant_defaults:
-        variant.append("item_defaults", i)
-    if comm_type == "backend":
-        it_def_name = frappe.db.get_value("Item Default", {"parent": variant.name, "parenttype": "Item"})
-        if it_def_name:
-            for t in template.item_defaults:
-                for f in field_list:
-                    frappe.db.set_value("Item Default", it_def_name, f, t.get(f))
-                    frappe.db.set_value(
-                        "Item", variant.name, "modified", datetime.datetime.now()
-                    )
+	variant.item_defaults = []
+	variant_defaults = []
+	var_def_dict = {}
+	for t in template.item_defaults:
+		for f in field_list:
+			var_def_dict[f] = t.get(f)
+		variant_defaults.append(var_def_dict)
+	for i in variant_defaults:
+		variant.append("item_defaults", i)
+	if comm_type == "backend":
+		it_def_name = frappe.db.get_value("Item Default", {"parent": variant.name, "parenttype": "Item"})
+		if it_def_name:
+			for t in template.item_defaults:
+				for f in field_list:
+					frappe.db.set_value("Item Default", it_def_name, f, t.get(f))
+					frappe.db.set_value("Item", variant.name, "modified", datetime.datetime.now())
 
 
 def validate_stock_fields(it_doc):
-    # As per Company Policy on FIFO method of Valuation is to be Used.
-    if it_doc.is_stock_item == 1:
-        if it_doc.valuation_method != "FIFO":
-            frappe.throw("Select Valuation method as FIFO for Stock Item")
-    if it_doc.is_purchase_item == 1:
-        it_doc.default_material_request_type = "Purchase"
-    else:
-        it_doc.default_material_request_type = "Manufacture"
+	# As per Company Policy on FIFO method of Valuation is to be Used.
+	if it_doc.is_stock_item == 1:
+		if it_doc.valuation_method != "FIFO":
+			frappe.throw("Select Valuation method as FIFO for Stock Item")
+	if it_doc.is_purchase_item == 1:
+		it_doc.default_material_request_type = "Purchase"
+	else:
+		it_doc.default_material_request_type = "Manufacture"
 
 
 def validate_sales_fields(it_doc):
-    if it_doc.is_sales_item == 1:
-        if it_doc.sales_uom:
-            pass
-        else:
-            frappe.throw("Sales UoM is Mandatory for Sales Item")
-    if it_doc.pack_size == 0:
-        frappe.throw("Pack Size should be Greater Than ZERO")
-    if it_doc.selling_mov == 0:
-        frappe.throw("Selling Minimum Order Value should be Greater than ZERO")
+	if it_doc.is_sales_item == 1:
+		if it_doc.sales_uom:
+			pass
+		else:
+			frappe.throw("Sales UoM is Mandatory for Sales Item")
+	if it_doc.pack_size == 0:
+		frappe.throw("Pack Size should be Greater Than ZERO")
+	if it_doc.selling_mov == 0:
+		frappe.throw("Selling Minimum Order Value should be Greater than ZERO")
 
 
 def get_desc(attribute, attribute_value):
-    desc = frappe.db.get_value("Item Attribute Value", {"parent": attribute, "parenttype": "Item Attribute",
-        "attribute_value": attribute_value, "parentfield": "item_attribute_values"}, "description")
-    if desc:
-        desc = desc[1:-1]
-    return desc
+	desc = frappe.db.get_value(
+		"Item Attribute Value",
+		{
+			"parent": attribute,
+			"parenttype": "Item Attribute",
+			"attribute_value": attribute_value,
+			"parentfield": "item_attribute_values",
+		},
+		"description",
+	)
+	if desc:
+		desc = desc[1:-1]
+	return desc
 
 
 def check_numeric_attributes(att_doc, att_value, deny=1):
-    try:
-        val = float(att_value)
-        if att_doc.from_range < flt(att_value) < att_doc.to_range:
-            pass
-        else:
-            frappe.msgprint(str(flt(att_value)))
-            range_message = "Allowed Values for {} should be between {} and {}".format(
-                att_doc.name, att_doc.from_range, att_doc.to_range
-            )
-            if deny == 1:
-                frappe.throw(range_message)
-            else:
-                frappe.msgprint(range_message)
-    except ValueError:
-        non_numeric_message = (
-            "{} entered for {} is not numeric value hence not allowed".format(
-                att_value, att_doc.name
-            )
-        )
-        frappe.throw(non_numeric_message)
+	try:
+		float(att_value)
+		if att_doc.from_range < flt(att_value) < att_doc.to_range:
+			pass
+		else:
+			frappe.msgprint(str(flt(att_value)))
+			range_message = "Allowed Values for {} should be between {} and {}".format(
+				att_doc.name, att_doc.from_range, att_doc.to_range
+			)
+			if deny == 1:
+				frappe.throw(range_message)
+			else:
+				frappe.msgprint(range_message)
+	except ValueError:
+		non_numeric_message = "{} entered for {} is not numeric value hence not allowed".format(
+			att_value, att_doc.name
+		)
+		frappe.throw(non_numeric_message)
 
 
 def check_text_attributes(att_doc, att_value, error=1):
-    if att_doc.item_attribute_values:
-        found = 0
-        allowed_values = []
-        for d in att_doc.item_attribute_values:
-            if d.attribute_value == att_value:
-                found = 1
-                break
-            else:
-                allowed_values.append(d.attribute_value)
-        if found != 1:
-            not_found = "{} entered is not allowed. Allowed Values are {}".format(
-                att_value, str(allowed_values)
-            )
-            if error == 1:
-                frappe.throw(not_found)
-            else:
-                frappe.msgprint(not_found)
-    else:
-        frappe.throw(
-            "For {} No Attribute Values are Defined".format(
-                frappe.get_desk_link(att_doc.doctype, att_doc.name)
-            )
-        )
+	if att_doc.item_attribute_values:
+		found = 0
+		allowed_values = []
+		for d in att_doc.item_attribute_values:
+			if d.attribute_value == att_value:
+				found = 1
+				break
+			else:
+				allowed_values.append(d.attribute_value)
+		if found != 1:
+			not_found = "{} entered is not allowed. Allowed Values are {}".format(
+				att_value, str(allowed_values)
+			)
+			if error == 1:
+				frappe.throw(not_found)
+			else:
+				frappe.msgprint(not_found)
+	else:
+		frappe.throw(
+			"For {} No Attribute Values are Defined".format(
+				frappe.get_desk_link(att_doc.doctype, att_doc.name)
+			)
+		)
 
 
 def get_item_attributes(item_name):
-    """
-    Returns a list of all Attribute rows for an Item Name, by idx
-    """
-    return get_attribute_rows([item_name]).get(item_name, [])
+	"""
+	Returns a list of all Attribute rows for an Item Name, by idx
+	"""
+	return get_attribute_rows([item_name]).get(item_name, [])

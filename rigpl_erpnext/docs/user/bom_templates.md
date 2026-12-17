@@ -115,6 +115,12 @@ Use it when the RM value depends on the FG value, and it is not the same value. 
 
 ## 4. Quantity formula and No of RM Items
 
+**How to write a formula or rule** (the same everywhere: BOM Template, Item net weight, Item and Pricing Rule rules):
+- Power: `d1_mm^2` or `d1_mm**2`. Pi: `22/7`.
+- Functions: `int`, `float`, `round`, `ceiling`, `min`, `max`, `abs`. No other function works.
+- Rules: `&&` or `and`, `||` or `or`, `!` or `not`, `==`, `!=`, `>=`, `<=`.
+- Write densities as they are, for example `* 14.5 / 1000` for grams of carbide and `* 14.5 / 1000 / 1000` for kg.
+
 - **Formula for Total Qty** gives the RM quantity for the FG quantity. Use `qty` (the FG quantity), `fg_`, `rm_` and the renamed fields.
 - Example from BT0000027:
 
@@ -148,8 +154,7 @@ Use it when the RM value depends on the FG value, and it is not the same value. 
   - Scrap Items: Carbide: ROD Cutting > Carbide Solid Scrap; CNC Grinding, Round FG, Round FG CYL, Blank Prep CNC Grinding, Finished Grinding > Carbide Sludge Scrap. HSS: Bandsaw Cutting, HSSG Cutting > HSS Solid Scrap; Rough Grinding, Finished Grinding, Round FG, Round RG > HSS Grinding Dust Scrap.
   - Example: ROD Cutting makes Carbide Solid Scrap; CNC Grinding makes Carbide Sludge Scrap; Marking makes no scrap (leave it empty).
   - 1 scrap item for each operation. A small scrap that is not worth tracking (for example the sludge of ROD Cutting) is left out.
-  - The formula gives the scrap qty in the stock UOM of the scrap item (usually Kg). It can use `qty` (completed + rejected), `rm_qty` (RM used), `wip_qty`, `fg_`, `rm_`, `wip_` attributes and the renamed fields, for example `rm_oal`.
-  - Example (Kg of rod cut-off): `rm_qty * (rm_oal - fg_oal * int(rm_oal / fg_oal)) * rm_d1_mm * rm_d1_mm * 0.0000123`.
+  - The formula gives the scrap qty in the stock UOM of the scrap item (usually Kg). ROD Cutting example (kg): `(22/7) * (rm_d1_mm/2)^2 * (rm_qty * rm_oal - qty * fg_oal) * 14.5 / 1000 / 1000`. It can use `qty` (completed + rejected), `rm_qty` (RM used), `wip_qty`, `fg_`, `rm_`, `wip_` attributes and the renamed fields, for example `rm_oal`.
   - The Job Card of the operation shows the **Estimated Scrap** (read only). On submit, its Stock Entry receives the scrap into the Scrap Warehouse at the valuation rate of the scrap item. Nobody enters it.
 
 Example, BT0000027: ROD Cutting (uses RM, makes WIP) > CNC Grinding > Coating (subcontracting) > Marking (final warehouse BGH655 - RIGPL).
