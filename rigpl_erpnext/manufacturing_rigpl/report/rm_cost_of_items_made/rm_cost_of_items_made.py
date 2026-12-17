@@ -17,8 +17,9 @@ from rigpl_erpnext.manufacturing_rigpl.utils.rm_cost_utils import (
 	get_rm_job_cards,
 )
 from rigpl_erpnext.utils.attribute_query import QUERY_ATTRIBUTES
-from rigpl_erpnext.utils.item_attribute_utils import chunks, get_item_sort_keys
+from rigpl_erpnext.utils.item_attribute_utils import chunks, get_attribute_map, get_item_sort_keys
 from rigpl_erpnext.utils.report_utils import blank_zeros, explainer_html, permitted_names
+from rigpl_erpnext.utils.stock_utils import get_reorder_levels
 
 DEFAULT_GROUP_BY = ["Base Material", "Tool Type"]
 PERIOD_FIELDS = ("pieces", "rm_qty", "rm_cost")
@@ -51,7 +52,7 @@ def get_explainer():
 		),
 		(
 			"How to use it",
-			"1. Set Period 1 and Period 2 (default: last year to the same day, and this year). 2. View Comparison sums by the Group By attributes. View Item Wise shows one row for each finished item and RM item, with its description and sizes. 3. Narrow with Item Code, Base Material, Tool Type, template or BOM Template.",
+			"1. Set Period 1 and Period 2 (default: last year to the same day, and this year). 2. View Comparison sums by the Group By attributes. View Item Wise shows one row for each finished item and RM item, with the descriptions, sizes and ROL of both. Set Sort By to FG ROL or RM ROL to see the high ROL items first. 3. Narrow with Item Code, Base Material, Tool Type, template or BOM Template.",
 		),
 		(
 			"Final result",
@@ -64,8 +65,12 @@ def get_explainer():
 	]
 	columns = [
 		(
-			"Attribute columns, FG Item, RM Items",
-			"The group of the finished item, and with Show Items the item and the raw material used.",
+			"Attribute columns",
+			"Comparison: the group of the finished item. Item Wise: the sizes and quality of the item, and with RM in the name those of the raw material.",
+		),
+		(
+			"ROL, RM ROL",
+			"Item Wise only: the highest warehouse reorder level of the item and of the raw material.",
 		),
 		("Pieces P1 / P2", "Completed plus rejected qty of the period."),
 		("RM Qty P1 / P2", "Raw material qty used, in its stock UOM. A group can mix units."),
@@ -122,11 +127,6 @@ def get_columns(group_by, filters):
 		{"fieldname": f"att_{i}", "label": attribute, "fieldtype": "Data", "width": 130}
 		for i, attribute in enumerate(group_by)
 	]
-	if filters.show_items:
-		columns.append(
-			{"fieldname": "item", "label": "FG Item", "fieldtype": "Link", "options": "Item", "width": 130}
-		)
-		columns.append({"fieldname": "rm_items", "label": "RM Items", "fieldtype": "Data", "width": 200})
 	for n, (_label, _from, _to) in enumerate(get_periods(filters), start=1):
 		columns += [
 			{"fieldname": f"p{n}_pieces", "label": f"Pieces P{n}", "fieldtype": "Float", "width": 90},
@@ -147,7 +147,7 @@ def get_columns(group_by, filters):
 
 def get_data(filters, group_by):
 	"""
-	Returns 1 row for each group of FG attribute values (and FG item with Show Items). RM cost is
+	Returns 1 row for each group of FG attribute values. RM cost is
 	the real FIFO cost of the Stock Entries of the submitted RM Job Cards, linked and manual.
 	Pieces are the completed and rejected qty of these Job Cards.
 	"""
@@ -155,22 +155,17 @@ def get_data(filters, group_by):
 	for n, job_cards, values, usage in get_period_usage(filters, group_by):
 		for jc in job_cards:
 			key = tuple(values[jc.name].get(attribute) or "" for attribute in group_by)
-			if filters.show_items:
-				key += (jc.production_item,)
 			g = groups.setdefault(
-				key, frappe._dict(rm_items=set(), **{f"p{i}_{f}": 0 for i in (1, 2) for f in PERIOD_FIELDS})
+				key, frappe._dict(**{f"p{i}_{f}": 0 for i in (1, 2) for f in PERIOD_FIELDS})
 			)
 			g[f"p{n}_pieces"] += get_pieces(jc)
-			for rm_item, used in usage.get(jc.name, {}).items():
+			for used in usage.get(jc.name, {}).values():
 				g[f"p{n}_rm_qty"] += used.qty
 				g[f"p{n}_rm_cost"] += used.cost
-				g.rm_items.add(rm_item)
 	data = []
 	for key in sorted(groups):
 		g = groups[key]
 		row = list(key)
-		if filters.show_items:
-			row.append(", ".join(sorted(g.rm_items)))
 		per_piece = []
 		for n in (1, 2):
 			pieces, cost = g[f"p{n}_pieces"], g[f"p{n}_rm_cost"]
@@ -244,19 +239,27 @@ def get_usage(job_cards):
 
 
 def get_item_wise(filters):
-	"""1 row for each FG item and RM item, with the attributes of the FG item and both periods."""
+	"""1 row for each FG item and RM item, with the sizes and ROL of both, and both periods."""
 	attributes = [a for _label, a, _number in ITEM_ATTRIBUTES if a != QUALITY] + list(
 		QUERY_ATTRIBUTES["quality"]
 	)
 	rows = get_item_wise_rows(get_period_usage(filters, attributes))
-	items = {key[0] for key in rows} | {key[1] for key in rows if key[1]}
+	rm_items = {key[1] for key in rows if key[1]}
+	items = {key[0] for key in rows} | rm_items
 	details = {}
 	for chunk in chunks(items):
 		for d in frappe.get_all(
 			"Item", filters={"name": ("in", chunk)}, fields=["name", "description", "stock_uom"]
 		):
 			details[d.name] = d
-	return build_item_wise(filters, rows, details, get_item_sort_keys(key[0] for key in rows))
+	return build_item_wise(
+		filters,
+		rows,
+		details,
+		get_item_sort_keys(key[0] for key in rows),
+		get_attribute_map(rm_items, attributes),
+		get_reorder_levels(items),
+	)
 
 
 def get_item_wise_rows(periods):
@@ -264,12 +267,7 @@ def get_item_wise_rows(periods):
 	rows = {}
 	for n, job_cards, values, usage in periods:
 		for jc in job_cards:
-			attributes = values[jc.name]
-			quality = attributes.get(f"{attributes.get('Base Material')} Quality")
-			cells = tuple(
-				quality if attribute == QUALITY else attributes.get(attribute)
-				for _label, attribute, _number in ITEM_ATTRIBUTES
-			)
+			cells = get_cells(values[jc.name])
 			for rm_item, used in (usage.get(jc.name) or {"": None}).items():
 				row = rows.setdefault((jc.production_item, rm_item, cells), {1: new_total(), 2: new_total()})
 				total = row[n]
@@ -282,27 +280,38 @@ def get_item_wise_rows(periods):
 	return rows
 
 
+def get_cells(attributes):
+	"""The ITEM_ATTRIBUTES values of 1 item. Quality is the attribute of its Base Material."""
+	quality = attributes.get(f"{attributes.get('Base Material')} Quality")
+	return tuple(
+		quality if attribute == QUALITY else attributes.get(attribute)
+		for _label, attribute, _number in ITEM_ATTRIBUTES
+	)
+
+
 def new_total():
 	return frappe._dict(pieces=0, qty=0, kg=0, cost=0, manual_cost=0)
 
 
-def build_item_wise(filters, rows, details, sort_keys):
+def build_item_wise(filters, rows, details, sort_keys, rm_values, levels):
 	"""(columns, data). An attribute column shows only when a row has a value."""
-	used = [i for i in range(len(ITEM_ATTRIBUTES)) if any(key[2][i] is not None for key in rows)]
+	rm_cells = {item: get_cells(rm_values.get(item, {})) for item in {key[1] for key in rows}}
+	fg_used = get_used_attributes(key[2] for key in rows)
+	# The RM rows show the size and the quality: its Base Material and Tool Type are those of the FG item
+	rm_used = [
+		i
+		for i in get_used_attributes(rm_cells.values())
+		if ITEM_ATTRIBUTES[i][2] or ITEM_ATTRIBUTES[i][0] == QUALITY
+	]
 	columns = [
 		column("item", "Item", "Link", 130, "Item"),
 		column("description", "Description", "Data", 300),
-		*(
-			column(
-				f"att_{i}",
-				ITEM_ATTRIBUTES[i][0],
-				"Float" if ITEM_ATTRIBUTES[i][2] else "Data",
-				80 if ITEM_ATTRIBUTES[i][2] else 110,
-			)
-			for i in used
-		),
+		column("rol", "ROL", "Float", 80),
+		*(attribute_column(f"att_{i}", ITEM_ATTRIBUTES[i][0], i) for i in fg_used),
 		column("rm_item", "RM Item", "Link", 130, "Item"),
 		column("rm_description", "RM Description", "Data", 300),
+		column("rm_rol", "RM ROL", "Float", 80),
+		*(attribute_column(f"rm_att_{i}", f"RM {ITEM_ATTRIBUTES[i][0]}", i) for i in rm_used),
 		column("rm_uom", "RM UOM", "Data", 70),
 	]
 	for n in (1, 2):
@@ -316,15 +325,20 @@ def build_item_wise(filters, rows, details, sort_keys):
 		]
 	columns.append(column("change", "Change % (per Piece)", "Percent", 110))
 
+	def order(key):
+		# The highest ROL first when Sort By asks for it, else the item order of all reports
+		level_of = {"FG ROL": key[0], "RM ROL": key[1]}.get(filters.sort_by)
+		return (-flt(levels.get(level_of)), sort_keys.get(key[0], ()), key[0], key[1])
+
 	data = []
-	for key in sorted(rows, key=lambda k: (sort_keys.get(k[0], ()), k[0], k[1])):
+	for key in sorted(rows, key=order):
 		item, rm_item, cells = key
 		fg, rm = details.get(item) or {}, details.get(rm_item) or {}
-		row = [item, fg.get("description")]
-		for i in used:
-			value = cells[i]
-			row.append(flt(value) if ITEM_ATTRIBUTES[i][2] and value is not None else value)
-		row += [rm_item, rm.get("description"), rm.get("stock_uom")]
+		row = [item, fg.get("description"), levels.get(item)]
+		row += [get_value(cells, i) for i in fg_used]
+		row += [rm_item, rm.get("description"), levels.get(rm_item)]
+		row += [get_value(rm_cells[rm_item], i) for i in rm_used]
+		row.append(rm.get("stock_uom"))
 		per_piece = []
 		for n in (1, 2):
 			total = rows[key][n]
@@ -333,6 +347,21 @@ def build_item_wise(filters, rows, details, sort_keys):
 		row.append(change_percent(*per_piece))
 		data.append(blank_zeros(row))
 	return columns, data
+
+
+def get_used_attributes(rows_cells):
+	"""The indexes of ITEM_ATTRIBUTES that have a value in a row."""
+	rows_cells = list(rows_cells)
+	return [i for i in range(len(ITEM_ATTRIBUTES)) if any(cells[i] is not None for cells in rows_cells)]
+
+
+def get_value(cells, i):
+	return flt(cells[i]) if ITEM_ATTRIBUTES[i][2] and cells[i] is not None else cells[i]
+
+
+def attribute_column(fieldname, label, i):
+	number = ITEM_ATTRIBUTES[i][2]
+	return column(fieldname, label, "Float" if number else "Data", 80 if number else 110)
 
 
 def column(fieldname, label, fieldtype, width, options=None):

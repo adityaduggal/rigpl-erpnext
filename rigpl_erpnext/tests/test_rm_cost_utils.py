@@ -32,7 +32,10 @@ class TestRmCostUtils(FrappeTestCase):
 		usage = {"A": {"ROD": frappe._dict(qty=5, kg=1.5, cost=200, manual_cost=50)}}
 		values = {"A": {"Base Material": "HSS", "HSS Quality": "M2", "d1_mm": "6"}}
 		rows = report.get_item_wise_rows([(2, [jc], values, usage)])
-		columns, data = report.build_item_wise(frappe._dict(), rows, {}, {})
+		columns, data = report.build_item_wise(
+			frappe._dict(), rows, {}, {}, {"ROD": {"d1_mm": "8"}}, {"FG": 100, "ROD": 5}
+		)
 		row = dict(zip([c["fieldname"] for c in columns], data[0]))
 		self.assertEqual((row["att_1"], row["att_4"], row["rm_item"]), ("M2", 6, "ROD"))
 		self.assertEqual((row["p2_pieces"], row["p2_rm_kg"], row["p2_per_piece"]), (10, 1.5, 20))
+		self.assertEqual((row["rol"], row["rm_rol"], row["rm_att_4"]), (100, 5, 8))

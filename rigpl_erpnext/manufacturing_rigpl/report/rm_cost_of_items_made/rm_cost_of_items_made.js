@@ -87,7 +87,13 @@ frappe.query_reports["RM Cost of Items Made"] = {
 			fieldtype: "Link",
 			options: "BOM Template RIGPL",
 		},
-		{ fieldname: "show_items", label: __("Show Items"), fieldtype: "Check" },
+		{
+			fieldname: "sort_by",
+			label: __("Sort By (Item Wise)"),
+			fieldtype: "Select",
+			options: ["Item", "FG ROL", "RM ROL"].join("\n"),
+			default: "Item",
+		},
 	],
 	after_datatable_render: function () {
 		rigpl_erpnext.report.show_explainer(
