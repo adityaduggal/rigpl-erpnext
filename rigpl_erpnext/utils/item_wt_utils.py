@@ -15,14 +15,13 @@ import frappe
 from frappe.utils import flt
 
 from .batch_write_utils import bulk_set_fields
+from .formula_utils import FORMULA_FUNCTIONS, clean_formula, evaluate_formula
 from .item_attribute_utils import chunks, get_attribute_rows
 from .uom_utils import get_category
 
 WEIGHT_FIELD = "rig_calculated_weight"
 PRECISION = 6
 MASS = "Mass"
-# Functions that frappe.safe_eval allows (frappe/utils/safe_exec.py WHITELISTED_SAFE_EVAL_GLOBALS)
-SAFE_FUNCTIONS = {"round", "int", "float"}
 
 
 def is_mass_uom(uom: Optional[str]) -> bool:
@@ -39,7 +38,7 @@ def validate_template(doc):
 	except SyntaxError as e:
 		frappe.throw(f"Net Weight Formula is not valid: {e.msg}", title="Net Weight Formula")
 	allowed = {row.attribute for row in doc.attributes}
-	unknown = sorted(set(names) - allowed - SAFE_FUNCTIONS)
+	unknown = sorted(set(names) - allowed - FORMULA_FUNCTIONS)
 	if unknown:
 		frappe.throw(
 			f"Net Weight Formula uses {', '.join(unknown)}, which are not attributes of this template. "
@@ -71,17 +70,12 @@ def calculate_net_weight(formula: str, attribute_rows: Iterable) -> float:
 	"""Evaluates the formula with the numeric attributes of one variant as variables."""
 	values = get_formula_values(attribute_rows)
 	try:
-		result = frappe.safe_eval(clean_formula(formula), None, values)
+		result = evaluate_formula(formula, values)
 	except NameError as e:
 		frappe.throw(f"Net Weight Formula needs an attribute that the item does not have: {e}")
 	except Exception as e:
 		frappe.throw(f"Net Weight Formula failed: {e}<br>Formula: {formula}")
 	return flt(result, PRECISION)
-
-
-def clean_formula(formula: str) -> str:
-	"""Users write a power as ^ (spreadsheet style). In Python ^ is XOR, so use **."""
-	return formula.strip().replace("^", "**")
 
 
 def get_formula_values(attribute_rows: Iterable) -> dict[str, float]:
