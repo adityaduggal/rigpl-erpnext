@@ -67,5 +67,10 @@ frappe.query_reports["Scrap Mass Balance"] = {
 			options: ["Attributes", "BOM Template", "Operation"].join("\n"),
 		},
 	],
+	after_datatable_render: function () {
+		rigpl_erpnext.report.show_explainer(
+			"rigpl_erpnext.manufacturing_rigpl.report.scrap_mass_balance.scrap_mass_balance.get_explainer"
+		);
+	},
 	formatter: rigpl_erpnext.report.blank_zero_formatter,
 };

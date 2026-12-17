@@ -3,6 +3,11 @@
 /* global rigpl_erpnext */
 
 frappe.query_reports["Item Weight Check"] = {
+	after_datatable_render: function () {
+		rigpl_erpnext.report.show_explainer(
+			"rigpl_erpnext.rigpl_erpnext.report.item_weight_check.item_weight_check.get_explainer"
+		);
+	},
 	formatter: rigpl_erpnext.report.blank_zero_formatter,
 	filters: [
 		{

@@ -12,7 +12,7 @@ from frappe.query_builder.functions import Sum
 from frappe.utils import flt, getdate
 
 from ....utils.item_attribute_utils import chunks, get_attribute_map
-from ....utils.report_utils import blank_zeros, permitted_names
+from ....utils.report_utils import blank_zeros, explainer_html, permitted_names
 from ....utils.uom_utils import get_factors_to
 from ...doctype.bom_template_rigpl.bom_template_rigpl import SCRAP_ITEM_GROUP
 from ...utils.rm_cost_utils import get_fg_attribute_values, get_rm_costs, get_rm_job_cards
@@ -21,6 +21,70 @@ JOB_CARD_START = getdate("2020-01-01")
 ATTRIBUTES = ("Base Material", "Tool Type")
 PURCHASE_VOUCHERS = ("Purchase Receipt", "Purchase Invoice")
 JC = "Process Job Card RIGPL"
+
+
+@frappe.whitelist()
+def get_explainer():
+	"""The help below the report: its use, its results and its columns."""
+	about = [
+		(
+			"Purpose",
+			"Scrap was entered only when it was sold, so no record says how much scrap a period should give. This report estimates that standard scrap and compares it with the scrap actually received and sold.",
+		),
+		(
+			"How it works",
+			"Loss = RM kg that went in minus FG kg that came out. From 2020 the RM comes from the Job Card Stock Entries and the FG from the completed qty x net weight. Before 2020 RM used = RM purchased less the change in RM stock, and FG made = FG sold plus the change in FG stock.",
+		),
+		(
+			"How to use it",
+			"1. Set the period and a baseline period (default 2018). 2. Read the weight coverage in the message at the top. 3. View Scrap Items to see which scrap dropped against the baseline. 4. View Mass Balance to see where the loss is. 5. View Suggested Scrap % and use it to write the Scrap Qty Formula of the BOM Template operations.",
+		),
+		(
+			"Final result",
+			"For each scrap item the kg received and sold against the loss, and a suggested scrap % for each scrap item and FG type. Investigate a scrap item whose received kg or scrap / loss % is far below the baseline.",
+		),
+		(
+			"Limits",
+			"An item without a weight is left out of the kg totals. Where the coverage is low, Loss and Suggested Scrap % are not reliable and can be above 100%. Received and sold kg do not depend on weights. The split by operation is not measured: the operation column only shows where a BOM Template maps the scrap item.",
+		),
+	]
+	columns = [
+		("RM Kg In / FG Kg Out", "The raw material used and the finished goods made, in kg."),
+		(
+			"Rejected Kg",
+			"The rejected qty of all Job Cards of the same Process Sheets, in FG weight. For information.",
+		),
+		("Loss Kg, Loss %", "RM Kg In less FG Kg Out, and that as a share of RM Kg In."),
+		(
+			"Baseline Loss %, Change in Loss %",
+			"The loss % of the baseline period and the difference in percentage points.",
+		),
+		(
+			"Kg Received, Kg Sold",
+			"Scrap received by Stock Entry (not Material Transfer), and scrap sold on the Sales Invoices you can read.",
+		),
+		("Scrap / Loss %", "Kg Received as a share of the loss of the same Base Material."),
+		("Change in Kg Received %", "Kg Received against the baseline period. A negative number is a drop."),
+		(
+			"Allocated Scrap Kg, Suggested Scrap %",
+			"The scrap received, shared between FG types by their loss, and that as a share of their RM Kg In.",
+		),
+	]
+	managers = [
+		(
+			"Coverage",
+			"Add the Net Weight Formula on the FG Item templates and weights on the RM Items. Check them in Item Weight Check.",
+		),
+		(
+			"Periods",
+			"A period cannot start before 2020-01-01 and end after it. Tool Type, BOM Template and Operation filters need a period from 2020.",
+		),
+		(
+			"Scrap items",
+			"Items of the item group Scrap. An item code starting with HSS or Carbide gives its Base Material.",
+		),
+	]
+	return explainer_html(columns, managers, about)
 
 
 def execute(filters=None):
