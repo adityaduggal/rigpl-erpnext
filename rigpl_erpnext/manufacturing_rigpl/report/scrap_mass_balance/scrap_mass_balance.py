@@ -29,6 +29,9 @@ ATTRIBUTES = ("Base Material", "Tool Type")
 JOB_CARD_FILTERS = ("tt", "quality", "series", "spl", "bom_template", "operation")
 PURCHASE_VOUCHERS = ("Purchase Receipt", "Purchase Invoice")
 JC = "Process Job Card RIGPL"
+# Receipts that were not scrap of their item (#334). STE202104742 received 14,000 kg of HSS sludge as
+# Carbide Solid Scrap; its repack STE202104743 into HSS Grinding Dust Scrap stays counted. #339 reuses it.
+EXCLUDED_SCRAP_RECEIPTS = (("STE202104742", "Carbide Solid Scrap"),)
 
 
 @frappe.whitelist()
@@ -101,6 +104,10 @@ def get_explainer():
 		(
 			"Scrap items",
 			"Items of the item group Scrap. An item code starting with HSS or Carbide gives its Base Material.",
+		),
+		(
+			"Excluded receipts",
+			"STE202104742 received 14,000 kg of HSS sludge as Carbide Solid Scrap on 2020-09-30. It is not counted. Its repack STE202104743 counts as HSS Grinding Dust Scrap.",
 		),
 	]
 	filters = [
@@ -359,7 +366,7 @@ def get_scrap(filters, from_date, to_date):
 		return {}
 	sle = frappe.qb.DocType("Stock Ledger Entry")
 	ste = frappe.qb.DocType("Stock Entry")
-	received = dict(
+	query = (
 		frappe.qb.from_(sle)
 		.join(ste)
 		.on((ste.name == sle.voucher_no) & (sle.voucher_type == "Stock Entry"))
@@ -369,9 +376,10 @@ def get_scrap(filters, from_date, to_date):
 		.where(sle.actual_qty > 0)
 		.where(ste.purpose != "Material Transfer")
 		.where(sle.posting_date[from_date:to_date])
-		.groupby(sle.item_code)
-		.run()
 	)
+	for voucher_no, item_code in EXCLUDED_SCRAP_RECEIPTS:
+		query = query.where(~((sle.voucher_no == voucher_no) & (sle.item_code == item_code)))
+	received = dict(query.groupby(sle.item_code).run())
 	sold = get_sales_qty(from_date, to_date)
 	return {d: (flt(received.get(d)), flt(sold.get(d))) for d in items if d in received or d in sold}
 

@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
@@ -43,6 +45,18 @@ class TestScrapMassBalance(FrappeTestCase):
 
 	def test_period_cannot_cross_job_card_start(self):
 		self.assertRaises(frappe.ValidationError, smb.get_period, frappe._dict(), "2019-06-01", "2020-06-01")
+
+	def test_scrap_skips_excluded_receipts(self):
+		if not frappe.db.exists("Stock Entry", "STE202104742"):
+			self.skipTest("Needs the stock entries of 2020-09-30")
+		day = ("2020-09-30", "2020-09-30")
+		counted = smb.get_scrap(frappe._dict(), *day)
+		with patch.object(smb, "EXCLUDED_SCRAP_RECEIPTS", ()):
+			unfiltered = smb.get_scrap(frappe._dict(), *day)
+		carbide = "Carbide Solid Scrap"
+		self.assertEqual(unfiltered[carbide][0] - counted.get(carbide, (0, 0))[0], 14000)
+		self.assertEqual(counted["HSS Grinding Dust Scrap"], unfiltered["HSS Grinding Dust Scrap"])
+		self.assertGreaterEqual(counted["HSS Grinding Dust Scrap"][0], 14000)
 
 	def test_report_runs_for_both_methods(self):
 		for view in ("Mass Balance", "Scrap Items"):
