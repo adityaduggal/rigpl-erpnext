@@ -1,8 +1,11 @@
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
+from frappe.utils import getdate, nowdate
 
+from rigpl_erpnext.rigpl_erpnext.validations import item as item_validations
 from rigpl_erpnext.rigpl_erpnext.validations.item import validate_pl_item_rule
 from rigpl_erpnext.tests.test_variant_table import insert_item
 from rigpl_erpnext.website_rigpl.item_sync import get_pl_item_mismatches, on_item_update
@@ -70,3 +73,53 @@ class TestPlItemRule(FrappeTestCase):
 
         self.set_pl_item(**{TEMPLATE: 1})
         self.assertNotIn(TEMPLATE, {row.name for row in get_pl_item_mismatches()})
+
+
+class TestItemEndOfLife(FrappeTestCase):
+    """Item validate sets disabled from the End of Life date (#353: it failed on datetime.strptime)."""
+
+    HELPERS = (
+        "validate_item_uoms",
+        "validate_template",
+        "validate_variants",
+        "validate_attribute_numeric",
+        "validate_reoder",
+        "sync_roq_with_min_order_qty",
+        "web_catalog",
+    )
+
+    def run_validate(self, end_of_life):
+        doc = frappe._dict(
+            name="_Test EOL Item",
+            variant_of=None,
+            has_variants=0,
+            pl_item=1,
+            disabled=0,
+            end_of_life=end_of_life,
+            flags=frappe._dict(),
+        )
+        patches = [patch.object(item_validations, name) for name in self.HELPERS]
+        patches.append(
+            patch.object(item_validations, "generate_description", return_value=("desc", "long desc"))
+        )
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        item_validations.validate(doc, "validate")
+        return doc
+
+    def test_end_of_life_2099_keeps_item_enabled(self):
+        doc = self.run_validate("2099-12-31")
+        self.assertEqual(doc.disabled, 0)
+        self.assertEqual(doc.pl_item, 1)
+
+    def test_past_end_of_life_disables_item_and_clears_pl_item(self):
+        doc = self.run_validate("2000-01-01")
+        self.assertEqual(doc.disabled, 1)
+        self.assertEqual(doc.pl_item, 0)
+        self.assertEqual(getdate(doc.end_of_life), getdate("2000-01-01"))
+
+    def test_future_end_of_life_before_2099_is_moved_to_today(self):
+        doc = self.run_validate("2090-01-01")
+        self.assertEqual(doc.disabled, 1)
+        self.assertEqual(getdate(doc.end_of_life), getdate(nowdate()))
