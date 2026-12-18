@@ -3,7 +3,11 @@
 
 # -*- coding: utf-8 -*-
 from __future__ import unicode_literals
-from rigpl_erpnext.utils.rigpl_perm import *
+from rigpl_erpnext.utils.rigpl_perm import (
+    get_customer_allowed_ids,
+    get_dl_parent,
+    sync_value_permissions,
+)
 import frappe.permissions
 import re
 from ...utils.sales_utils import compare_cust_pmt_terms
