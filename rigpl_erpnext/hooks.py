@@ -91,7 +91,13 @@ override_whitelisted_methods = {
 	"webshop.webshop.shopping_cart.product_info.get_product_info_for_website": "rigpl_erpnext.website_rigpl.product_info.get_product_info_for_website",
 	"webshop.webshop.shopping_cart.cart.place_order": "rigpl_erpnext.website_rigpl.cart.place_order",
 	"webshop.webshop.api.get_product_filter_data": "rigpl_erpnext.website_rigpl.product_listing.get_product_filter_data",
+	# The contact form on /contact-us makes the Lead for the visitor (#351)
+	"frappe.website.doctype.web_form.web_form.accept": "rigpl_erpnext.website_rigpl.contact_lead.accept",
+	"frappe.www.contact.send_message": "rigpl_erpnext.website_rigpl.contact_lead.send_message",
 }
+
+# The page /contact is part of /contact-us (#351)
+website_redirects = [{"source": "/contact", "target": "/contact-us"}]
 
 jenv = {"methods": ["rigpl_variant_table:rigpl_erpnext.website_rigpl.catalog.get_variant_table"]}
 
@@ -216,6 +222,8 @@ doc_events = {
 		"after_insert": "rigpl_erpnext.rigpl_erpnext.validations.communication.after_insert",
 	},
 	"Contact": {"on_update": "rigpl_erpnext.rigpl_erpnext.validations.lead_share.contact_on_update"},
+	# A new mandatory Lead field needs a value on the website contact form (#351)
+	"Custom Field": {"on_update": "rigpl_erpnext.website_rigpl.contact_lead.warn_new_required_field"},
 	"Customer": {
 		"on_update": "rigpl_erpnext.rigpl_erpnext.validations.customer.on_update",
 		"validate": "rigpl_erpnext.rigpl_erpnext.validations.customer.validate",
@@ -293,6 +301,7 @@ doc_events = {
 	},
 	"Price List": {"validate": "rigpl_erpnext.rigpl_erpnext.validations.price_list.validate"},
 	"Pricing Rule": {"validate": "rigpl_erpnext.rigpl_erpnext.validations.pricing_rule.validate"},
+	"Property Setter": {"on_update": "rigpl_erpnext.website_rigpl.contact_lead.warn_new_required_field"},
 	"Purchase Order": {
 		"validate": "rigpl_erpnext.rigpl_erpnext.validations.purchase_order.validate",
 		"on_submit": "rigpl_erpnext.rigpl_erpnext.validations.purchase_order.on_submit",
