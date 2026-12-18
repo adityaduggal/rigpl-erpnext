@@ -177,6 +177,16 @@
    "dependencies": "",
    "hidden": 0,
    "is_query_report": 1,
+   "label": "Setup Readiness",
+   "link_to": "Setup Readiness",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 1,
    "label": "Scrap Mass Balance",
    "link_to": "Scrap Mass Balance",
    "link_type": "Report",
@@ -214,10 +224,11 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-17 12:00:00.000000",
+ "modified": "2026-12-18 06:33:18.000000",
  "modified_by": "Administrator",
  "module": "Manufacturing-RIGPL",
  "name": "Manufacturing RIGPL",
+ "onboarding": "Scrap Setup",
  "owner": "Administrator",
  "pin_to_bottom": 0,
  "pin_to_top": 0,

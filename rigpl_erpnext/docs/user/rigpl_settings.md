@@ -406,6 +406,35 @@ The largest **Weightage** that the sales rank writes on an Item Group. The categ
 
 The Stock Entry purposes that count as usage, one on each line. Usage orders the products that have the same revenue. Empty means `Material Issue`, `Repack`, `Manufacture` and `Material Consumption for Manufacture`.
 
+### Turnstile Site Key
+
+The public key of Cloudflare Turnstile. The contact form on `/contact-us` shows the Turnstile check when this field and **Turnstile Secret Key** both have a value. Empty means the form has no check and only the hidden field and the limit of 5 forms from one address in each hour keep bots out. Set up Turnstile as follows:
+
+1. Sign in to the Cloudflare dashboard (a free account is enough, and the website does not need to be on Cloudflare). Open **Turnstile** and click **Add widget**.
+2. Enter a name, for example `rigpl contact form`. Under **Hostname Management** add `www.rigpl.com`. To test on the dev site, add its host name too (for example `dev.rigpl.com` or `localhost`).
+3. Select the widget mode **Managed** and click **Create**.
+4. Copy the **Site Key** into this field and the **Secret Key** into **Turnstile Secret Key**. Save RIGPL Settings.
+5. Open `/contact-us` in a private window. The Turnstile check shows above the **Save** button. Submit the form. A new Lead appears in the Lead list and the page goes to the catalog after 3 seconds.
+
+To test without a real widget, use the test keys of Cloudflare. The site key `1x00000000000000000000AA` with the secret key `1x0000000000000000000000000000000AA` always passes. The site key `2x00000000000000000000AB` with the secret key `2x0000000000000000000000000000000AA` always fails, and the form shows "Please confirm that you are not a robot." Put the real keys back before you go live.
+
+If Cloudflare cannot be reached, the form still saves the Lead and writes an **Error Log** with the title `Contact Form Turnstile`.
+
+### Turnstile Secret Key
+
+The private key of the same widget. The server sends it to Cloudflare with the token of each form. The field is a password field: the page shows it as stars and the database keeps it encrypted. Do not send it by email or write it in an issue. To change the keys, make a new widget in Cloudflare and replace both fields.
+
+### The contact form on /contact-us
+
+`/contact-us` is the only contact page. `/contact` goes to it. The form asks for the name, organization, email, mobile number, country, city, designation and the requirement. The system does the rest:
+
+- The territory is `India` for India, the Territory with the name of the country when there is one, and `Exports` for any other country. The sales team sets the region later.
+- A designation that is not in the Designation list is not added to it. The text goes to the end of the requirement, as `Designation: ...`.
+- A visitor whose email is already on a Customer Contact or a Lead does not make a second Lead. The message is added to the timeline of that Customer or Lead as an **Automated Message**.
+- The mobile number is checked for the country that the visitor selects. The visitor sees a plain message for a wrong email or number.
+- A Lead that cannot be saved writes an **Error Log** with the title `Contact Form Lead` and the form data. The visitor sees the sales email address.
+- When you make a Lead field mandatory (**Customize Form** or a Custom Field), the desk warns if the contact form does not ask for it. Add a value for the field to `WEB_LEAD_DEFAULTS` in `website_rigpl/contact_lead.py`, or the test `test_every_mandatory_lead_field_has_a_value` fails.
+
 ### Variant Sort Order
 
 This is not a field of RIGPL Settings. The variant table of a template product sorts by each column that differs between variants, in the order of the **Variant Attributes** table of the template Item. Move a row up to sort by that attribute first. Numbers sort by value, and empty values are last. A visitor can click a column heading to sort in the other direction.
