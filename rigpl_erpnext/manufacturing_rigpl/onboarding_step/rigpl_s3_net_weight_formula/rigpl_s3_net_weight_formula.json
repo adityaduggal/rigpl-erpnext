@@ -1,0 +1,23 @@
+{
+ "action": "Go to Page",
+ "action_label": "Open Setup Readiness",
+ "callback_message": "Fix the rows with gaps, then run the report again.",
+ "callback_title": "Fix the gaps",
+ "creation": "2026-12-18 06:33:18.000000",
+ "description": "# Set the net weight formulas\n\nOn each item template (**Item** with variants), set the **Net Weight Formula**.\n\nThe Setup Readiness report counts the gaps.",
+ "docstatus": 0,
+ "doctype": "Onboarding Step",
+ "idx": 0,
+ "is_complete": 0,
+ "is_single": 0,
+ "is_skipped": 0,
+ "modified": "2026-12-18 06:33:18.000000",
+ "modified_by": "Administrator",
+ "name": "RIGPL S3 Net Weight Formula",
+ "owner": "Administrator",
+ "path": "query-report/Setup Readiness?step=S3",
+ "show_form_tour": 0,
+ "show_full_form": 0,
+ "title": "Set the net weight formulas",
+ "validate_action": 0
+}

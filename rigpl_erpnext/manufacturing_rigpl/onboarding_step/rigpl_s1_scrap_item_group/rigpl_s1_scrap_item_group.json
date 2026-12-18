@@ -1,0 +1,23 @@
+{
+ "action": "Go to Page",
+ "action_label": "Open Setup Readiness",
+ "callback_message": "Fix the rows with gaps, then run the report again.",
+ "callback_title": "Fix the gaps",
+ "creation": "2026-12-18 06:33:18.000000",
+ "description": "# Set up the scrap items\n\nMake the Item Group **Scrap**. Put each scrap item in this group, with stock UOM **Kg**.\n\nThe Setup Readiness report counts the gaps.",
+ "docstatus": 0,
+ "doctype": "Onboarding Step",
+ "idx": 0,
+ "is_complete": 0,
+ "is_single": 0,
+ "is_skipped": 0,
+ "modified": "2026-12-18 06:33:18.000000",
+ "modified_by": "Administrator",
+ "name": "RIGPL S1 Scrap Item Group",
+ "owner": "Administrator",
+ "path": "query-report/Setup Readiness?step=S1",
+ "show_form_tour": 0,
+ "show_full_form": 0,
+ "title": "Set up the scrap items",
+ "validate_action": 0
+}
