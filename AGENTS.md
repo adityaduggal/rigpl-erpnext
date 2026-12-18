@@ -12,7 +12,7 @@ Shared rules: adityaduggal/ai-coding `rules/frappe-rules.md` (read its v13 notes
 - Ask before you delete a branch, local or remote.
 
 ## Tests
-Each run-tests command for the user has --skip-before-tests. Without it, the ERPNext hook deletes all Item Price rows on dev-rigpl-v12.
+Each run-tests command for the user has --skip-before-tests. Without it, the ERPNext hook deletes all Item Price rows on `$SITE`.
 Each run-tests command also has --skip-test-records and never uses --doctype. Else Frappe commits test records and fails, for example "Could not find Row #1: Role: _Test Role".
 
 ## Code
