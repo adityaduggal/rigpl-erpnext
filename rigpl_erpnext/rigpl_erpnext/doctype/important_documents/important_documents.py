@@ -4,13 +4,12 @@
 
 from __future__ import unicode_literals
 import frappe
-from datetime import datetime
 from frappe.model.naming import getseries, get_default_naming_series
 from rohit_common.utils.file_checks import check_attachments
 from rohit_common.utils.file_rules import get_matching_rule
 from rohit_common.utils.rohit_common_utils import fn_check_digit
 from frappe.model.document import Document
-from frappe.utils import cint, cstr, formatdate, strip_html
+from frappe.utils import cint, cstr, formatdate, getdate, nowdate, strip_html
 
 from rigpl_erpnext.utils.attribute_query import QUERY_ATTRIBUTES, search_attribute_values
 
@@ -83,7 +82,7 @@ class ImportantDocuments(Document):
         self.description = strip_html(cstr(description))[:140]
 
     def check_standard_year(self):
-        this_year = datetime.now().year
+        this_year = getdate(nowdate()).year
         if cint(self.standard_year) and not 1900 <= cint(self.standard_year) <= this_year:
             frappe.throw("Standard Year must be from 1900 to {}, not {}".format(this_year, self.standard_year))
 

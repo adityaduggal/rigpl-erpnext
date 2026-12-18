@@ -1,9 +1,16 @@
-from datetime import date, datetime
-
-from frappe.utils import cint, flt, getdate
+import frappe
+from frappe.utils import cint, flt, getdate, nowdate
 from rohit_common.utils.rohit_common_utils import fn_check_digit, fn_next_string
 
-from rigpl_erpnext.utils.item_utils import *
+from rigpl_erpnext.utils.item_utils import (
+	check_and_copy_attributes_to_variant,
+	check_item_defaults,
+	generate_description,
+	validate_attribute_numeric,
+	validate_reoder,
+	validate_variants,
+	web_catalog,
+)
 
 from ...utils.item_wt_utils import set_variant_weight, validate_template
 from ...utils.lead_time_utils import get_item_lead_time
@@ -40,13 +47,14 @@ def validate(doc, method):
 	doc.item_name = long_desc
 	doc.item_code = doc.name
 
-	if getdate(doc.end_of_life) < datetime.strptime("2099-12-31", "%Y-%m-%d").date():
+	# A future End of Life date schedules the end: the item stays enabled until that date has come
+	if doc.end_of_life and getdate(doc.end_of_life) <= getdate(nowdate()):
 		doc.disabled = 1
 		doc.pl_item = 0
 
 	if doc.disabled == 1:
-		if getdate(doc.end_of_life) > date.today():
-			doc.end_of_life = date.today()
+		if getdate(doc.end_of_life) > getdate(nowdate()):
+			doc.end_of_life = getdate(nowdate())
 
 		doc.pl_item = 0
 

@@ -4,11 +4,10 @@
 
 from __future__ import unicode_literals
 import frappe
-from frappe.utils import flt, fmt_money
+from frappe.utils import flt, fmt_money, getdate, nowdate
 from erpnext.accounts.utils import get_balance_on
 from .item_attribute_utils import chunks
 from .sales_utils import get_customer_sales_rating
-from datetime import datetime
 
 
 def check_overdue_receivables(cu_doc):
@@ -180,7 +179,7 @@ def get_average_from_all_invoices(invoice_list):
     total_unpaid, total_unpaid_days = 0,0
     for inv in invoice_list:
         avg_days["customer"] = inv.customer
-        unpaid_days = (datetime.now().date() - inv.posting_date).days
+        unpaid_days = (getdate(nowdate()) - getdate(inv.posting_date)).days
         unpaid_amt = inv.grand_total - inv.paid_amt
         total_invoice_amt += inv.grand_total
         total_paid += inv.paid_amt

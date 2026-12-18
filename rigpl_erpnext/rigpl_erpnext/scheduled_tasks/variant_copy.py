@@ -52,17 +52,18 @@ def check_wrong_variants():
 def check_expired_items():
     # Not get_all: its filter reads a NULL end_of_life as 0001-01-01, so it is "expired".
     item = frappe.qb.DocType("Item")
-    expired = [
-        name
-        for (name,) in frappe.qb.from_(item)
-        .select(item.name)
-        .where((item.end_of_life < CurDate()) & (item.disabled == 0))
-        .run()
-    ]
+    # End of Life today or past ends the item, as in Item validate (validations/item.py): disabled, no PL Item.
+    rows = (
+        frappe.qb.from_(item)
+        .select(item.name, item.disabled, item.pl_item)
+        .where((item.end_of_life <= CurDate()) & ((item.disabled == 0) | (item.pl_item == 1)))
+        .run(as_dict=True)
+    )
+    expired = [row.name for row in rows]
     bulk_set_fields(
         "Item",
-        {name: {"disabled": 1} for name in expired},
-        {name: {"disabled": 0} for name in expired},
+        {row.name: {"disabled": 1, "pl_item": 0} for row in rows},
+        {row.name: {"disabled": row.disabled, "pl_item": row.pl_item} for row in rows},
         update_modified=True,
     )
     for name in expired:

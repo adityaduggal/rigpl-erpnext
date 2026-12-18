@@ -3,9 +3,8 @@
 
 from __future__ import unicode_literals
 import frappe
-from datetime import datetime
 from frappe.query_builder.functions import Count, IfNull, Sum
-from frappe.utils import add_days, flt, getdate
+from frappe.utils import add_days, flt, get_datetime, getdate, now_datetime
 from ....utils.sales_utils import get_contact_emails, get_contact_phones, get_sales_comms_for_customers, \
 	get_sales_comms_for_leads, get_sales_order_totals
 
@@ -172,7 +171,7 @@ def get_last_comm(comm_dict, owners):
 	if not comm_dict:
 		return [-1, 0, '1900-01-01', '1900-01-01', "No Communication", ""] + owners
 	last = comm_dict[0]
-	days_since = (datetime.today() - last.communication_date).days
+	days_since = (now_datetime() - get_datetime(last.communication_date)).days
 	return [days_since, last.contacts, last.communication_date, last.next_action_date, last.content,
 			last.name] + owners
 

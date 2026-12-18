@@ -1,10 +1,8 @@
 # Copyright (c) 2019, Rohit Industries Ltd. and contributors
 # For license information, please see license.txt
 
-import datetime
-
 import frappe
-from frappe.utils import cint, flt
+from frappe.utils import cint, flt, now_datetime
 
 from rigpl_erpnext.utils.formula_utils import evaluate_formula
 from rigpl_erpnext.utils.item_attribute_utils import chunks, get_attribute_rows
@@ -78,6 +76,8 @@ def check_and_copy_attributes_to_variant(template, variant, insert_type=None):
 	from frappe.model import no_value_fields
 
 	check = 0
+	# Backend changes are collected and written in 1 query per variant
+	updates = {}
 	copy_field_list = frappe.db.sql("""SELECT field_name FROM `tabVariant Field`""", as_list=1)
 	include_fields = []
 	for fields in copy_field_list:
@@ -100,20 +100,7 @@ def check_and_copy_attributes_to_variant(template, variant, insert_type=None):
 						+ str(template.get(field.fieldname))
 					)
 				else:
-					frappe.db.set_value(
-						"Item",
-						variant.name,
-						field.fieldname,
-						template.get(field.fieldname),
-					)
-					print(
-						"Updated Item "
-						+ variant.name
-						+ " Field Changed = "
-						+ str(field.label)
-						+ " Updated Value to "
-						+ str(template.get(field.fieldname))
-					)
+					updates[field.fieldname] = template.get(field.fieldname)
 				check += 1
 		elif field.fieldname == "description":
 			description, long_desc = generate_description(variant)
@@ -124,18 +111,11 @@ def check_and_copy_attributes_to_variant(template, variant, insert_type=None):
 				if insert_type == "frontend":
 					variant.set(field.fieldname, template.get(field.fieldname))
 				else:
-					frappe.db.set_value("Item", variant.name, field.fieldname, description)
-					frappe.db.set_value("Item", variant.name, "item_name", long_desc)
-					print(
-						"Updated Item "
-						+ variant.name
-						+ " Field Changed = "
-						+ str(field.label)
-						+ " Updated Value to "
-						+ description
-					)
-		if insert_type != "frontend":
-			frappe.db.set_value("Item", variant.name, "modified", datetime.datetime.now())
+					updates[field.fieldname] = description
+					updates["item_name"] = long_desc
+	if insert_type != "frontend":
+		updates["modified"] = now_datetime()
+		frappe.db.set_value("Item", variant.name, updates, update_modified=False)
 	return check
 
 
@@ -493,9 +473,10 @@ def copy_item_defaults(template, variant, field_list, comm_type=None):
 		it_def_name = frappe.db.get_value("Item Default", {"parent": variant.name, "parenttype": "Item"})
 		if it_def_name:
 			for t in template.item_defaults:
-				for f in field_list:
-					frappe.db.set_value("Item Default", it_def_name, f, t.get(f))
-					frappe.db.set_value("Item", variant.name, "modified", datetime.datetime.now())
+				values = {f: t.get(f) for f in field_list}
+				frappe.db.set_value("Item Default", it_def_name, values, update_modified=False)
+			if template.item_defaults:
+				frappe.db.set_value("Item", variant.name, "modified", now_datetime(), update_modified=False)
 
 
 def validate_stock_fields(it_doc):

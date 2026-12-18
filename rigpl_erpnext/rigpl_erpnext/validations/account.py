@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 from __future__ import unicode_literals
-from rigpl_erpnext.utils.rigpl_perm import *
+from rigpl_erpnext.utils.rigpl_perm import check_account_perm, copy_users_to_child_accounts
 
 
 def validate(doc, method):

@@ -2,6 +2,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
+from frappe.utils import add_days, nowdate
 from rohit_common.utils.query_guard import assert_max_queries
 
 from rigpl_erpnext.rigpl_erpnext.scheduled_tasks import variant_copy as vc
@@ -293,16 +294,27 @@ class TestCheckExpiredItems(FrappeTestCase):
 
     def test_disables_only_expired_items(self):
         for name, end_of_life in (("_Test RIGPL VC Old 1", "2020-01-01"), ("_Test RIGPL VC Old 2", "2021-01-01"),
-                ("_Test RIGPL VC No EOL", None), ("_Test RIGPL VC Future", "2099-12-31")):
+                ("_Test RIGPL VC Today", nowdate()), ("_Test RIGPL VC No EOL", None),
+                ("_Test RIGPL VC Future", add_days(nowdate(), 90)), ("_Test RIGPL VC 2099", "2099-12-31")):
             insert_item(name, variant_of=TEMPLATE)
-            frappe.db.set_value("Item", name, "end_of_life", end_of_life, update_modified=False)
+            frappe.db.set_value("Item", name, {"end_of_life": end_of_life, "pl_item": 1}, update_modified=False)
 
-        with patch.object(vc.frappe.db, "commit"), assert_max_queries(6, test_case=self):
+        with patch.object(vc.frappe.db, "commit"), assert_max_queries(8, test_case=self):
             vc.check_expired_items()
 
-        disabled = dict(frappe.get_all("Item", filters={"name": ("like", "_Test RIGPL VC %")},
-            fields=["name", "disabled"], as_list=True))
-        self.assertEqual(disabled["_Test RIGPL VC Old 1"], 1)
-        self.assertEqual(disabled["_Test RIGPL VC Old 2"], 1)
-        self.assertEqual(disabled["_Test RIGPL VC No EOL"], 0)
-        self.assertEqual(disabled["_Test RIGPL VC Future"], 0)
+        rows = {row.name: row for row in frappe.get_all("Item", filters={"name": ("like", "_Test RIGPL VC %")},
+            fields=["name", "disabled", "pl_item"])}
+        for name in ("_Test RIGPL VC Old 1", "_Test RIGPL VC Old 2", "_Test RIGPL VC Today"):
+            self.assertEqual((rows[name].disabled, rows[name].pl_item), (1, 0), name)
+        for name in ("_Test RIGPL VC No EOL", "_Test RIGPL VC Future", "_Test RIGPL VC 2099"):
+            self.assertEqual((rows[name].disabled, rows[name].pl_item), (0, 1), name)
+
+    def test_clears_pl_item_of_an_item_that_is_already_disabled(self):
+        insert_item("_Test RIGPL VC Old 3", variant_of=TEMPLATE, disabled=1)
+        frappe.db.set_value("Item", "_Test RIGPL VC Old 3", {"end_of_life": "2020-01-01", "pl_item": 1},
+            update_modified=False)
+
+        with patch.object(vc.frappe.db, "commit"):
+            vc.check_expired_items()
+
+        self.assertEqual(frappe.db.get_value("Item", "_Test RIGPL VC Old 3", ["disabled", "pl_item"]), (1, 0))
