@@ -3,6 +3,7 @@ Setup Readiness (#348): the data gaps of each Scrap Setup onboarding step. The p
 """
 
 import json
+import os
 from html.parser import HTMLParser
 
 import frappe
@@ -85,6 +86,17 @@ class TestReadinessChecks(FrappeTestCase):
 		self.assertEqual(attrs["data-doctype"], "BOM Template RIGPL")
 		self.assertEqual(json.loads(attrs["data-names"]), names)
 		self.assertEqual(text, "Open 351")
+
+	def test_onboarding_step_descriptions(self):
+		folder = os.path.join(os.path.dirname(sr.__file__), "..", "..", "onboarding_step")
+		names = sorted(os.listdir(folder))
+		self.assertEqual(len(names), 6)
+		for name in names:
+			with open(os.path.join(folder, name, f"{name}.json")) as f:
+				description = json.load(f)["description"]
+			self.assertTrue(description, name)
+			self.assertIn("<details", description, name)
+			self.assertEqual(description.count("<details"), description.count("</details>"), name)
 
 
 class TestSetupReadinessReport(ReportTestCase):
