@@ -6,6 +6,7 @@ gaps. Each step has a check, which reads the rows, and a pure function, which fi
 """
 
 import json
+from html import escape
 from urllib.parse import quote
 
 import frappe
@@ -16,7 +17,6 @@ from ....utils.report_utils import blank_zeros, explainer_html
 from ....utils.uom_utils import get_category, get_factors_to
 from ...doctype.bom_template_rigpl.bom_template_rigpl import SCRAP_ITEM_GROUP
 
-MAX_LINK_NAMES = 300
 WEIGHT_TOLERANCE_PERCENT = 10
 # The operations that make scrap: the scrap item list of docs/user/bom_templates.md
 SCRAP_OPERATIONS = frozenset(
@@ -56,10 +56,7 @@ def get_explainer():
 		("Gaps", "The count of rows with a gap. For S6 these are BOM Template operation rows."),
 		("Total", "The count of rows that the check looked at."),
 		("Status", "OK: no gap. Gaps: at least 1 gap. Not Set: there is nothing to check."),
-		(
-			"Rows with Gaps",
-			f"Opens the list of the rows with a gap, at most the first {MAX_LINK_NAMES}. For S6 it lists the BOM Templates.",
-		),
+		("Rows with Gaps", "Opens the list of the rows with a gap. For S6 it lists the BOM Templates."),
 	]
 	managers = [
 		(
@@ -121,13 +118,16 @@ def make_row(step, setup, check, gaps, total, link):
 
 
 def gap_link(doctype, names):
-	"""A link to the list of the gaps. Empty without a gap."""
+	"""
+	A link to the list of the gaps. Empty without a gap. The names are data of the link and not of its URL,
+	which would be too long for nginx. setup_readiness.js opens the list.
+	"""
 	if not names:
 		return ""
-	shown = names[:MAX_LINK_NAMES]
-	text = f"Open first {MAX_LINK_NAMES}" if len(names) > MAX_LINK_NAMES else f"Open {len(names)}"
-	slug = frappe.scrub(doctype).replace("_", "-")
-	return f'<a href="/app/{slug}?name={quote(json.dumps(["in", shown]), safe="")}">{text}</a>'
+	return (
+		f'<a href="#" class="rigpl-gap-link" data-doctype="{escape(doctype)}"'
+		f' data-names="{escape(json.dumps(names))}">Open {len(names)}</a>'
+	)
 
 
 def scrap_item_gaps(items):

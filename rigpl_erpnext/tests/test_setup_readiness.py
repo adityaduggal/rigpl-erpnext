@@ -3,7 +3,7 @@ Setup Readiness (#348): the data gaps of each Scrap Setup onboarding step. The p
 """
 
 import json
-from urllib.parse import quote
+from html.parser import HTMLParser
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
@@ -26,6 +26,16 @@ def sample(template, actual, calculated):
 
 def operation(parent, name, scrap_item=None):
 	return frappe._dict(parent=parent, operation=name, scrap_item=scrap_item)
+
+
+def anchor(html):
+	"""The attributes and the text of the link, as the browser reads them."""
+	attrs, text = {}, []
+	parser = HTMLParser()
+	parser.handle_starttag = lambda tag, pairs: attrs.update(pairs)
+	parser.handle_data = text.append
+	parser.feed(html)
+	return attrs, "".join(text)
 
 
 class TestReadinessChecks(FrappeTestCase):
@@ -69,8 +79,12 @@ class TestReadinessChecks(FrappeTestCase):
 
 	def test_gap_link(self):
 		self.assertEqual(sr.gap_link("Item", []), "")
-		link = sr.gap_link("Item", ["A"])
-		self.assertIn("/app/item?name=" + quote(json.dumps(["in", ["A"]])), link)
+		names = ['1/2" Drill <A&B>'] + [f"ITEM-{i}" for i in range(350)]
+		attrs, text = anchor(sr.gap_link("BOM Template RIGPL", names))
+		self.assertEqual((attrs["href"], attrs["class"]), ("#", "rigpl-gap-link"))
+		self.assertEqual(attrs["data-doctype"], "BOM Template RIGPL")
+		self.assertEqual(json.loads(attrs["data-names"]), names)
+		self.assertEqual(text, "Open 351")
 
 
 class TestSetupReadinessReport(ReportTestCase):

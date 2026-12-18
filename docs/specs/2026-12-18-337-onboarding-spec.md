@@ -26,7 +26,7 @@ S5 (see Open decisions), S8, S9, Margin Setup, the Costing RIGPL workspace, a pa
   - View Report: needs `reference_report` and `report_description`. It routes to the report without filters and marks the step complete when the dialog closes.
   - Go to Page: needs `path`. It marks the step complete on click and calls `frappe.set_route(path)`. In the v13 router, `query-report/Setup Readiness?step=S1` sets `frappe.route_options = {step: "S1"}` (`router.js set_route_options_from_url`), and `query_report.js set_route_filters` applies it. Verify in a browser once (task B6).
   - Create Entry / Update Settings: need `reference_document`; not used here.
-- List links with filters: `/app/item?name=["in",[...]]` (URL-encoded) works; `list_view.js parse_filters_from_route_options` JSON-parses a value that starts with `[`.
+- List links with filters: `/app/item?name=["in",[...]]` fails with many names (nginx 414 Request-URI Too Large at 189 items). Set `frappe.route_options = {name: ["in", names]}` and call `frappe.set_route("List", doctype, "List")`: `route_options` stays in memory and `list_view.js parse_filters_from_route_options` applies it.
 - Field names: scrap group `SCRAP_ITEM_GROUP = "Scrap"` (`manufacturing_rigpl/doctype/bom_template_rigpl/bom_template_rigpl.py`); dev has the group and 6 items, all Kg. Net weight formula `Item.rig_net_weight_formula` and `Item.weight_uom` on the template; Calculated Weight `Item.rig_calculated_weight`; **Actual Weight is the standard `Item.weight_per_unit`** (no custom field). UOM category `UOM.rig_uom_category`; conversions in `UOM Conversion Factor` (`category`, `from_uom`, `to_uom`, `value`); `uom_utils.get_factors_to("Kg")` returns every UOM with a chain to Kg. **No weight tolerance field exists anywhere.** Scrap item per operation: `BOM Operation.scrap_item` on `BOM Template RIGPL.operations` (active = `disabled` 0).
 - Dev numbers: 203 enabled templates with enabled variants, 14 with a formula; 0 variants with `weight_per_unit` > 0; 2 of about 1,090 scrap-making operation rows have a scrap item; Gram has no `rig_uom_category` (it gets Mass from its rows).
 
@@ -58,7 +58,7 @@ Script report `Setup Readiness`, module Manufacturing-RIGPL, `ref_doctype` Item,
 
 Columns: Step (Data 50), Setup (Data 220), Check (Data 300), Gaps (Int 70), Total (Int 70), Status (Data 80), Rows with Gaps (HTML 160).
 Status: `OK` when gaps = 0 and total > 0, `Gaps` when gaps > 0, `Not Set` when total = 0.
-Rows with Gaps: `<a href="{url}">Open {n}</a>`, or empty when there is no gap. Name lists are cut at `MAX_LINK_NAMES = 300` (the text then says "Open first 300").
+Rows with Gaps: `<a href="#" class="rigpl-gap-link" data-doctype="{doctype}" data-names="{JSON list, HTML-escaped}">Open {n}</a>`, or empty when there is no gap. The link holds all names. A delegated click handler in `setup_readiness.js` opens the filtered list. S7 has a plain report URL.
 
 Each check is a fetch function (reads with `frappe.get_list`, or `frappe.get_all` only on names that `get_list` returned) plus a pure function that the tests call with plain rows. All reads are grouped; no read per row.
 
@@ -146,7 +146,7 @@ Changed: `scrap_mass_balance.py`, `rigpl_erpnext/tests/test_scrap_mass_balance.p
   - `formula_gaps`: a template without formula and with a variant is a gap; one without variants is not counted.
   - `sample_gaps`: no sample = gap; samples with mean error 5% pass, 15% fail at tolerance 10.
   - `scrap_operation_gaps`: CNC Grinding without scrap item = gap; Marking without scrap item is not counted; total counts only `SCRAP_OPERATIONS` rows.
-  - `gap_link("Item", [])` is `""`; `gap_link("Item", ["A"])` contains `/app/item?name=` and the URL-encoded `["in", ["A"]]`.
+  - `gap_link("Item", [])` is `""`; `gap_link` with 351 names, one with a double quote, returns a `rigpl-gap-link` whose `data-names` reads back as the same list, with the text "Open 351".
 - [ ] Each fails on import (module missing).
 
 ### B2. Readiness report code
