@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import getdate, nowdate
+from frappe.utils import add_days, getdate, nowdate
 
 from rigpl_erpnext.rigpl_erpnext.validations import item as item_validations
 from rigpl_erpnext.rigpl_erpnext.validations.item import validate_pl_item_rule
@@ -88,13 +88,13 @@ class TestItemEndOfLife(FrappeTestCase):
         "web_catalog",
     )
 
-    def run_validate(self, end_of_life):
+    def run_validate(self, end_of_life, disabled=0):
         doc = frappe._dict(
             name="_Test EOL Item",
             variant_of=None,
             has_variants=0,
             pl_item=1,
-            disabled=0,
+            disabled=disabled,
             end_of_life=end_of_life,
             flags=frappe._dict(),
         )
@@ -113,13 +113,30 @@ class TestItemEndOfLife(FrappeTestCase):
         self.assertEqual(doc.disabled, 0)
         self.assertEqual(doc.pl_item, 1)
 
+    def test_empty_end_of_life_keeps_item_enabled(self):
+        doc = self.run_validate(None)
+        self.assertEqual(doc.disabled, 0)
+        self.assertEqual(doc.pl_item, 1)
+
     def test_past_end_of_life_disables_item_and_clears_pl_item(self):
         doc = self.run_validate("2000-01-01")
         self.assertEqual(doc.disabled, 1)
         self.assertEqual(doc.pl_item, 0)
         self.assertEqual(getdate(doc.end_of_life), getdate("2000-01-01"))
 
-    def test_future_end_of_life_before_2099_is_moved_to_today(self):
-        doc = self.run_validate("2090-01-01")
+    def test_end_of_life_today_disables_item(self):
+        doc = self.run_validate(nowdate())
+        self.assertEqual(doc.disabled, 1)
+        self.assertEqual(doc.pl_item, 0)
+
+    def test_future_end_of_life_keeps_item_enabled_until_the_date(self):
+        future = add_days(nowdate(), 90)
+        doc = self.run_validate(future)
+        self.assertEqual(doc.disabled, 0)
+        self.assertEqual(doc.pl_item, 1)
+        self.assertEqual(getdate(doc.end_of_life), getdate(future))
+
+    def test_disabling_an_item_with_future_end_of_life_moves_it_to_today(self):
+        doc = self.run_validate(add_days(nowdate(), 90), disabled=1)
         self.assertEqual(doc.disabled, 1)
         self.assertEqual(getdate(doc.end_of_life), getdate(nowdate()))

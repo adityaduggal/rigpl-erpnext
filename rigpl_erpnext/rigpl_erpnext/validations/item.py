@@ -47,7 +47,8 @@ def validate(doc, method):
 	doc.item_name = long_desc
 	doc.item_code = doc.name
 
-	if getdate(doc.end_of_life) < getdate("2099-12-31"):
+	# A future End of Life date schedules the end: the item stays enabled until that date has come
+	if doc.end_of_life and getdate(doc.end_of_life) <= getdate(nowdate()):
 		doc.disabled = 1
 		doc.pl_item = 0
 
