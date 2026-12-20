@@ -1,8 +1,6 @@
-# -*- coding: utf-8 -*-
 #  Copyright (c) 2021. Rohit Industries Group Private Limited and Contributors.
 #  For license information, please see license.txt
 
-from __future__ import unicode_literals
 
 import json
 from datetime import date
@@ -153,13 +151,26 @@ def get_pend_psop(it_name=None, operation=None, tf_ent=None):
     pso = frappe.qb.DocType("BOM Operation")
     query = (
         frappe.qb.from_(ps)
-        .join(pso).on((pso.parent == ps.name) & (pso.parenttype == "Process Sheet"))
+        .join(pso)
+        .on((pso.parent == ps.name) & (pso.parenttype == "Process Sheet"))
         .select(
-            ps.name.as_("ps_name"), pso.name.as_("name"), pso.operation, pso.planned_qty,
-            pso.completed_qty, pso.status.as_("op_status"), ps.status, ps.production_item,
-            ps.sales_order_item, pso.allow_consumption_of_rm, pso.transfer_entry, pso.idx,
-            (pso.planned_qty - pso.completed_qty).as_("op_pen_qty"), pso.workstation,
-            pso.source_warehouse, pso.target_warehouse, pso.final_operation,
+            ps.name.as_("ps_name"),
+            pso.name.as_("name"),
+            pso.operation,
+            pso.planned_qty,
+            pso.completed_qty,
+            pso.status.as_("op_status"),
+            ps.status,
+            ps.production_item,
+            ps.sales_order_item,
+            pso.allow_consumption_of_rm,
+            pso.transfer_entry,
+            pso.idx,
+            (pso.planned_qty - pso.completed_qty).as_("op_pen_qty"),
+            pso.workstation,
+            pso.source_warehouse,
+            pso.target_warehouse,
+            pso.final_operation,
             pso.allow_production_of_wip_materials,
         )
         .where(ps.docstatus == 1)
@@ -237,9 +248,7 @@ def update_ps_operations(psd, op_names=None, template_ops=None):
     template_ops = set(template_ops)
     new_values = {}
     for opd in op_rows:
-        completed_qty, status = get_operation_values(
-            opd, totals.get(opd.name), psd.status, template_ops
-        )
+        completed_qty, status = get_operation_values(opd, totals.get(opd.name), psd.status, template_ops)
         new_values[opd.name] = frappe._dict(
             status=status,
             completed_qty=completed_qty,
@@ -309,8 +318,7 @@ def make_jc_for_process_sheet(ps_doc, template_ops=None):
     jcr_needed = check_jc_needed_for_ps(ps_doc)
     if jcr_needed == 1:
         open_rows = {
-            row.name: row for row in ps_doc.operations
-            if row.status in ("Pending", "In Progress", None)
+            row.name: row for row in ps_doc.operations if row.status in ("Pending", "In Progress", None)
         }
         existing = get_existing_job_cards(
             ps_doc.production_item,
@@ -333,9 +341,7 @@ def make_jc_for_process_sheet(ps_doc, template_ops=None):
                         update_job_card_total_qty(jcd)
                         jcd.save()
             else:
-                frappe.msgprint(
-                    f"For Row# {row.idx} Status= {row.status} hence No Job Card Created"
-                )
+                frappe.msgprint(f"For Row# {row.idx} Status= {row.status} hence No Job Card Created")
         update_ps_operations(ps_doc, op_names=created_ops, template_ops=template_ops)
     else:
         frappe.msgprint(f"No Job Card is Needed for {ps_doc.name}")
@@ -343,9 +349,7 @@ def make_jc_for_process_sheet(ps_doc, template_ops=None):
 
 def disallow_templates(doc, item_doc):
     if item_doc.has_variants == 1:
-        frappe.throw(
-            "Template {} is not allowed in BOM {}".format(item_doc.name, doc.name)
-        )
+        frappe.throw("Template {} is not allowed in BOM {}".format(item_doc.name, doc.name))
 
 
 def get_req_sizes_from_template(
@@ -359,7 +363,10 @@ def get_req_sizes_from_template(
         known[item.get(it_name)] = get_known_item_attributes(it_name, ps_name, so_detail)
         unknown_type = item.get("unknown_type")
     return get_items_for_rules(
-        bt_doc.get(table_name), known, unknown_type, allow_zero_rol,
+        bt_doc.get(table_name),
+        known,
+        unknown_type,
+        allow_zero_rol,
         bt_doc.get("fg_rm_map") if table_name == "rm_restrictions" else None,
     )
 
@@ -385,7 +392,7 @@ def get_best_rm_candidates(ps_doc):
     """
     fg_doc = frappe.get_doc("Item", ps_doc.production_item)
     templates = get_bom_template_from_item(fg_doc, ps_doc.sales_order_item, no_error=1) or []
-    templates = list(dict.fromkeys([ps_doc.bom_template] + list(templates)))
+    templates = list(dict.fromkeys([ps_doc.bom_template, *templates]))
     item_list = ps_doc.get_item_list(ps_doc.production_item, "fg", "rm")
     candidates = []
     for bt_name in templates:
@@ -415,24 +422,35 @@ def get_template_rm_candidates(ps_doc, bt_name, item_list):
     calc_qty = {
         calc.rm_item_code: round_up_qty(calc.qty)
         for calc in calculated_value_from_formula(
-            stocked, ps_doc.production_item, bt_name, fg_qty=ps_doc.quantity,
-            process_sheet_name=ps_doc.name, so_detail=so_detail,
+            stocked,
+            ps_doc.production_item,
+            bt_name,
+            fg_qty=ps_doc.quantity,
+            process_sheet_name=ps_doc.name,
+            so_detail=so_detail,
         )
     }
     rows = [
         frappe._dict(
-            item_code=d.name, bom_template=bt_name, source_warehouse=warehouse,
-            free_qty=free[(d.name, warehouse)], calculated_qty=calc_qty.get(d.name, 0),
+            item_code=d.name,
+            bom_template=bt_name,
+            source_warehouse=warehouse,
+            free_qty=free[(d.name, warehouse)],
+            calculated_qty=calc_qty.get(d.name, 0),
         )
         for d in stocked
     ]
     ages = get_stock_ages((row.item_code, warehouse) for row in rows)
     for row in rows:
         row.average_stock_age = ages.get((row.item_code, warehouse), (0, 0))[1]
-    rates = dict(frappe.get_all(
-        "Item", filters={"name": ("in", [row.item_code for row in rows])},
-        fields=["name", "valuation_rate"], as_list=True,
-    ))
+    rates = dict(
+        frappe.get_all(
+            "Item",
+            filters={"name": ("in", [row.item_code for row in rows])},
+            fields=["name", "valuation_rate"],
+            as_list=True,
+        )
+    )
     set_rm_row_costs(rows, rates)
     return rows
 
@@ -458,9 +476,7 @@ def create_ps_from_so_item(so_row):
     ps_doc.status = "Draft"
     ps_doc.insert()
     frappe.msgprint(
-        "Created {} for Row# {}".format(
-            frappe.get_desk_link("Process Sheet", ps_doc.name), so_row.idx
-        )
+        "Created {} for Row# {}".format(frappe.get_desk_link("Process Sheet", ps_doc.name), so_row.idx)
     )
 
 
@@ -480,9 +496,7 @@ def delete_draft_job_cards(filters, show_message=True):
     Deletes the draft Job Cards that match `filters` and returns their names. delete_doc is
     used for each one, because it also checks the links and deletes the child rows.
     """
-    jc_list = frappe.get_all(
-        "Process Job Card RIGPL", filters=dict(filters, docstatus=0), pluck="name"
-    )
+    jc_list = frappe.get_all("Process Job Card RIGPL", filters=dict(filters, docstatus=0), pluck="name")
     for jc in jc_list:
         frappe.delete_doc("Process Job Card RIGPL", jc, for_reload=True)
     if jc_list and show_message:
@@ -569,9 +583,7 @@ def unstop_process_sheet(ps_name):
 
 
 @frappe.whitelist()
-def get_bom_template_from_item_name(
-    doctype, txt, searchfield, start, page_len, filters, as_dict=False
-):
+def get_bom_template_from_item_name(doctype, txt, searchfield, start, page_len, filters, as_dict=False):
     """
     Link query of the BOM Template dialog on the Process Sheet. Returns the templates that match
     the item, in the matcher order. The typed text is searched in the name and in the search
@@ -623,9 +635,18 @@ def explain_bom_template_match(item_code, so_detail=None):
     candidates = sorted(get_candidate_templates(prepared, att_dict))
     matched = match_bom_templates(prepared, att_dict, get_template_usage([item_code]).get(item_code))
     order = {name: idx for idx, name in enumerate(matched)}
-    titles = dict(frappe.get_all(
-        "BOM Template RIGPL", filters={"name": ("in", candidates)}, fields=["name", "title"], as_list=True
-    )) if candidates else {}
+    titles = (
+        dict(
+            frappe.get_all(
+                "BOM Template RIGPL",
+                filters={"name": ("in", candidates)},
+                fields=["name", "title"],
+                as_list=True,
+            )
+        )
+        if candidates
+        else {}
+    )
     templates = [
         frappe._dict(
             template=name,
@@ -636,5 +657,6 @@ def explain_bom_template_match(item_code, so_detail=None):
         for name in candidates
     ]
     templates.sort(key=lambda d: (not d.matched, order.get(d.template, 0), d.template))
-    return frappe._dict(key={attribute: values.get(attribute) for attribute in INDEX_ATTRIBUTES}, templates=templates)
-
+    return frappe._dict(
+        key={attribute: values.get(attribute) for attribute in INDEX_ATTRIBUTES}, templates=templates
+    )
