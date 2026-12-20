@@ -82,6 +82,74 @@ class TestUomCategory(FrappeTestCase):
 			uom_validation.validate_conversion_factor(frappe._dict(from_uom="a", to_uom="b"))
 
 
+def make_item(**values):
+	item = frappe._dict(
+		name="_Test RIGPL Item",
+		is_stock_item=1,
+		has_variants=0,
+		variant_of=None,
+		stock_uom="Nos",
+		weight_per_unit=0,
+		weight_uom=None,
+		rig_net_weight_formula=None,
+		item_group="Products",
+		sales_uom=None,
+		purchase_uom=None,
+	)
+	item.update(values)
+	return item
+
+
+class TestMandatoryWeight(FrappeTestCase):
+	def test_template_needs_a_formula(self):
+		with self.assertRaises(frappe.ValidationError):
+			wt.validate_weight_fields(make_item(has_variants=1))
+		wt.validate_weight_fields(make_item(has_variants=1, rig_net_weight_formula=BAR))
+
+	def test_item_needs_weight_and_weight_uom(self):
+		with self.assertRaises(frappe.ValidationError):
+			wt.validate_weight_fields(make_item())
+		with self.assertRaises(frappe.ValidationError):
+			wt.validate_weight_fields(make_item(weight_per_unit=2))
+		wt.validate_weight_fields(make_item(weight_per_unit=2, weight_uom="Kg"))
+
+	def test_no_weight_needed(self):
+		wt.validate_weight_fields(make_item(stock_uom="Kg"))
+		wt.validate_weight_fields(make_item(variant_of="_Test RIGPL Template"))
+		wt.validate_weight_fields(make_item(is_stock_item=0))
+
+	def test_weight_uom_rules(self):
+		with self.assertRaises(frappe.ValidationError):
+			uom_validation.validate_weight_uom(make_item(weight_per_unit=1))
+		with self.assertRaises(frappe.ValidationError):
+			uom_validation.validate_weight_uom(make_item(weight_per_unit=1, weight_uom="Nos"))
+		uom_validation.validate_weight_uom(make_item(weight_per_unit=1, weight_uom="Kg"))
+
+	def test_scrap_item_is_a_stock_item_in_kg(self):
+		group = "Scrap"
+		wt.validate_scrap_item(make_item(item_group="Products", stock_uom="Nos"))
+		wt.validate_scrap_item(make_item(item_group=group, stock_uom="Kg"))
+		with self.assertRaises(frappe.ValidationError):
+			wt.validate_scrap_item(make_item(item_group=group, stock_uom="Nos"))
+		with self.assertRaises(frappe.ValidationError):
+			wt.validate_scrap_item(make_item(item_group=group, stock_uom="Kg", is_stock_item=0))
+
+
+class TestUomConversions(FrappeTestCase):
+	def test_same_uom_needs_no_conversion(self):
+		uom_validation.validate_uom_conversions(make_item(sales_uom="Nos", purchase_uom="Nos", uoms=[]))
+
+	def test_missing_conversion_is_refused(self):
+		item = make_item(sales_uom="_Test RIGPL None", uoms=[])
+		with self.assertRaises(frappe.ValidationError):
+			uom_validation.validate_uom_conversions(item)
+
+	def test_global_factor_and_item_row_are_enough(self):
+		uom_validation.validate_uom_conversions(make_item(stock_uom="Kg", sales_uom="Gram", uoms=[]))
+		row = frappe._dict(uom="_Test RIGPL None", conversion_factor=6)
+		uom_validation.validate_uom_conversions(make_item(sales_uom="_Test RIGPL None", uoms=[row]))
+
+
 class TestUomFactors(FrappeTestCase):
 	def test_reverse_factor_is_one_over_value(self):
 		factors = get_uom_factor_map(["Inch", "mm"])

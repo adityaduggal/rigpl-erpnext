@@ -1,20 +1,21 @@
 #  Copyright (c) 2021. Rohit Industries Group Private Limited and Contributors.
 #  For license information, please see license.txt
-# -*- coding: utf-8 -*-
-from __future__ import unicode_literals
-import re
-import math
-import frappe
+
 import datetime
+import math
+import re
+
+import frappe
 from frappe.query_builder.functions import Count, Min, Sum
 from frappe.utils import add_days, add_months, flt, getdate, today
 from pypika.terms import Tuple
-from .item_attribute_utils import chunks
-from .delivery_rules import get_delivery_errors
-from .warehouse_utils import DEAD_STOCK, READY, get_stock_bucket
-from .other_utils import get_base_doc, round_up, auto_round_up, compute_lcm
-from .stock_utils import get_qtys_available_to_sell
 from rohit_common.utils.rohit_common_utils import replace_java_chars
+
+from .delivery_rules import get_delivery_errors
+from .item_attribute_utils import chunks
+from .other_utils import auto_round_up, compute_lcm, get_base_doc, round_up
+from .stock_utils import get_qtys_available_to_sell
+from .warehouse_utils import DEAD_STOCK, READY, get_stock_bucket
 
 
 def can_bypass_qty_checks():
@@ -33,8 +34,15 @@ def get_mov_qty(mov, rate, pack_size):
     return math.ceil(flt(mov / (rate * pack_size), 6)) * pack_size
 
 
-ITEM_RULE_FIELDS = ["name", "pack_size", "made_to_order", "variant_of", "selling_mov", "valuation_rate",
-    "lead_time_days"]
+ITEM_RULE_FIELDS = [
+    "name",
+    "pack_size",
+    "made_to_order",
+    "variant_of",
+    "selling_mov",
+    "valuation_rate",
+    "lead_time_days",
+]
 
 
 def get_item_rules(doc):
@@ -100,8 +108,11 @@ def validate_item_mov(so_doc, enforce=1, items=None):
         enforce = 0
     items = items or get_item_rules(so_doc)
     # Don't check MOV for Made to Order Items or Items which are not Part of templates
-    checked = [items[itm.item_code] for itm in so_doc.items
-        if items[itm.item_code].made_to_order != 1 and items[itm.item_code].variant_of]
+    checked = [
+        items[itm.item_code]
+        for itm in so_doc.items
+        if items[itm.item_code].made_to_order != 1 and items[itm.item_code].variant_of
+    ]
     qty_avail_by_item = get_qtys_available_to_sell(checked)
     for itm in so_doc.items:
         it_doc = items[itm.item_code]
@@ -123,7 +134,6 @@ def validate_item_mov(so_doc, enforce=1, items=None):
                     itm_mov_lst.append([mov_message])
     if itm_mov_lst:
         frappe.msgprint(itm_mov_lst, as_table=1, raise_exception=enforce)
-
 
 
 def get_contact_child_rows(child_doctype, field, contacts):
@@ -175,7 +185,8 @@ def get_link_contacts(link_doctype, link_names):
     for chunk in chunks(link_names):
         for row in (
             frappe.qb.from_(dl)
-            .join(con).on(con.name == dl.parent)
+            .join(con)
+            .on(con.name == dl.parent)
             .select(dl.link_name, con.name)
             .where((dl.parenttype == "Contact") & (dl.link_doctype == link_doctype))
             .where(dl.link_name.isin(chunk))
@@ -201,12 +212,17 @@ def get_sales_comms(refs, frm_date=None, to_date=None):
         query = (
             frappe.qb.from_(comm)
             .select(
-                comm.reference_doctype, comm.reference_name, comm.name, comm.communication_date,
-                comm.communication_medium, comm.content, comm.next_action_date, comm.owner,
+                comm.reference_doctype,
+                comm.reference_name,
+                comm.name,
+                comm.communication_date,
+                comm.communication_medium,
+                comm.content,
+                comm.next_action_date,
+                comm.owner,
             )
             .where(comm.communication_subtype == "Sales Related")
-            .where(Tuple(comm.reference_doctype, comm.reference_name).isin(
-                [Tuple(*ref) for ref in chunk]))
+            .where(Tuple(comm.reference_doctype, comm.reference_name).isin([Tuple(*ref) for ref in chunk]))
             .orderby(comm.communication_date, order=frappe.qb.desc)
         )
         if frm_date:
@@ -227,12 +243,18 @@ def get_sales_comms_for_customers(customers, frm_date=None, to_date=None):
     """
     contacts = get_link_contacts("Customer", customers)
     refs = {cust: [("Contact", con.name) for con in contacts.get(cust, [])] for cust in customers}
-    comms = get_sales_comms([("Customer", cust) for cust in refs]
-        + [ref for cust_refs in refs.values() for ref in cust_refs], frm_date, to_date)
+    comms = get_sales_comms(
+        [("Customer", cust) for cust in refs] + [ref for cust_refs in refs.values() for ref in cust_refs],
+        frm_date,
+        to_date,
+    )
     result = {}
     for cust, cust_refs in refs.items():
-        contact_rows = sorted((row for ref in cust_refs for row in comms.get(ref, [])),
-            key=lambda row: row.communication_date or datetime.datetime.min, reverse=True)
+        contact_rows = sorted(
+            (row for ref in cust_refs for row in comms.get(ref, [])),
+            key=lambda row: row.communication_date or datetime.datetime.min,
+            reverse=True,
+        )
         rows = [frappe._dict(row) for row in comms.get(("Customer", cust), []) + contact_rows]
         for row in rows:
             row["contacts"] = len(rows)
@@ -247,13 +269,15 @@ def get_lead_comm_counts(leads):
     comm = frappe.qb.DocType("Communication")
     counts = {}
     for chunk in chunks(leads):
-        counts.update(dict(
-            frappe.qb.from_(comm)
-            .select(comm.reference_name, Count(comm.name))
-            .where((comm.reference_doctype == "Lead") & comm.reference_name.isin(chunk))
-            .groupby(comm.reference_name)
-            .run()
-        ))
+        counts.update(
+            dict(
+                frappe.qb.from_(comm)
+                .select(comm.reference_name, Count(comm.name))
+                .where((comm.reference_doctype == "Lead") & comm.reference_name.isin(chunk))
+                .groupby(comm.reference_name)
+                .run()
+            )
+        )
     return counts
 
 
@@ -286,7 +310,8 @@ def get_pending_so_qty_from_soitem(so_item):
     sod = frappe.qb.DocType("Sales Order Item")
     pending_so = (
         frappe.qb.from_(sod)
-        .join(so).on(so.name == sod.parent)
+        .join(so)
+        .on(so.name == sod.parent)
         .select(Sum(sod.qty - sod.delivered_qty))
         .where((sod.parenttype == "Sales Order") & (so.docstatus == 1) & (so.status != "Closed"))
         .where((sod.qty > sod.delivered_qty) & (sod.name == so_item))
@@ -304,8 +329,7 @@ def compare_cust_pmt_terms(custd, enforce=0):
     cust_rating = get_customer_sales_rating(custd.name)
     if not custd.payment_terms:
         if cust_rating > 0:
-            frappe.throw(f"Payment Terms are Mandatory for "
-                f"{frappe.get_desk_link('Customer', custd.name)}")
+            frappe.throw(f"Payment Terms are Mandatory for {frappe.get_desk_link('Customer', custd.name)}")
         else:
             def_pmt = frappe.get_value("RIGPL Settings", "RIGPL Settings", "default_payment_terms")
             custd.payment_terms = def_pmt
@@ -327,7 +351,7 @@ def get_customer_sales_rating(cust_name):
     if period == 0:
         period = 2
     to_date = today()
-    from_date = add_months(to_date, months=12*period*(-1))
+    from_date = add_months(to_date, months=12 * period * (-1))
     annual_base = get_base_annual_sales(from_date, to_date)
 
     invoices = get_total_invoices_and_amount(cust_name, from_date, to_date)
@@ -336,7 +360,7 @@ def get_customer_sales_rating(cust_name):
     else:
         tot_sales = 0
 
-    sales_rating = min(int(tot_sales/annual_base/period*100), 100)
+    sales_rating = min(int(tot_sales / annual_base / period * 100), 100)
     return sales_rating
 
 
@@ -345,8 +369,8 @@ def get_customer_rating_factor(customer_dict, base_years=5):
     # Calculate Age Factor
     days_since = customer_dict["days_since"]
     age_wt = flt(settings.age_weightage)
-    age_factor = min((days_since / (base_years*365))*100, 100)
-    wt_age_factor = min(int(age_factor*(age_wt/100)), 100)
+    age_factor = min((days_since / (base_years * 365)) * 100, 100)
+    wt_age_factor = min(int(age_factor * (age_wt / 100)), 100)
     customer_dict["age_factor"] = age_factor
 
     # Calculate Sales Factor
@@ -354,8 +378,8 @@ def get_customer_rating_factor(customer_dict, base_years=5):
     period = customer_dict["period"]
     sal_wt = flt(settings.sales_weightage)
     tot_sales = customer_dict["total_sales"]
-    sales_factor = min(int(tot_sales*365*100/annual_base/period), 100)
-    wt_sales_factor = int(sales_factor * (sal_wt/100))
+    sales_factor = min(int(tot_sales * 365 * 100 / annual_base / period), 100)
+    wt_sales_factor = int(sales_factor * (sal_wt / 100))
     customer_dict["sales_factor"] = sales_factor
 
     # Calculate Payment Factor
@@ -378,7 +402,7 @@ def get_customer_rating_factor(customer_dict, base_years=5):
         factor = 0
     else:
         if min_monthly_orders > 0:
-            factor = wt_sales_factor + wt_age_factor + wt_pmt_factor - (min_monthly_orders/10)
+            factor = wt_sales_factor + wt_age_factor + wt_pmt_factor - (min_monthly_orders / 10)
             # Old factor calculation Formula
             # factor = int(tot_sales * age_factor / period / monthly_orders /1000)
         else:
@@ -491,7 +515,7 @@ def get_customer_rating_from_pts(tot_rating_pts):
     divisor = flt(frappe.get_cached_value("RIGPL Settings", "RIGPL Settings", "rating_divisor"))
     if divisor == 0:
         divisor = 1
-    return min(int(tot_rating_pts/ divisor), 100)
+    return min(int(tot_rating_pts / divisor), 100)
 
 
 def get_open_so_lines(items):
@@ -506,8 +530,11 @@ def get_open_so_lines(items):
         so_lines += (
             frappe.qb.from_(sod)
             .select(
-                sod.parent.as_("name"), sod.name.as_("so_detail"), sod.item_code,
-                sod.qty.as_("order_qty"), (sod.qty - sod.delivered_qty).as_("pending_qty"),
+                sod.parent.as_("name"),
+                sod.name.as_("so_detail"),
+                sod.item_code,
+                sod.qty.as_("order_qty"),
+                (sod.qty - sod.delivered_qty).as_("pending_qty"),
                 (sod.base_rate * (sod.qty - sod.delivered_qty)).as_("balance_amt"),
             )
             .where(sod.parenttype == "Sales Order")
@@ -549,8 +576,11 @@ def get_completed_jc_qtys(keys):
             frappe.qb.from_(jc)
             .select(jc.production_item, jc.operation, jc.sales_order_item, Sum(jc.total_completed_qty))
             .where(jc.docstatus == 1)
-            .where(Tuple(jc.production_item, jc.operation, jc.sales_order_item).isin(
-                [Tuple(*key) for key in chunk]))
+            .where(
+                Tuple(jc.production_item, jc.operation, jc.sales_order_item).isin(
+                    [Tuple(*key) for key in chunk]
+                )
+            )
             .groupby(jc.production_item, jc.operation, jc.sales_order_item)
             .run()
         ):
@@ -572,10 +602,15 @@ def get_bins_with_wh_type(items):
     for chunk in chunks(items):
         for row in (
             frappe.qb.from_(bn)
-            .join(wh).on(bn.warehouse == wh.name)
+            .join(wh)
+            .on(bn.warehouse == wh.name)
             .select(
-                bn.item_code, bn.warehouse, bn.reserved_qty, bn.actual_qty,
-                bn.reserved_qty_for_production, wh.warehouse_type,
+                bn.item_code,
+                bn.warehouse,
+                bn.reserved_qty,
+                bn.actual_qty,
+                bn.reserved_qty_for_production,
+                wh.warehouse_type,
             )
             .where((wh.disabled == 0) & bn.item_code.isin(chunk))
             .run(as_dict=True)
@@ -604,20 +639,28 @@ def dead_stock_order_booking(doc):
                     tot_reserved_qty_for_production += wh.reserved_qty_for_production
             allowed_so_qty = tot_actual_qty - tot_reserved_qty - tot_reserved_qty_for_production
             if it.qty > allowed_so_qty:
-                frappe.throw('Row# {}, {} is in Dead Stock and Allowed Qty for SO Booking = {}'.
-                             format(it.idx, frappe.get_desk_link('Item', it.item_code), allowed_so_qty))
+                frappe.throw(
+                    "Row# {}, {} is in Dead Stock and Allowed Qty for SO Booking = {}".format(
+                        it.idx, frappe.get_desk_link("Item", it.item_code), allowed_so_qty
+                    )
+                )
 
 
 def validate_made_to_order_items(doc):
-    '''
+    """
     This validation basically checks if an Item is Made to Order or Not if Item is Made to Order or Special Item
     Then the system would check if all the Process Sheet Job Cards are completed or Not. It also checks that every
     row ships from a Warehouse that allows it (Delivery Rule of the Warehouse, #306).
-    '''
+    """
     if getattr(doc, "bypass_made_to_order_check", 0) == 1:
         return
-    made_to_order = set(frappe.get_all("Item", pluck="name", filters={
-        "name": ["in", [it.item_code for it in doc.items]], "made_to_order": 1}))
+    made_to_order = set(
+        frappe.get_all(
+            "Item",
+            pluck="name",
+            filters={"name": ["in", [it.item_code for it in doc.items]], "made_to_order": 1},
+        )
+    )
     special = get_special_item_data([it for it in doc.items if it.item_code in made_to_order])
     warehouse_errors = get_delivery_errors(doc.items, made_to_order)
     errors = []
@@ -646,11 +689,16 @@ def throw_rows_errors(doc, errors):
 
 def get_rows_error_table(doc, errors):
     """HTML with one table row per failing document row. `errors` is [(row, text)] in row order."""
-    lines = "".join("<tr><td>{}</td><td>{}</td><td>{}</td></tr>".format(
-        row.idx, frappe.get_desk_link("Item", row.item_code), error) for row, error in errors)
-    return ("{} has {} row(s) to fix or remove:<br><br><table class='table table-bordered'>"
-            "<tr><th>Row#</th><th>Item</th><th>Problem</th></tr>{}</table>").format(
-        frappe.get_desk_link(doc.doctype, doc.name), len(errors), lines)
+    lines = "".join(
+        "<tr><td>{}</td><td>{}</td><td>{}</td></tr>".format(
+            row.idx, frappe.get_desk_link("Item", row.item_code), error
+        )
+        for row, error in errors
+    )
+    return (
+        "{} has {} row(s) to fix or remove:<br><br><table class='table table-bordered'>"
+        "<tr><th>Row#</th><th>Item</th><th>Problem</th></tr>{}</table>"
+    ).format(frappe.get_desk_link(doc.doctype, doc.name), len(errors), lines)
 
 
 def get_special_item_data(rows):
@@ -674,12 +722,22 @@ def get_special_item_data(rows):
         ):
             pro_sheets.setdefault((item, so_detail), name)
     final_ops = {}
-    for op in frappe.get_all("BOM Operation", fields=["parent", "operation"], order_by="idx",
-            filters={"parenttype": "Process Sheet", "final_operation": 1,
-                "parent": ["in", list(pro_sheets.values()) or [""]]}):
+    for op in frappe.get_all(
+        "BOM Operation",
+        fields=["parent", "operation"],
+        order_by="idx",
+        filters={
+            "parenttype": "Process Sheet",
+            "final_operation": 1,
+            "parent": ["in", list(pro_sheets.values()) or [""]],
+        },
+    ):
         final_ops.setdefault(op.parent, []).append(op.operation)
-    keys = [(item, operation, so_detail) for (item, so_detail), name in pro_sheets.items()
-        for operation in final_ops.get(name, [])]
+    keys = [
+        (item, operation, so_detail)
+        for (item, so_detail), name in pro_sheets.items()
+        for operation in final_ops.get(name, [])
+    ]
     return {"pro_sheets": pro_sheets, "final_ops": final_ops, "completed": get_completed_jc_qtys(keys)}
 
 
@@ -687,16 +745,24 @@ def get_special_item_error(special, row):
     """Return why a Made to Order row cannot be delivered, or None when the row is fine."""
     pro_sheet = special["pro_sheets"].get((row.item_code, row.so_detail))
     if not pro_sheet:
-        return ("No Processing Done. Made to Order Item: it needs a submitted Process Sheet for this Sales "
-                "Order row.")
+        return (
+            "No Processing Done. Made to Order Item: it needs a submitted Process Sheet for this Sales "
+            "Order row."
+        )
     # If there is a Submitted Process Sheet then Check if all the Job Cards are Submitted for the Same Quantity
     for operation in special["final_ops"].get(pro_sheet, []):
         qty_completed = flt(special["completed"].get((row.item_code, operation, row.so_detail), 0))
         if row.qty > qty_completed:
-            return ("Only allowed to Submit Qty= {}. Made to Order Item: the Job Cards of the final operation {} "
-                    "of {} completed Qty {}, the row has Qty {}.".format(
-                        qty_completed, operation, frappe.get_desk_link("Process Sheet", pro_sheet), qty_completed,
-                        flt(row.qty)))
+            return (
+                "Only allowed to Submit Qty= {}. Made to Order Item: the Job Cards of the final operation {} "
+                "of {} completed Qty {}, the row has Qty {}.".format(
+                    qty_completed,
+                    operation,
+                    frappe.get_desk_link("Process Sheet", pro_sheet),
+                    qty_completed,
+                    flt(row.qty),
+                )
+            )
 
 
 def check_special_item(doc, row, special):
@@ -705,8 +771,14 @@ def check_special_item(doc, row, special):
 
 def throw_row_error(doc, row, error):
     if error:
-        frappe.throw("{} Row# {} {}: {}".format(frappe.get_desk_link(doc.doctype, doc.name), row.idx,
-            frappe.get_desk_link("Item", row.item_code), error))
+        frappe.throw(
+            "{} Row# {} {}: {}".format(
+                frappe.get_desk_link(doc.doctype, doc.name),
+                row.idx,
+                frappe.get_desk_link("Item", row.item_code),
+                error,
+            )
+        )
 
 
 def validate_special_items(doc, row):
@@ -724,23 +796,31 @@ def validate_addresses_google_update(add_doc_names):
     names = [name for name in add_doc_names if name]
     rows = {}
     for chunk in chunks(names):
-        for row in frappe.get_all("Address", filters={"name": ["in", chunk]},
-                fields=["name", "json_reply", "dont_update_from_google"]):
+        for row in frappe.get_all(
+            "Address",
+            filters={"name": ["in", chunk]},
+            fields=["name", "json_reply", "dont_update_from_google"],
+        ):
             rows[row.name] = row
     for name in names:
         add_doc = rows.get(name)
         if not add_doc:
             frappe.throw(f"Address {name} does not exist")
         if not add_doc.json_reply and add_doc.dont_update_from_google != 1:
-            frappe.throw('Address {} is Not Updated from Google, Please Open and Save '
-                         'the Address once'.format(add_doc.name))
+            frappe.throw(
+                "Address {} is Not Updated from Google, Please Open and Save the Address once".format(
+                    add_doc.name
+                )
+            )
 
 
 def get_so_field(doctype):
     """Returns the Sales Order field of the item rows of a Delivery Note or Sales Invoice"""
     so_fields = {"Delivery Note": "against_sales_order", "Sales Invoice": "sales_order"}
     if doctype not in so_fields:
-        frappe.throw("Sales Order checks are only for Delivery Note and Sales Invoice, not for {}".format(doctype))
+        frappe.throw(
+            "Sales Order checks are only for Delivery Note and Sales Invoice, not for {}".format(doctype)
+        )
     return so_fields[doctype]
 
 
@@ -751,8 +831,14 @@ def get_linked_so_data(document):
     """
     so_field = get_so_field(document.doctype)
     so_names = list({it.get(so_field) for it in document.items if it.get(so_field)})
-    sales_orders = {so.name: so for so in frappe.get_all("Sales Order", filters={"name": ["in", so_names or [""]]},
-        fields=["name", "follow_strict_po_rules", "customer_address", "shipping_address_name"])}
+    sales_orders = {
+        so.name: so
+        for so in frappe.get_all(
+            "Sales Order",
+            filters={"name": ["in", so_names or [""]]},
+            fields=["name", "follow_strict_po_rules", "customer_address", "shipping_address_name"],
+        )
+    }
     return {
         "customer_rule": frappe.db.get_value("Customer", document.customer, "follow_strict_po_rules"),
         "sales_orders": sales_orders,
@@ -766,13 +852,19 @@ def copy_address_and_check(document, so_data=None):
         if items.get(so_field):
             so_doc = so_data["sales_orders"].get(items.get(so_field)) or frappe._dict()
             if document.customer_address != so_doc.customer_address:
-                frappe.throw("Customer Address mentioned in {} {} does not match with Customer Address of SO# {} "
-                             "mentioned in Row# {}".format(document.doctype, document.name, items.get(so_field),
-                                                           items.idx))
+                frappe.throw(
+                    "Customer Address mentioned in {} {} does not match with Customer Address of SO# {} "
+                    "mentioned in Row# {}".format(
+                        document.doctype, document.name, items.get(so_field), items.idx
+                    )
+                )
             if document.shipping_address_name != so_doc.shipping_address_name:
-                frappe.throw("Shipping Address mentioned in {} {} does not match with Shipping Address of SO# {} "
-                             "mentioned in Row# {}".format(document.doctype, document.name, items.get(so_field),
-                                                           items.idx))
+                frappe.throw(
+                    "Shipping Address mentioned in {} {} does not match with Shipping Address of SO# {} "
+                    "mentioned in Row# {}".format(
+                        document.doctype, document.name, items.get(so_field), items.idx
+                    )
+                )
 
 
 def check_strict_po_rules(document, so_data=None):
@@ -782,21 +874,31 @@ def check_strict_po_rules(document, so_data=None):
     so_data = so_data or get_linked_so_data(document)
     rows = [it for it in document.items if it.get(so_field)]
     follow_rules = so_data["customer_rule"] == 1 or any(
-        so.follow_strict_po_rules == 1 for so in so_data["sales_orders"].values())
+        so.follow_strict_po_rules == 1 for so in so_data["sales_orders"].values()
+    )
     if not follow_rules or not rows:
         return
     first_so = rows[0].get(so_field)
     for it in rows:
         if it.get(so_field) != first_so:
-            frappe.throw("{} Follows Strict PO Rules for {} hence Row {} is Rejected. Make new {} "
-                         "for SO# {}".
-                         format(frappe.get_desk_link("Customer", document.customer),
-                                frappe.get_desk_link("Sales Order", it.get(so_field)), it.idx, document.doctype,
-                                frappe.get_desk_link("Sales Order", it.get(so_field))))
+            frappe.throw(
+                "{} Follows Strict PO Rules for {} hence Row {} is Rejected. Make new {} for SO# {}".format(
+                    frappe.get_desk_link("Customer", document.customer),
+                    frappe.get_desk_link("Sales Order", it.get(so_field)),
+                    it.idx,
+                    document.doctype,
+                    frappe.get_desk_link("Sales Order", it.get(so_field)),
+                )
+            )
 
 
 def get_hsn_code(row_dict):
     set_hsn_codes([row_dict])
+
+
+def is_valid_tariff(tariff):
+    """The HSN code is the Customs Tariff Number, and it has 6 or more digits"""
+    return len(tariff or "") >= 6
 
 
 def set_hsn_codes(rows):
@@ -805,19 +907,32 @@ def set_hsn_codes(rows):
     """
     tariffs = {}
     for chunk in chunks([row.item_code for row in rows]):
-        tariffs.update(frappe.get_all("Item", filters={"name": ["in", chunk]},
-            fields=["name", "customs_tariff_number"], as_list=True))
+        tariffs.update(
+            frappe.get_all(
+                "Item",
+                filters={"name": ["in", chunk]},
+                fields=["name", "customs_tariff_number"],
+                as_list=True,
+            )
+        )
     for row_dict in rows:
         custom_tariff = tariffs.get(row_dict.item_code)
         if custom_tariff:
-            if len(custom_tariff) >= 6:
+            if is_valid_tariff(custom_tariff):
                 row_dict.gst_hsn_code = custom_tariff
             else:
-                frappe.throw(("Item Code {0} in line# {1} has a Custom Tariff {2} which is Less than 6 digit, please get the "
-                              "Custom Tariff corrected").format(row_dict.item_code, row_dict.idx, custom_tariff))
+                frappe.throw(
+                    (
+                        "Item Code {0} in line# {1} has a Custom Tariff {2} which is Less than 6 digit, please get the "
+                        "Custom Tariff corrected"
+                    ).format(row_dict.item_code, row_dict.idx, custom_tariff)
+                )
         else:
-            frappe.throw("Item Code {0} in line# {1} does not have linked Customs Tariff in Item Master".format(
-                row_dict.item_code, row_dict.idx))
+            frappe.throw(
+                "Item Code {0} in line# {1} does not have linked Customs Tariff in Item Master".format(
+                    row_dict.item_code, row_dict.idx
+                )
+            )
 
 
 def get_item_price_rows(pairs, selling_only=False):
@@ -851,19 +966,32 @@ def check_get_pl_rates(document, rows):
     pl = frappe.qb.DocType("Price List")
     disabled = set()
     for chunk in chunks([row.price_list for row in rows]):
-        disabled.update(name for (name,) in frappe.qb.from_(pl).select(pl.name)
-            .where(pl.name.isin(chunk) & (pl.disable_so == 1)).run())
+        disabled.update(
+            name
+            for (name,) in frappe.qb.from_(pl)
+            .select(pl.name)
+            .where(pl.name.isin(chunk) & (pl.disable_so == 1))
+            .run()
+        )
     prices = get_item_price_rows([(row.item_code, row.price_list) for row in rows], selling_only=True)
     for row_dict in rows:
         if row_dict.price_list in disabled:
-            frappe.throw("Sales Order Booking Disabled for {} at Row# {}".format(row_dict.price_list, row_dict.idx))
+            frappe.throw(
+                "Sales Order Booking Disabled for {} at Row# {}".format(row_dict.price_list, row_dict.idx)
+            )
         item_pl_rate = prices.get((row_dict.item_code, row_dict.price_list))
         if item_pl_rate:
-            if row_dict.price_list_rate != item_pl_rate.price_list_rate and document.currency == item_pl_rate.currency:
+            if (
+                row_dict.price_list_rate != item_pl_rate.price_list_rate
+                and document.currency == item_pl_rate.currency
+            ):
                 row_dict.price_list_rate = item_pl_rate.price_list_rate
         else:
-            frappe.msgprint("In {}# {} at Row# {} and Item Code: {} Price List Rate is Not Defined".format(
-                document.doctype, document.name, row_dict.idx, row_dict.item_code))
+            frappe.msgprint(
+                "In {}# {} at Row# {} and Item Code: {} Price List Rate is Not Defined".format(
+                    document.doctype, document.name, row_dict.idx, row_dict.item_code
+                )
+            )
 
 
 def check_get_pl_rate(document, row_dict):
@@ -875,8 +1003,11 @@ def copy_so_price_lists(document):
     so_details = [it.so_detail for it in document.items if it.so_detail]
     if not so_details:
         return
-    price_lists = dict(frappe.get_all("Sales Order Item", filters={"name": ("in", so_details)},
-        fields=["name", "price_list"], as_list=1))
+    price_lists = dict(
+        frappe.get_all(
+            "Sales Order Item", filters={"name": ("in", so_details)}, fields=["name", "price_list"], as_list=1
+        )
+    )
     for it in document.items:
         if it.so_detail:
             it.price_list = price_lists.get(it.so_detail)
@@ -897,7 +1028,7 @@ def check_gst_rules(doc, bill_add_name, taxes_name):
     # Check series of Tax with the Series Selected for Invoice
     series_regex = replace_java_chars(template_doc.series)
     if series_regex:
-        if 'or' in series_regex:
+        if "or" in series_regex:
             ser_regex = series_regex.split("or")
         else:
             ser_regex = [series_regex]
@@ -909,31 +1040,47 @@ def check_gst_rules(doc, bill_add_name, taxes_name):
             else:
                 series_regex_pass = 1
         if series_regex_pass != 1:
-            frappe.throw("{}: is not as per the defined Series in {}".
-                         format(doc.name, frappe.get_desk_link(template_doc.doctype, template_doc.name)))
+            frappe.throw(
+                "{}: is not as per the defined Series in {}".format(
+                    doc.name, frappe.get_desk_link(template_doc.doctype, template_doc.name)
+                )
+            )
     else:
-        frappe.throw("Series Regex Not Defined for {} and {}".
-                     format(frappe.get_desk_link(doc.doctype, doc.name),
-                            frappe.get_desk_link(template_doc.doctype, template_doc.name)))
+        frappe.throw(
+            "Series Regex Not Defined for {} and {}".format(
+                frappe.get_desk_link(doc.doctype, doc.name),
+                frappe.get_desk_link(template_doc.doctype, template_doc.name),
+            )
+        )
 
-    if taxes_name != 'OGL':
+    if taxes_name != "OGL":
         # Check if Shipping State is Same as Template State then check if the tax template is LOCAL
         # Else if the States are different then the template should NOT BE LOCAL
         if bill_state == template_doc.state and template_doc.is_export != 1:
             if template_doc.is_local_sales != 1:
-                frappe.throw(("Selected Tax {0} is NOT LOCAL Tax but Shipping Address is in Same State {1}, "
-                              "hence either change Shipping Address or Change the Selected Tax").format(taxes_name,
-                                                                                                        bill_state))
-        elif bill_country == 'India' and bill_state != template_doc.state:
+                frappe.throw(
+                    (
+                        "Selected Tax {0} is NOT LOCAL Tax but Shipping Address is in Same State {1}, "
+                        "hence either change Shipping Address or Change the Selected Tax"
+                    ).format(taxes_name, bill_state)
+                )
+        elif bill_country == "India" and bill_state != template_doc.state:
             if template_doc.is_local_sales == 1:
-                frappe.throw(("Selected Tax {0} is LOCAL Tax but Shipping Address is in Different State {1}, "
-                              "hence either change Shipping Address or Change the Selected Tax").format(taxes_name,
-                                                                                                        bill_state))
-        elif bill_country != 'India':  # Case of EXPORTS
+                frappe.throw(
+                    (
+                        "Selected Tax {0} is LOCAL Tax but Shipping Address is in Different State {1}, "
+                        "hence either change Shipping Address or Change the Selected Tax"
+                    ).format(taxes_name, bill_state)
+                )
+        elif bill_country != "India":  # Case of EXPORTS
             if template_doc.state is not None and template_doc.is_export != 1:
-                frappe.throw("Selected Tax {0} is for Indian Sales but Shipping Address is in Different Country {1}, "
-                             "hence either change Shipping Address or Change the Selected Tax".format(taxes_name,
-                                                                                                      bill_country))
+                frappe.throw(
+                    "Selected Tax {0} is for Indian Sales but Shipping Address is in Different Country {1}, "
+                    "hence either change Shipping Address or Change the Selected Tax".format(
+                        taxes_name, bill_country
+                    )
+                )
+
 
 def disallow_qty_change(so_doc):
     """
@@ -942,4 +1089,6 @@ def disallow_qty_change(so_doc):
     if so_doc.docstatus == 1:
         for itm in so_doc.items:
             old_qty = frappe.db.get_value("Sales Order Item", itm.name, "qty")
-            frappe.msgprint(f"For Row# {itm.idx} Previous Qty = {old_qty} and New Qty = {itm.qty} and SOI name = {itm.name}")
+            frappe.msgprint(
+                f"For Row# {itm.idx} Previous Qty = {old_qty} and New Qty = {itm.qty} and SOI name = {itm.name}"
+            )
