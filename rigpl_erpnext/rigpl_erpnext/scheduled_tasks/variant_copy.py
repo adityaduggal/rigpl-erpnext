@@ -15,7 +15,12 @@ from rohit_common.utils.background_doc_processing import enqueue_once
 
 from rigpl_erpnext.utils.batch_write_utils import bulk_set_fields, clear_document_cache
 from rigpl_erpnext.utils.item_attribute_utils import chunks, get_attribute_rows
-from rigpl_erpnext.utils.item_utils import get_description_data, make_description
+from rigpl_erpnext.utils.item_utils import (
+    get_description_data,
+    get_item_name_length,
+    make_description,
+    make_item_name,
+)
 from rigpl_erpnext.utils.sales_utils import is_valid_tariff
 from rigpl_erpnext.website_rigpl.item_sync import (
     get_pl_item_mismatches,
@@ -291,7 +296,10 @@ def plan_variant_changes(template, data, copy_fields):
 
         new = {field: template[field] for field in copy_fields if variant[field] != template[field]}
         if variant.description != description:
-            new.update(description=description, item_name=long_desc)
+            new.update(description=description)
+        item_name = make_item_name(variant.name, long_desc, description, get_item_name_length())
+        if variant.item_name != item_name:
+            new.update(item_name=item_name)
         if new:
             plan.item_changes[variant.name] = new
 

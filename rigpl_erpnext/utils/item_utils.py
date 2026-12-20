@@ -107,12 +107,14 @@ def check_and_copy_attributes_to_variant(template, variant, insert_type=None):
 			if insert_type != "frontend":
 				# The frontend save writes it in the Item on_update hook.
 				set_web_long_description(variant.name, long_desc)
+				item_name = make_item_name(variant.name, long_desc, description, get_item_name_length())
+				if variant.get("item_name") != item_name:
+					updates["item_name"] = item_name
 			if variant.get(field.fieldname) != description:
 				if insert_type == "frontend":
 					variant.set(field.fieldname, template.get(field.fieldname))
 				else:
 					updates[field.fieldname] = description
-					updates["item_name"] = long_desc
 	if insert_type != "frontend":
 		updates["modified"] = now_datetime()
 		frappe.db.set_value("Item", variant.name, updates, update_modified=False)
@@ -161,6 +163,26 @@ def generate_description(it_doc):
 		return it_doc.name, it_doc.name
 	template_rows, numeric, value_desc = get_description_data([it_doc.variant_of], it_doc.attributes)
 	return make_description(it_doc.attributes, template_rows.get(it_doc.variant_of, {}), numeric, value_desc)
+
+
+def get_item_name_length():
+	"""Length of the item_name field (140, or the length set with Customize Form)."""
+	return frappe.get_meta("Item").get_field("item_name").length or 140
+
+
+def make_item_name(item_code, long_desc, short_desc, max_len):
+	"""Return the item_name: `<item code>: <long description>` if it fits in `max_len`, else
+	`<item code>: <short description>`, cut to `max_len`. The code makes the name unique.
+	A template has no descriptions, so its item_name is the item code. The one rule for the
+	Item validate and for the template cron (#362)."""
+	name = item_code
+	for desc in (long_desc, short_desc):
+		if not desc:
+			continue
+		name = f"{item_code}: {desc}"
+		if len(name) <= max_len:
+			return name
+	return name[:max_len]
 
 
 def get_description_data(templates, variant_rows):

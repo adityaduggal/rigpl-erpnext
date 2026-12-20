@@ -7,7 +7,12 @@ from rohit_common.utils.query_guard import assert_max_queries
 
 from rigpl_erpnext.rigpl_erpnext.scheduled_tasks import variant_copy as vc
 from rigpl_erpnext.tests.test_variant_table import insert_item, insert_website_item
-from rigpl_erpnext.utils.item_utils import generate_description, make_description
+from rigpl_erpnext.utils.item_utils import (
+    generate_description,
+    get_item_name_length,
+    make_description,
+    make_item_name,
+)
 
 TEMPLATE = "_Test RIGPL VC Template"
 MATERIAL = "_Test RIGPL VC Material"  # text attribute
@@ -39,6 +44,37 @@ def default_row(company=COMPANY, **values):
     row = frappe._dict({field: None for field in vc.DEFAULT_FIELDS}, company=company)
     row.update(values)
     return row
+
+
+class TestMakeItemName(FrappeTestCase):
+    """item_name is `<item code>: <long description>`, then the short one, then cut (#362)."""
+
+    def test_long_description_fits(self):
+        self.assertEqual(make_item_name("A1", "Long text", "Short", 140), "A1: Long text")
+
+    def test_short_description_when_long_is_too_long(self):
+        self.assertEqual(make_item_name("A1", "L" * 140, "Short", 140), "A1: Short")
+
+    def test_cut_when_short_is_too_long(self):
+        name = make_item_name("A1", "L" * 200, "S" * 200, 140)
+        self.assertEqual(name, ("A1: " + "S" * 200)[:140])
+        self.assertEqual(len(name), 140)
+
+    def test_exactly_max_len_fits(self):
+        long_desc = "L" * (140 - len("A1: "))
+        self.assertEqual(make_item_name("A1", long_desc, "Short", 140), "A1: " + long_desc)
+
+    def test_template_has_only_the_item_code(self):
+        self.assertEqual(make_item_name("T1", "", "", 140), "T1")
+
+    def test_template_with_manual_description(self):
+        self.assertEqual(make_item_name("T1", "Hand text", "", 140), "T1: Hand text")
+
+    def test_template_with_manual_description_is_cut(self):
+        self.assertEqual(make_item_name("T1", "H" * 200, "", 140), ("T1: " + "H" * 200)[:140])
+
+    def test_length_is_the_item_name_field_length(self):
+        self.assertEqual(get_item_name_length(), frappe.get_meta("Item").get_field("item_name").length or 140)
 
 
 class TestMakeDescription(FrappeTestCase):
@@ -93,11 +129,12 @@ def plan_inputs(variants, variant_rows=None, item_default=None, defaults=None, v
     return template, data
 
 
-def variant(name, warranty="12", description="6", published=0, image=None):
+def variant(name, warranty="12", description="6", published=0, image=None, item_name=None):
     return frappe._dict(
         name=name,
         warranty_period=warranty,
         description=description,
+        item_name=item_name or f"{name}: {description}",
         published_in_website=published,
         image=image,
     )
@@ -117,7 +154,12 @@ class TestPlanVariantChanges(FrappeTestCase):
 
     def test_description_and_item_name_change_together(self):
         plan = self.plan([variant("V1", description="old")])
-        self.assertEqual(plan.item_changes, {"V1": {"description": "6", "item_name": "6"}})
+        self.assertEqual(plan.item_changes, {"V1": {"description": "6", "item_name": "V1: 6"}})
+
+    def test_item_name_is_fixed_when_only_it_differs(self):
+        """A variant whose item_name was set to its item code (v13 patch) gets the new name (#362)."""
+        plan = self.plan([variant("V1", item_name="V1")])
+        self.assertEqual(plan.item_changes, {"V1": {"item_name": "V1: 6"}})
 
     def test_wrong_attribute_order_is_an_error(self):
         plan = self.plan([variant("V1", warranty="6")], variant_rows=[row(MATERIAL, "Carbide")])
@@ -216,7 +258,7 @@ def insert_variant(name, d1="6", warranty="12"):
         {
             "warranty_period": warranty,
             "description": f"Carbide D{d1}",
-            "item_name": f"Solid Carbide D{d1}",
+            "item_name": f"{name}: Solid Carbide D{d1}",
             "modified": OLD_DATE,
         },
         update_modified=False,
