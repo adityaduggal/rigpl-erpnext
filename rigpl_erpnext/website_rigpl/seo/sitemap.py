@@ -5,7 +5,7 @@ Compare `rigpl_erpnext/www/sitemap.*` with Frappe's `www/sitemap.*` at each upgr
 """
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import Optional
 from urllib.parse import quote, unquote
 
 import frappe
@@ -18,7 +18,9 @@ from .meta import PageMeta, find_rule
 
 NOINDEX = {"noindex", "none"}
 # a static page shows the data of this Single DocType
-SINGLE_PAGES = {"about": "About Us Settings", "contact": "Contact Us Settings"}
+SINGLE_PAGES = {"about": "About Us Settings", "contact-us": "Contact Us Settings"}
+# /contact redirects to /contact-us (#351)
+REDIRECTED = {"contact"}
 
 
 def get_links() -> list:
@@ -43,7 +45,7 @@ def as_date(value) -> Optional[str]:
 class SitemapLinks:
     def __init__(self, core_links: list):
         self.core_links = core_links
-        self.errors: List = []
+        self.errors: list = []
         # route: document, only for the routes that come from a DocType
         self.documents = dict(core_sitemap.get_public_pages_from_doctypes())
 
@@ -53,8 +55,12 @@ class SitemapLinks:
         links = {}
         for link in self.core_links:
             route = get_route(link["loc"])
+            if route in REDIRECTED:
+                continue
             date = link["lastmod"] if route in self.documents else static_dates.get(route)
             links[route] = {"loc": link["loc"], "lastmod": date}
+        # a Web Form is not in Frappe's sitemap
+        links["contact-us"] = {"loc": get_url("contact-us"), "lastmod": static_dates.get("contact-us")}
         for group in groups:
             self.documents[group.route] = {"doctype": "Item Group", "name": group.name}
             loc = get_url(quote(group.route))

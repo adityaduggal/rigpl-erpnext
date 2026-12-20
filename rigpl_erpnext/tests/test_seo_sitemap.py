@@ -95,7 +95,8 @@ class TestNoindex(SitemapTestCase):
         make_rule("A", route_pattern=ROUTE, robots_template="noindex,nofollow")
         dates = get_dates()
         self.assertNotIn(ROUTE, dates)
-        self.assertIn("contact", dates)
+        self.assertIn("contact-us", dates)
+        self.assertNotIn("contact", dates)
 
     def test_none_means_noindex(self):
         make_rule("A", route_pattern=ROUTE, robots_template="none")

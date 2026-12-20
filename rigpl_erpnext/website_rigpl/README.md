@@ -234,7 +234,7 @@ Open the v12 site and the v13 site next to each other. Check each item:
 3. The Products section shows the same products. Each card opens the product page.
 4. The Publications section shows the 3 latest blog posts.
 5. The Social section shows the Twitter timeline, the Facebook page and the YouTube video.
-6. The contact section shows the email and the phone as links, and the button opens `/contact`.
+6. The contact section shows the email and the phone as links, and the button opens `/contact-us`.
 7. The navbar and the footer have the v12 colors, font and links.
 8. The page title in the browser tab is the Homepage title.
 9. On a phone, the navbar menu opens and the sections show one below the other.

@@ -1,8 +1,7 @@
-# -*- coding: utf-8 -*-
 # Copyright (c) 2015, Rohit Industries Ltd. and contributors
 # For license information, please see license.txt
 
-from __future__ import unicode_literals
+
 from time import time
 from typing import List, Optional
 
@@ -13,9 +12,11 @@ from frappe.website.render import clear_cache
 from pypika import Order
 from pypika.functions import Count, CurDate, IfNull
 from rohit_common.utils.background_doc_processing import enqueue_once
+
 from rigpl_erpnext.utils.batch_write_utils import bulk_set_fields, clear_document_cache
 from rigpl_erpnext.utils.item_attribute_utils import chunks, get_attribute_rows
 from rigpl_erpnext.utils.item_utils import get_description_data, make_description
+from rigpl_erpnext.utils.sales_utils import is_valid_tariff
 from rigpl_erpnext.website_rigpl.item_sync import (
     get_pl_item_mismatches,
     make_missing_web_items,
@@ -36,13 +37,18 @@ DEFAULT_FIELDS = (
 
 
 def enqueue_check_wrong_variants():
-    enqueue_once("rigpl_erpnext.rigpl_erpnext.scheduled_tasks.variant_copy.check_wrong_variants", queue="long", timeout=14400)
+    enqueue_once(
+        "rigpl_erpnext.rigpl_erpnext.scheduled_tasks.variant_copy.check_wrong_variants",
+        queue="long",
+        timeout=14400,
+    )
 
 
 def check_wrong_variants():
     st_time = time()
     check_expired_items()
     sync_variants_from_templates()
+    sync_hsn_codes()
     check_web_items()
     report_pl_item_mismatches()
     tot_time = int(time() - st_time)
@@ -52,17 +58,18 @@ def check_wrong_variants():
 def check_expired_items():
     # Not get_all: its filter reads a NULL end_of_life as 0001-01-01, so it is "expired".
     item = frappe.qb.DocType("Item")
-    expired = [
-        name
-        for (name,) in frappe.qb.from_(item)
-        .select(item.name)
-        .where((item.end_of_life < CurDate()) & (item.disabled == 0))
-        .run()
-    ]
+    # End of Life today or past ends the item, as in Item validate (validations/item.py): disabled, no PL Item.
+    rows = (
+        frappe.qb.from_(item)
+        .select(item.name, item.disabled, item.pl_item)
+        .where((item.end_of_life <= CurDate()) & ((item.disabled == 0) | (item.pl_item == 1)))
+        .run(as_dict=True)
+    )
+    expired = [row.name for row in rows]
     bulk_set_fields(
         "Item",
-        {name: {"disabled": 1} for name in expired},
-        {name: {"disabled": 0} for name in expired},
+        {row.name: {"disabled": 1, "pl_item": 0} for row in rows},
+        {row.name: {"disabled": row.disabled, "pl_item": row.pl_item} for row in rows},
         update_modified=True,
     )
     for name in expired:
@@ -83,6 +90,43 @@ def check_web_items():
         f"specifications = {specs}, search rows = {search}"
     )
     frappe.db.commit()
+
+
+def sync_hsn_codes() -> int:
+    """
+    Sets HSN/SAC (gst_hsn_code) of each Item to its Customs Tariff Number, like Item validate does
+    (#355). One write for each distinct tariff, with no Version rows and `modified` unchanged.
+    Tariffs that are short or missing in the GST HSN Code master are skipped and logged.
+    """
+    item = frappe.qb.DocType("Item")
+    tariffs = [
+        row[0]
+        for row in frappe.qb.from_(item)
+        .select(item.customs_tariff_number)
+        .distinct()
+        .where(IfNull(item.customs_tariff_number, "") != "")
+        .where(item.gst_hsn_code != item.customs_tariff_number)
+        .run()
+    ]
+    masters = set(frappe.get_all("GST HSN Code", filters={"name": ("in", tariffs)}, pluck="name"))
+    skipped = sorted(tariff for tariff in tariffs if tariff not in masters or not is_valid_tariff(tariff))
+    changed = 0
+    for tariff in tariffs:
+        if tariff in skipped:
+            continue
+        frappe.qb.update(item).set(item.gst_hsn_code, tariff).where(
+            item.customs_tariff_number == tariff
+        ).where(IfNull(item.gst_hsn_code, "") != tariff).run()
+        changed += 1
+    frappe.db.commit()
+    print(f"HSN/SAC set for {changed} tariffs, skipped = {len(skipped)}")
+    if skipped:
+        message = "Customs Tariff Numbers that are short or not in the GST HSN Code master:\n" + "\n".join(
+            skipped
+        )
+        print(message)
+        frappe.log_error(message, "Customs Tariff Number without GST HSN Code")
+    return changed
 
 
 def report_pl_item_mismatches():
@@ -113,14 +157,20 @@ def sync_variants_from_templates(template_names: Optional[List[str]] = None):
         errors.extend(plan.errors)
         checked += len(data.variants)
         changed += len(changed_items)
-        print(f"{sno}. Template: {template.name} Variants = {len(data.variants)}, "
-            f"Changed = {len(changed_items)}, Errors = {len(plan.errors)}")
+        print(
+            f"{sno}. Template: {template.name} Variants = {len(data.variants)}, "
+            f"Changed = {len(changed_items)}, Errors = {len(plan.errors)}"
+        )
         frappe.db.commit()
     if errors:
-        frappe.log_error("\n".join(f"{name}: {reason}" for name, reason in errors),
-            "Variants that do not match their template")
-    print(f"Templates = {len(templates)}, Variants checked = {checked}, changed = {changed}, "
-        f"errors = {len(errors)}")
+        frappe.log_error(
+            "\n".join(f"{name}: {reason}" for name, reason in errors),
+            "Variants that do not match their template",
+        )
+    print(
+        f"Templates = {len(templates)}, Variants checked = {checked}, changed = {changed}, "
+        f"errors = {len(errors)}"
+    )
 
 
 def get_variant_copy_fields() -> List[str]:
@@ -216,8 +266,13 @@ def plan_variant_changes(template, data, copy_fields):
         plan.errors.append((template.name, "Item Defaults are Mandatory for Template"))
         return plan
     if template.variant_count > (template.variant_limit or 0):
-        plan.errors.append((template.name, f"Template Limit reached. Set Limit = {template.variant_limit} "
-            f"whereas total number of variants = {template.variant_count}"))
+        plan.errors.append(
+            (
+                template.name,
+                f"Template Limit reached. Set Limit = {template.variant_limit} "
+                f"whereas total number of variants = {template.variant_count}",
+            )
+        )
         return plan
 
     template_rows, numeric, value_desc = data.description_data
@@ -242,7 +297,9 @@ def plan_variant_changes(template, data, copy_fields):
 
         default = data.defaults.get(variant.name)
         if default and any(default[field] != template.item_default[field] for field in DEFAULT_FIELDS):
-            plan.default_changes[default.name] = {field: template.item_default[field] for field in DEFAULT_FIELDS}
+            plan.default_changes[default.name] = {
+                field: template.item_default[field] for field in DEFAULT_FIELDS
+            }
 
         web_item = data.web_items.get(variant.name)
         if web_item and (web_item.web_long_description or "") != (long_desc or ""):

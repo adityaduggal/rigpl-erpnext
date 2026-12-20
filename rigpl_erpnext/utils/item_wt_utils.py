@@ -22,10 +22,51 @@ from .uom_utils import get_category
 WEIGHT_FIELD = "rig_calculated_weight"
 PRECISION = 6
 MASS = "Mass"
+WEIGHT_LABELS = (("weight_per_unit", "Weight Per Unit"), ("weight_uom", "Weight UOM"))
 
 
 def is_mass_uom(uom: Optional[str]) -> bool:
 	return get_category(uom) == MASS
+
+
+def validate_weight_fields(doc):
+	"""
+	Item validate (#355): a stock item that is not stocked by weight needs a weight. A template
+	needs the Net Weight Formula. An item that is not a variant needs Weight Per Unit and Weight
+	UOM. A variant takes its weight from the template. Weight UOM is a Mass UOM, and it is
+	mandatory when Weight Per Unit is above 0.
+	"""
+	if not doc.is_stock_item or is_mass_uom(doc.stock_uom) or doc.variant_of:
+		return
+	if doc.has_variants:
+		if not doc.get("rig_net_weight_formula"):
+			frappe.throw(
+				f"Net Weight Formula is mandatory for template {doc.name}, because it is a stock item "
+				f"that is not stocked by weight (Stock UOM {doc.stock_uom}).",
+				title="Net Weight Formula",
+			)
+		return
+	missing = [label for field, label in WEIGHT_LABELS if not doc.get(field)]
+	if missing:
+		frappe.throw(
+			f"{' and '.join(missing)} {'is' if len(missing) == 1 else 'are'} mandatory for {doc.name}, because it is a stock item that is not "
+			f"stocked by weight (Stock UOM {doc.stock_uom}).",
+			title="Weight missing",
+		)
+
+
+def validate_scrap_item(doc):
+	"""Item validate (#355): an item of the Scrap group is a stock item in Kg (as in Setup Readiness S1)."""
+	from ..manufacturing_rigpl.doctype.bom_template_rigpl.bom_template_rigpl import SCRAP_ITEM_GROUP
+
+	if doc.item_group != SCRAP_ITEM_GROUP:
+		return
+	if doc.stock_uom != "Kg" or not doc.is_stock_item:
+		frappe.throw(
+			f"{doc.name} is in the item group {SCRAP_ITEM_GROUP}: it must be a stock item with the "
+			f"Stock UOM Kg.",
+			title="Scrap item",
+		)
 
 
 def validate_template(doc):

@@ -20,7 +20,6 @@ ignore = [
     "B018", # useless expression, not assigned to anything
     "B023", # function doesn't bind loop variable - will have last iteration's value
     "B904", # raise inside except without from
-    "E101", # indentation contains mixed spaces and tabs
     "E402", # module level import not at top of file
     "E501", # line too long
     "E741", # ambiguous variable name

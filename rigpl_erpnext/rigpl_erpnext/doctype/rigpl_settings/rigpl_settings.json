@@ -55,16 +55,18 @@
   "age_weightage",
   "sb_website",
   "website_stock_cap",
-  "website_route_max_length",
-  "cb_website",
   "website_stock_cap_label",
   "website_zero_stock_label",
+  "website_route_max_length",
   "website_route_max_depth",
   "website_route_max_item_code_length",
   "website_route_min_template_slug",
+  "cb_website",
   "website_sales_rank_months",
   "website_max_category_weightage",
   "website_usage_purposes",
+  "turnstile_site_key",
+  "turnstile_secret_key",
   "sb_shipping",
   "unpublish_after_delivery_days",
   "published_ctrack_days",
@@ -490,6 +492,18 @@
    "label": "Website Usage Purposes"
   },
   {
+   "description": "Cloudflare Turnstile site key of the contact form on /contact-us (#351). Empty: the form does not ask for the check.",
+   "fieldname": "turnstile_site_key",
+   "fieldtype": "Data",
+   "label": "Turnstile Site Key"
+  },
+  {
+   "description": "Cloudflare Turnstile secret key. The server sends it to Cloudflare to check the token of each contact form.",
+   "fieldname": "turnstile_secret_key",
+   "fieldtype": "Password",
+   "label": "Turnstile Secret Key"
+  },
+  {
    "collapsible": 1,
    "fieldname": "sb_shipping",
    "fieldtype": "Section Break",
@@ -579,7 +593,7 @@
   }
  ],
  "issingle": 1,
- "modified": "2026-12-15 13:03:25.194551",
+ "modified": "2026-12-18 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "RIGPL ERPNext",
  "name": "RIGPL Settings",

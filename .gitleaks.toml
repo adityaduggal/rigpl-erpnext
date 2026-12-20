@@ -39,3 +39,24 @@ description = "Bank account number after a keyword"
 regex = '''(?i)\b(?:a/c|acct|account|bank)\b[^0-9\n]{0,20}([0-9]{9,18})\b'''
 secretGroup = 1
 keywords = ["a/c", "acct", "account", "bank"]
+
+# Home Assistant repos (issue #176): the long-lived token, the Google OAuth
+# client secret and the refresh token each give access to the house or the backups.
+
+[[rules]]
+id = "ha-long-lived-token"
+description = "Home Assistant long-lived access token (an HS256 JWT)"
+regex = '''\beyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}'''
+keywords = ["eyjhbgcioijiuzi1ni"]
+
+[[rules]]
+id = "google-oauth-client-secret"
+description = "Google OAuth client secret"
+regex = '''\bGOCSPX-[A-Za-z0-9_-]{20,}'''
+keywords = ["gocspx-"]
+
+[[rules]]
+id = "google-oauth-refresh-token"
+description = "Google OAuth refresh token"
+regex = '''\b1//[0-9A-Za-z_-]{40,}'''
+keywords = ["1//"]

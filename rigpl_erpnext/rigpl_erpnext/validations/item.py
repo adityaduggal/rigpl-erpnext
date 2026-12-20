@@ -1,14 +1,27 @@
-from datetime import date, datetime
-
-from frappe.utils import cint, flt, getdate
+import frappe
+from frappe.utils import cint, cstr, flt, getdate, nowdate
 from rohit_common.utils.rohit_common_utils import fn_check_digit, fn_next_string
 
-from rigpl_erpnext.utils.item_utils import *
+from rigpl_erpnext.utils.item_utils import (
+	check_and_copy_attributes_to_variant,
+	check_item_defaults,
+	generate_description,
+	validate_attribute_numeric,
+	validate_reoder,
+	validate_variants,
+	web_catalog,
+)
 
-from ...utils.item_wt_utils import set_variant_weight, validate_template
+from ...utils.item_wt_utils import (
+	set_variant_weight,
+	validate_scrap_item,
+	validate_template,
+	validate_weight_fields,
+)
 from ...utils.lead_time_utils import get_item_lead_time
+from ...utils.sales_utils import is_valid_tariff
 from ...utils.stock_utils import round_to_min_order_qty
-from .uom import validate_item_uoms
+from .uom import validate_item_uoms, validate_uom_conversions, validate_weight_uom
 
 
 def validate(doc, method):
@@ -25,7 +38,12 @@ def validate(doc, method):
 			check_and_copy_attributes_to_variant(template, doc, insert_type="frontend")
 
 	validate_item_uoms(doc)
+	validate_weight_uom(doc)
+	validate_uom_conversions(doc)
 	validate_template(doc)
+	validate_weight_fields(doc)
+	validate_scrap_item(doc)
+	set_hsn_from_tariff(doc)
 	if doc.variant_of:
 		set_variant_weight(doc)
 	validate_variants(doc)
@@ -40,13 +58,14 @@ def validate(doc, method):
 	doc.item_name = long_desc
 	doc.item_code = doc.name
 
-	if getdate(doc.end_of_life) < datetime.strptime("2099-12-31", "%Y-%m-%d").date():
+	# A future End of Life date schedules the end: the item stays enabled until that date has come
+	if doc.end_of_life and getdate(doc.end_of_life) <= getdate(nowdate()):
 		doc.disabled = 1
 		doc.pl_item = 0
 
 	if doc.disabled == 1:
-		if getdate(doc.end_of_life) > date.today():
-			doc.end_of_life = date.today()
+		if getdate(doc.end_of_life) > getdate(nowdate()):
+			doc.end_of_life = getdate(nowdate())
 
 		doc.pl_item = 0
 
@@ -56,6 +75,32 @@ def validate(doc, method):
 		doc.item_name = doc.name
 		doc.item_code = doc.name
 		doc.description = doc.name
+
+
+def set_hsn_from_tariff(doc):
+	"""
+	HSN/SAC is the Customs Tariff Number (#355). A sales item must have one. The code must be in
+	the GST HSN Code master, else the GST of the documents fails later.
+	"""
+	tariff = cstr(doc.customs_tariff_number).strip()
+	if not tariff:
+		if cint(doc.is_sales_item):
+			frappe.throw(
+				f"Customs Tariff Number is mandatory for the sales item {doc.name}.", title="HSN missing"
+			)
+		return
+	if not is_valid_tariff(tariff):
+		frappe.throw(
+			f"Customs Tariff Number {tariff} of {doc.name} has less than 6 digits. Correct it.",
+			title="HSN is too short",
+		)
+	if not frappe.db.exists("GST HSN Code", tariff):
+		frappe.throw(
+			f"Customs Tariff Number {tariff} of {doc.name} is not in the GST HSN Code master. "
+			f"Create the GST HSN Code first.",
+			title="GST HSN Code missing",
+		)
+	doc.gst_hsn_code = tariff
 
 
 def sync_roq_with_min_order_qty(doc):

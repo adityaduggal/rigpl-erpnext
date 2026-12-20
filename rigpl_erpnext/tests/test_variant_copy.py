@@ -2,6 +2,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
+from frappe.utils import add_days, nowdate
 from rohit_common.utils.query_guard import assert_max_queries
 
 from rigpl_erpnext.rigpl_erpnext.scheduled_tasks import variant_copy as vc
@@ -17,7 +18,12 @@ OLD_DATE = "2020-01-01 00:00:00"
 
 def row(attribute, value=None, idx=1, use=1, prefix='""', suffix='""'):
     return frappe._dict(
-        attribute=attribute, attribute_value=value, idx=idx, use_in_description=use, prefix=prefix, suffix=suffix
+        attribute=attribute,
+        attribute_value=value,
+        idx=idx,
+        use_in_description=use,
+        prefix=prefix,
+        suffix=suffix,
     )
 
 
@@ -89,7 +95,11 @@ def plan_inputs(variants, variant_rows=None, item_default=None, defaults=None, v
 
 def variant(name, warranty="12", description="6", published=0, image=None):
     return frappe._dict(
-        name=name, warranty_period=warranty, description=description, published_in_website=published, image=image
+        name=name,
+        warranty_period=warranty,
+        description=description,
+        published_in_website=published,
+        image=image,
     )
 
 
@@ -189,8 +199,9 @@ def insert_template(variant_limit=100):
     insert_attribute_row(TEMPLATE, MATERIAL, None, 1, suffix='" "')
     insert_attribute_row(TEMPLATE, D1, None, 2, prefix='"D"')
     insert_item_default(TEMPLATE)
-    frappe.db.set_value("Item", TEMPLATE, {"variant_limit": variant_limit, "warranty_period": "12"},
-        update_modified=False)
+    frappe.db.set_value(
+        "Item", TEMPLATE, {"variant_limit": variant_limit, "warranty_period": "12"}, update_modified=False
+    )
 
 
 def insert_variant(name, d1="6", warranty="12"):
@@ -199,12 +210,17 @@ def insert_variant(name, d1="6", warranty="12"):
     insert_attribute_row(name, MATERIAL, "Carbide", 1)
     insert_attribute_row(name, D1, d1, 2)
     insert_item_default(name)
-    frappe.db.set_value("Item", name, {
-        "warranty_period": warranty,
-        "description": f"Carbide D{d1}",
-        "item_name": f"Solid Carbide D{d1}",
-        "modified": OLD_DATE,
-    }, update_modified=False)
+    frappe.db.set_value(
+        "Item",
+        name,
+        {
+            "warranty_period": warranty,
+            "description": f"Carbide D{d1}",
+            "item_name": f"Solid Carbide D{d1}",
+            "modified": OLD_DATE,
+        },
+        update_modified=False,
+    )
 
 
 class TestSyncVariantsFromTemplates(FrappeTestCase):
@@ -217,8 +233,9 @@ class TestSyncVariantsFromTemplates(FrappeTestCase):
         frappe.db.rollback()
 
     def sync(self):
-        with patch.object(vc, "get_variant_copy_fields", return_value=["warranty_period"]), \
-                patch.object(vc.frappe.db, "commit"), patch.object(vc.frappe, "log_error") as log_error:
+        with patch.object(vc, "get_variant_copy_fields", return_value=["warranty_period"]), patch.object(
+            vc.frappe.db, "commit"
+        ), patch.object(vc.frappe, "log_error") as log_error:
             vc.sync_variants_from_templates([TEMPLATE])
         return log_error
 
@@ -235,10 +252,15 @@ class TestSyncVariantsFromTemplates(FrappeTestCase):
         self.assertEqual((v1.warranty_period, str(v1.modified)), ("12", OLD_DATE))
         self.assertEqual(v2.warranty_period, "12")
         self.assertGreater(str(v2.modified), OLD_DATE)
-        self.assertEqual(frappe.db.count("Version", {"ref_doctype": "Item", "docname": "_Test RIGPL VC V2"}), 1)
-        self.assertEqual(frappe.db.count("Version", {"ref_doctype": "Item", "docname": "_Test RIGPL VC V1"}), 0)
         self.assertEqual(
-            frappe.db.get_value("Website Item", "_Test RIGPL VC WEB-V2", "web_long_description"), "Solid Carbide D8"
+            frappe.db.count("Version", {"ref_doctype": "Item", "docname": "_Test RIGPL VC V2"}), 1
+        )
+        self.assertEqual(
+            frappe.db.count("Version", {"ref_doctype": "Item", "docname": "_Test RIGPL VC V1"}), 0
+        )
+        self.assertEqual(
+            frappe.db.get_value("Website Item", "_Test RIGPL VC WEB-V2", "web_long_description"),
+            "Solid Carbide D8",
         )
 
     def test_bad_variant_is_logged_and_others_still_change(self):
@@ -255,12 +277,15 @@ class TestSyncVariantsFromTemplates(FrappeTestCase):
 
     def test_different_item_default_is_copied(self):
         insert_variant("_Test RIGPL VC V1")
-        frappe.db.set_value("Item Default", {"parent": "_Test RIGPL VC V1"}, "company", "Other",
-            update_modified=False)
+        frappe.db.set_value(
+            "Item Default", {"parent": "_Test RIGPL VC V1"}, "company", "Other", update_modified=False
+        )
 
         self.sync()
 
-        self.assertEqual(frappe.db.get_value("Item Default", {"parent": "_Test RIGPL VC V1"}, "company"), COMPANY)
+        self.assertEqual(
+            frappe.db.get_value("Item Default", {"parent": "_Test RIGPL VC V1"}, "company"), COMPANY
+        )
         self.assertGreater(str(frappe.db.get_value("Item", "_Test RIGPL VC V1", "modified")), OLD_DATE)
 
     def test_query_count_does_not_grow_with_variants(self):
@@ -276,14 +301,16 @@ class TestSyncVariantsFromTemplates(FrappeTestCase):
         self.assertEqual(counts[0], counts[1])
 
     def test_generate_description_of_item_doc(self):
-        doc = frappe.get_doc({
-            "doctype": "Item",
-            "variant_of": TEMPLATE,
-            "attributes": [
-                {"attribute": MATERIAL, "attribute_value": "Carbide", "idx": 1},
-                {"attribute": D1, "attribute_value": "6.5", "idx": 2},
-            ],
-        })
+        doc = frappe.get_doc(
+            {
+                "doctype": "Item",
+                "variant_of": TEMPLATE,
+                "attributes": [
+                    {"attribute": MATERIAL, "attribute_value": "Carbide", "idx": 1},
+                    {"attribute": D1, "attribute_value": "6.5", "idx": 2},
+                ],
+            }
+        )
         self.assertEqual(generate_description(doc), ("Carbide D6.5", "Solid Carbide D6.5"))
 
 
@@ -292,17 +319,58 @@ class TestCheckExpiredItems(FrappeTestCase):
         frappe.db.rollback()
 
     def test_disables_only_expired_items(self):
-        for name, end_of_life in (("_Test RIGPL VC Old 1", "2020-01-01"), ("_Test RIGPL VC Old 2", "2021-01-01"),
-                ("_Test RIGPL VC No EOL", None), ("_Test RIGPL VC Future", "2099-12-31")):
+        for name, end_of_life in (
+            ("_Test RIGPL VC Old 1", "2020-01-01"),
+            ("_Test RIGPL VC Old 2", "2021-01-01"),
+            ("_Test RIGPL VC Today", nowdate()),
+            ("_Test RIGPL VC No EOL", None),
+            ("_Test RIGPL VC Future", add_days(nowdate(), 90)),
+            ("_Test RIGPL VC 2099", "2099-12-31"),
+        ):
             insert_item(name, variant_of=TEMPLATE)
-            frappe.db.set_value("Item", name, "end_of_life", end_of_life, update_modified=False)
+            frappe.db.set_value(
+                "Item", name, {"end_of_life": end_of_life, "pl_item": 1}, update_modified=False
+            )
 
-        with patch.object(vc.frappe.db, "commit"), assert_max_queries(6, test_case=self):
+        with patch.object(vc.frappe.db, "commit"), assert_max_queries(8, test_case=self):
             vc.check_expired_items()
 
-        disabled = dict(frappe.get_all("Item", filters={"name": ("like", "_Test RIGPL VC %")},
-            fields=["name", "disabled"], as_list=True))
-        self.assertEqual(disabled["_Test RIGPL VC Old 1"], 1)
-        self.assertEqual(disabled["_Test RIGPL VC Old 2"], 1)
-        self.assertEqual(disabled["_Test RIGPL VC No EOL"], 0)
-        self.assertEqual(disabled["_Test RIGPL VC Future"], 0)
+        rows = {
+            row.name: row
+            for row in frappe.get_all(
+                "Item", filters={"name": ("like", "_Test RIGPL VC %")}, fields=["name", "disabled", "pl_item"]
+            )
+        }
+        for name in ("_Test RIGPL VC Old 1", "_Test RIGPL VC Old 2", "_Test RIGPL VC Today"):
+            self.assertEqual((rows[name].disabled, rows[name].pl_item), (1, 0), name)
+        for name in ("_Test RIGPL VC No EOL", "_Test RIGPL VC Future", "_Test RIGPL VC 2099"):
+            self.assertEqual((rows[name].disabled, rows[name].pl_item), (0, 1), name)
+
+    def test_clears_pl_item_of_an_item_that_is_already_disabled(self):
+        insert_item("_Test RIGPL VC Old 3", variant_of=TEMPLATE, disabled=1)
+        frappe.db.set_value(
+            "Item", "_Test RIGPL VC Old 3", {"end_of_life": "2020-01-01", "pl_item": 1}, update_modified=False
+        )
+
+        with patch.object(vc.frappe.db, "commit"):
+            vc.check_expired_items()
+
+        self.assertEqual(frappe.db.get_value("Item", "_Test RIGPL VC Old 3", ["disabled", "pl_item"]), (1, 0))
+
+
+class TestSyncHsnCodes(FrappeTestCase):
+    def tearDown(self):
+        frappe.db.rollback()
+
+    def test_fills_hsn_of_tariffs_in_the_master_and_skips_the_others(self):
+        hsn = frappe.db.get_value("GST HSN Code", {}, "name")
+        if not hsn:
+            self.skipTest("no GST HSN Code")
+        item = frappe.db.get_value("Item", {"customs_tariff_number": hsn}, "name")
+        if not item:
+            self.skipTest("no Item with this tariff")
+        frappe.db.set_value("Item", item, "gst_hsn_code", None, update_modified=False)
+        modified = frappe.db.get_value("Item", item, "modified")
+        self.assertGreaterEqual(vc.sync_hsn_codes(), 1)
+        self.assertEqual(frappe.db.get_value("Item", item, "gst_hsn_code"), hsn)
+        self.assertEqual(frappe.db.get_value("Item", item, "modified"), modified)

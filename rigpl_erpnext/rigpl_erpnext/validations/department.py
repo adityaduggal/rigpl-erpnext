@@ -1,8 +1,16 @@
 # -*- coding: utf-8 -*-
 from __future__ import unicode_literals
+import frappe
 from frappe.utils import now
 from rigpl_erpnext.utils.batch_write_utils import bulk_insert_rows, clear_document_cache
-from rigpl_erpnext.utils.rigpl_perm import *
+from rigpl_erpnext.utils.rigpl_perm import (
+    check_role,
+    create_new_user_perm,
+    delete_permission,
+    get_department_allowed_ids,
+    get_permission,
+    get_user_roles,
+)
 
 # RIGPL Settings > Department Approvers. The tables that get a copy of leave_approvers (#238).
 APPROVER_MODES = ("Leave, Expense and Shift Same", "Leave and Shift Same, Expense Different", "All Different")

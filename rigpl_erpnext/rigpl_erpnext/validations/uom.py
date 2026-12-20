@@ -9,8 +9,9 @@ Conversion Factor rows (utils/uom_utils.py).
 """
 
 import frappe
+from frappe.utils import flt
 
-from ...utils.uom_utils import clear_category_cache, get_category, get_row_category
+from ...utils.uom_utils import clear_category_cache, get_category, get_factor_map, get_row_category
 
 ITEM_UOM_FIELDS = ("stock_uom", "weight_uom", "sales_uom", "purchase_uom")
 STANDARD = "UN/CEFACT Recommendation 20 and UCUM"
@@ -63,9 +64,39 @@ def validate_item_uoms(doc):
 		uom = doc.get(field)
 		if uom and (doc.is_new() or doc.has_value_changed(field)) and not get_category(uom):
 			throw_no_category(uom, f"It is the {doc.meta.get_label(field)} of {doc.name}.")
+
+
+def validate_weight_uom(doc):
+	"""Weight UOM is mandatory when Weight Per Unit is above 0, and it is a Mass UOM (#355)."""
 	weight_uom = doc.get("weight_uom")
-	if weight_uom and doc.has_value_changed("weight_uom") and get_category(weight_uom) not in (None, "Mass"):
+	if flt(doc.get("weight_per_unit")) > 0 and not weight_uom:
+		frappe.throw("Weight UOM is mandatory when Weight Per Unit is above 0.", title="Weight UOM")
+	if weight_uom and get_category(weight_uom) not in (None, "Mass"):
 		frappe.throw(f"Weight UOM {weight_uom} is not a Mass UOM.", title="Weight UOM")
+
+
+def validate_uom_conversions(doc):
+	"""
+	The Sales UOM and Purchase UOM of an Item need a conversion to the Stock UOM (#355): a UOM
+	Conversion Factor row, or a UOM Conversion Detail row of the Item (of its template for a
+	variant). Without one, ERPNext uses the factor 1.0 and the quantities are wrong
+	(stock/get_item_details.py get_conversion_factor).
+	"""
+	stock_uom = doc.get("stock_uom")
+	uoms = {doc.get(field) for field in ("sales_uom", "purchase_uom")} - {None, "", stock_uom}
+	if not uoms:
+		return
+	own = {row.uom for row in doc.get("uoms") or [] if flt(row.conversion_factor)}
+	if doc.variant_of:
+		own |= set(frappe.get_all("UOM Conversion Detail", filters={"parent": doc.variant_of}, pluck="uom"))
+	factors = get_factor_map([stock_uom, *uoms])
+	missing = sorted(uom for uom in uoms if uom not in own and not factors.get(uom, {}).get(stock_uom))
+	if missing:
+		frappe.throw(
+			f"No conversion from {', '.join(missing)} to the Stock UOM {stock_uom} of {doc.name}. Add a "
+			f"UOM Conversion Factor, or a row in the UOM Conversion Detail table of the Item.",
+			title="UOM conversion missing",
+		)
 
 
 def throw_no_category(uom, extra=""):

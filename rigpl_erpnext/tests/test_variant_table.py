@@ -413,7 +413,7 @@ class TestVariantTable(FrappeTestCase):
         self.assertIn('<span class="rigpl-buy-stock-label">In stock:</span>', html)
         self.assertIn("Stock: On request", html)
         self.assertIn('data-sort-stock="100"', html)
-        self.assertIn('<a class="rigpl-enquire" href="/contact">Enquire</a>', html)
+        self.assertIn('<a class="rigpl-enquire" href="/contact-us">Enquire</a>', html)
         self.assertIn(':desc:stock">Stock ↓</option>', html)
 
     def test_price_column_without_prices_sorts_by_stock(self):
