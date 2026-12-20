@@ -1,9 +1,9 @@
 ---
-name: rigpl-v13
-description: House rules for code in rigpl_erpnext (Frappe/ERPNext v13, Python 3.8). Use before you write or change a DocType, controller, validation, report, patch, hooks.py entry, scheduled task, query, test or desk JS in this repo. Overrides frappe-app-dev where they conflict.
+name: rigpl-erpnext
+description: House rules for code in rigpl_erpnext (Frappe/ERPNext v13, Python 3.8). Use when you write or change a DocType, controller, validation, report, patch, hooks.py entry, scheduled task, query, test or desk JS in this repo. Overrides frappe-app-dev where they conflict.
 ---
 
-# rigpl-v13
+# rigpl-erpnext
 
 The stack is Frappe 13.58, ERPNext 13.55 and Python 3.8, with `rohit_common` as a required app.
 The bench is at `~/v12` and the dev site is `dev-rigpl-v12`.

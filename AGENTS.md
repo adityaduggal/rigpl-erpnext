@@ -1,6 +1,6 @@
 # rigpl_erpnext
 Frappe/ERPNext v13 app, Python 3.8. Needs rohit_common.
-Before code work read .claude/skills/rigpl-v13/SKILL.md.
+Before code work read .claude/skills/rigpl-erpnext/SKILL.md.
 Topic notes: docs/ai/<topic>.md. Read only the one the task needs.
 Shared rules: adityaduggal/ai-coding `rules/frappe-rules.md` (read its v13 notes) and `rules/env-check.md`.
 
