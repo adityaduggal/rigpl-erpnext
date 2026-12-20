@@ -1,0 +1,64 @@
+name: Linters
+
+on:
+  pull_request:
+    branches: [version-13]
+
+concurrency:
+  group: linters-${{ github.event.number }}
+  cancel-in-progress: true
+
+jobs:
+  pre-commit:
+    name: pre-commit (changed files)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install pre-commit
+        run: pip install pre-commit
+      - name: Run the hooks on the files this PR changes
+        run: pre-commit run --from-ref origin/version-13 --to-ref HEAD --show-diff-on-failure
+        env:
+          SKIP: no-commit-to-branch
+
+  semgrep:
+    name: semgrep
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download the Frappe semgrep rules
+        run: git clone --depth 1 https://github.com/frappe/semgrep-rules.git frappe-semgrep-rules
+      - name: Run semgrep
+        run: |
+          pip install semgrep
+          semgrep scan --error --config ./frappe-semgrep-rules/rules --config r/python.lang.correctness .
+
+  pip-audit:
+    name: pip-audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Audit the pinned requirements
+        # Only pinned lines can be audited without resolving. Frappe apps (erpnext) are not on PyPI.
+        run: |
+          grep -E '==' requirements.txt > "$RUNNER_TEMP/pinned.txt" || true
+          if [ -s "$RUNNER_TEMP/pinned.txt" ]; then
+            pip install pip-audit
+            pip-audit --no-deps --disable-pip -r "$RUNNER_TEMP/pinned.txt"
+          else
+            echo "No pinned requirements to audit."
+          fi

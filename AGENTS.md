@@ -1,6 +1,6 @@
 # rigpl_erpnext
 Frappe/ERPNext v13 app, Python 3.8. Needs rohit_common.
-Before code work read .claude/skills/rigpl-v13/SKILL.md.
+Before code work read .claude/skills/rigpl-erpnext/SKILL.md.
 Topic notes: docs/ai/<topic>.md. Read only the one the task needs.
 Shared rules: adityaduggal/ai-coding `rules/frappe-rules.md` (read its v13 notes) and `rules/env-check.md`.
 
@@ -12,7 +12,7 @@ Shared rules: adityaduggal/ai-coding `rules/frappe-rules.md` (read its v13 notes
 - Ask before you delete a branch, local or remote.
 
 ## Tests
-Each run-tests command for the user has --skip-before-tests. Without it, the ERPNext hook deletes all Item Price rows on dev-rigpl-v12.
+Each run-tests command for the user has --skip-before-tests. Without it, the ERPNext hook deletes all Item Price rows on `$SITE`.
 Each run-tests command also has --skip-test-records and never uses --doctype. Else Frappe commits test records and fails, for example "Could not find Row #1: Role: _Test Role".
 
 ## Code
