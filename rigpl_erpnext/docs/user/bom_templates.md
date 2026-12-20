@@ -119,6 +119,9 @@ Use it when the RM value depends on the FG value, and it is not the same value. 
 - Power: `d1_mm^2` or `d1_mm**2`. Pi: `22/7`.
 - Functions: `int`, `float`, `round`, `ceiling`, `min`, `max`, `abs`. No other function works.
 - Rules: `&&` or `and`, `||` or `or`, `!` or `not`, `==`, `!=`, `>=`, `<=`.
+- To compare two values use `==`, not `=`. `fg_d2_mm == fg_d1_mm` is right, `fg_d2_mm = fg_d1_mm` is wrong.
+- The system checks each formula when you save the BOM Template and when you save a Process Sheet (the formulas of its BOM Template and the Item Net Weight Formula). It lists each formula that cannot run, with its row and the reason, and does not save. A name that is not an Item Attribute (for example `fg_d9_mm`) is also an error.
+- A BOM Template that has a rule that cannot run is not matched. The BOM Template search on the Process Sheet shows a message with that BOM Template, its row and the rule. Select another BOM Template or correct the rule first.
 - Write densities as they are, for example `* 14.5 / 1000` for grams of carbide and `* 14.5 / 1000 / 1000` for kg.
 
 - **Formula for Total Qty** gives the RM quantity for the FG quantity. Use `qty` (the FG quantity), `fg_`, `rm_` and the renamed fields.

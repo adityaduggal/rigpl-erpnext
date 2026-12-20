@@ -32,6 +32,7 @@ from ...utils.manufacturing_utils import (
     set_wip_row_quantities,
     update_qty_for_prod_rows,
     update_warehouse_from_bt,
+    validate_template_formulas,
 )
 from ...utils.process_sheet_utils import (
     disallow_templates,
@@ -41,6 +42,7 @@ from ...utils.process_sheet_utils import (
     get_req_sizes_from_template,
     get_req_wip_sizes_from_template,
     make_jc_for_process_sheet,
+    show_invalid_templates,
     update_item_table,
     update_job_card_total_qty,
     update_planned_qty,
@@ -153,15 +155,20 @@ class ProcessSheet(Document):
             self.reset_disabled_template()
             # One template lookup per save: the list gives the template and
             # total_applicable_bom_templates
-            bom_templates = get_bom_template_from_item(itd, self.sales_order_item)
+            invalid = {}
+            bom_templates = get_bom_template_from_item(itd, self.sales_order_item, invalid=invalid)
             if not self.bom_template:
                 bom_tmp_name = bom_templates
             else:
                 bom_tmp_name = [self.bom_template]
             if not bom_tmp_name:
+                if invalid:
+                    show_invalid_templates(invalid, False)
                 frappe.throw("No BOM Template Found")
             else:
                 bom_tmp_doc = frappe.get_doc("BOM Template RIGPL", bom_tmp_name[0])
+                # The formulas of the selected template only, not of the other templates (#359)
+                validate_template_formulas(bom_tmp_doc, itd)
                 self.update_ps_fields(bom_tmp_doc, itd, bom_templates)
 
     def before_submit(self):

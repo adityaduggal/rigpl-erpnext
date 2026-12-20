@@ -34,6 +34,7 @@ from rigpl_erpnext.manufacturing_rigpl.utils.manufacturing_utils import (
     get_rm_row_failure,
     get_rm_rule_errors,
     get_rule_failures,
+    get_template_formula_errors,
     get_template_usage,
     group_text_rules,
     is_rm_available,
@@ -48,6 +49,7 @@ from rigpl_erpnext.manufacturing_rigpl.utils.manufacturing_utils import (
     rule_passes,
     set_wip_row_quantities,
     split_allowed_values,
+    validate_template_formulas,
 )
 from rigpl_erpnext.tests.test_check_update_bin_values import (
     insert_bin,
@@ -67,6 +69,11 @@ def rule(attribute, allowed="", numeric=0, formula="", source=None):
     return frappe._dict(
         attribute=attribute, allowed_values=allowed, is_numeric=numeric, rule=formula, value_source=source
     )
+
+
+def rule_row(row, idx):
+    row.idx = idx
+    return row
 
 
 def rm_map(fg_attribute, fg_value, rm_attribute, rm_values):
@@ -149,6 +156,24 @@ class TestMatchBomTemplates(FrappeTestCase):
         )
         missing = prepare_template_fg_rules([rule("Series", "C3HS")])
         self.assertEqual(get_fg_failures(missing, ITEM), ["Series is not an attribute of the item"])
+
+    def test_template_with_a_rule_that_cannot_run_is_not_matched(self):
+        """#359: fg_d1_mm = 6 (single =) must not throw, the other template still matches."""
+        rules = {
+            "BT1": [
+                rule("Base Material", "HSS"),
+                rule_row(rule("d1_mm", numeric=1, formula="fg_d1_mm = 6"), 3),
+            ],
+            "BT2": [rule("Base Material", "HSS"), rule("d1_mm", numeric=1, formula="fg_d1_mm == 6")],
+        }
+        invalid = {}
+        prepared = prepare_fg_rules(rules)
+        self.assertEqual(match_bom_templates(prepared, ITEM, invalid=invalid), ["BT2"])
+        self.assertEqual(list(invalid), ["BT1"])
+        self.assertIn("Row# 3: fg_d1_mm = 6 (it has a single =", invalid["BT1"][0])
+        failures = get_fg_failures(prepared["templates"]["BT1"], ITEM)
+        self.assertIn("The rule cannot run", failures[0])
+        self.assertEqual(get_fg_failures(prepared["templates"]["BT2"], ITEM), [])
 
     def test_empty_text_row_means_the_item_must_not_have_the_attribute(self):
         rules = {
@@ -1174,3 +1199,83 @@ class TestRolIsAReorderLevel(FrappeTestCase):
     def test_rol_without_roq_uses_the_rol(self):
         plan = get_qty_to_manufacture(None, self.qty_dict(finished_qty=500))
         self.assertEqual(plan.order_qty, 525)
+
+
+class TestTemplateFormulaErrors(FrappeTestCase):
+    """The formulas of 1 BOM Template are checked before a save and a Process Sheet save (#359)."""
+
+    def template(self, **values):
+        bt = frappe._dict(
+            name=None, formula="", fg_restrictions=[], rm_restrictions=[], wip_restrictions=[], operations=[]
+        )
+        bt.update(values)
+        return bt
+
+    def errors(self, bt):
+        with patch.object(frappe, "get_all", return_value=["d1_mm", "d2_mm"]):
+            return get_template_formula_errors(bt)
+
+    def test_valid_template_has_no_errors(self):
+        bt = self.template(
+            formula="rm_d1_mm * qty",
+            fg_restrictions=[rule_row(rule("d1_mm", numeric=1, formula="fg_d1_mm <= fg_d2_mm"), 1)],
+            operations=[
+                frappe._dict(
+                    operation="Cut",
+                    idx=1,
+                    time_based_on_formula=1,
+                    operation_time_formula="fg_d1_mm * 2",
+                    batch_size_based_on_formula=0,
+                    scrap_qty_formula="",
+                )
+            ],
+        )
+        self.assertEqual(self.errors(bt), [])
+
+    def test_each_formula_kind_is_checked(self):
+        bt = self.template(
+            formula="rm_d3_mm * qty",
+            fg_restrictions=[rule_row(rule("d1_mm", numeric=1, formula="fg_d2_mm = fg_d1_mm"), 2)],
+            rm_restrictions=[rule_row(rule("d1_mm", numeric=1, formula="rm_d1_mm == fg_d2_mm"), 1)],
+            operations=[
+                frappe._dict(
+                    operation="Cut",
+                    idx=1,
+                    time_based_on_formula=1,
+                    operation_time_formula="fg_d1_mm *",
+                    batch_size_based_on_formula=1,
+                    batch_size_formula="fg_d9_mm",
+                    scrap_qty_formula="rm_d1_mm = 1",
+                )
+            ],
+        )
+        errors = self.errors(bt)
+        self.assertEqual(len(errors), 5)
+        self.assertTrue(errors[0].startswith("Row# 2 of FG Rules: fg_d2_mm = fg_d1_mm (it has a single ="))
+        self.assertTrue(errors[1].startswith("RM Qty Formula: rm_d3_mm * qty (it uses rm_d3_mm"))
+
+    def test_fg_rule_can_only_use_fg_names(self):
+        bt = self.template(fg_restrictions=[rule_row(rule("d1_mm", numeric=1, formula="rm_d1_mm > 1"), 1)])
+        self.assertEqual(len(self.errors(bt)), 1)
+
+    def test_a_formula_that_is_off_is_not_checked(self):
+        bt = self.template(
+            operations=[
+                frappe._dict(
+                    operation="Cut",
+                    idx=1,
+                    time_based_on_formula=0,
+                    operation_time_formula="a = b",
+                    batch_size_based_on_formula=0,
+                    batch_size_formula="",
+                    scrap_qty_formula="",
+                )
+            ]
+        )
+        self.assertEqual(self.errors(bt), [])
+
+    def test_validate_throws_with_each_error(self):
+        bt = self.template(formula="qty = 1")
+        with patch.object(frappe, "get_all", return_value=[]):
+            with self.assertRaises(frappe.ValidationError):
+                validate_template_formulas(bt)

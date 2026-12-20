@@ -8,7 +8,7 @@ from datetime import date
 import frappe
 from frappe import _
 from frappe.query_builder.functions import Sum
-from frappe.utils import cint, flt
+from frappe.utils import cint, escape_html, flt
 from pypika.terms import Criterion
 
 from ...utils.batch_write_utils import bulk_set_values
@@ -582,6 +582,27 @@ def unstop_process_sheet(ps_name):
     update_process_sheet_quantities(ps_doc)
 
 
+def show_invalid_templates(invalid, others_found):
+    """
+    A message for the BOM Templates that fit the item but have a rule that cannot run (#359).
+    The user cannot select them until the rule is corrected.
+    """
+    lines = [
+        "{}<br>{}".format(
+            frappe.get_desk_link("BOM Template RIGPL", name), "<br>".join(escape_html(e) for e in errors)
+        )
+        for name, errors in sorted(invalid.items())
+    ]
+    frappe.msgprint(
+        "These BOM Templates fit the Item but have a rule that cannot run, so you cannot select them. "
+        "Correct the rule first.{}<br><br>{}".format(
+            "" if others_found else " No other BOM Template fits the Item.", "<br><br>".join(lines)
+        ),
+        title="BOM Template With A Wrong Rule",
+        indicator="orange",
+    )
+
+
 @frappe.whitelist()
 def get_bom_template_from_item_name(doctype, txt, searchfield, start, page_len, filters, as_dict=False):
     """
@@ -593,7 +614,10 @@ def get_bom_template_from_item_name(doctype, txt, searchfield, start, page_len, 
         filters = frappe.parse_json(filters)
     filters = filters or {}
     it_doc = frappe.get_doc("Item", filters.get("it_name"))
-    bt_list = get_bom_template_from_item(it_doc, filters.get("so_detail"))
+    invalid = {}
+    bt_list = get_bom_template_from_item(it_doc, filters.get("so_detail"), invalid=invalid)
+    if invalid:
+        show_invalid_templates(invalid, bool(bt_list))
     if not bt_list:
         frappe.throw("NO BOM Template Found")
     meta = frappe.get_meta("BOM Template RIGPL")
