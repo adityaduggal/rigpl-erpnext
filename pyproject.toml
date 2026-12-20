@@ -20,11 +20,12 @@ ignore = [
     "B018", # useless expression, not assigned to anything
     "B023", # function doesn't bind loop variable - will have last iteration's value
     "B904", # raise inside except without from
-    "E101", # indentation contains mixed spaces and tabs
     "E402", # module level import not at top of file
     "E501", # line too long
     "E741", # ambiguous variable name
     "F401", # "unused" imports
+    "F403", # can't detect undefined names from * import
+    "F405", # can't detect undefined names from * import
     "F722", # syntax error in forward type annotation
     "W191", # indentation contains tabs
     "UP030", # Use implicit references for positional format fields (translations)
