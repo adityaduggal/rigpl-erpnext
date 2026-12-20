@@ -75,7 +75,10 @@ def validate(doc, method):
 
 	if doc.variant_of is None:
 		# Manual Description (permlevel 1): an admin keeps the Description typed in the template (#362).
-		manual = cint(doc.get("manual_description")) and cstr(doc.description).strip() not in ("", doc.name)
+		manual = cint(doc.get("rig_manual_description")) and cstr(doc.description).strip() not in (
+			"",
+			doc.name,
+		)
 		doc.item_name = make_item_name(
 			doc.name, doc.description if manual else "", "", get_item_name_length()
 		)
