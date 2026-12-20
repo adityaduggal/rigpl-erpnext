@@ -50,7 +50,8 @@
   },
   {
    "fieldname": "formula",
-   "fieldtype": "Text",
+   "fieldtype": "Code",
+   "options": "JS",
    "label": "Formula for Total Qty"
   },
   {
