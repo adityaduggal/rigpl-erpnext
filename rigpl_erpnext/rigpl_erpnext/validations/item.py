@@ -6,6 +6,8 @@ from rigpl_erpnext.utils.item_utils import (
 	check_and_copy_attributes_to_variant,
 	check_item_defaults,
 	generate_description,
+	get_item_name_length,
+	make_item_name,
 	validate_attribute_numeric,
 	validate_reoder,
 	validate_variants,
@@ -55,7 +57,7 @@ def validate(doc, method):
 	doc.description = description
 	# v13 Item has no web_long_description field. on_update writes it to the Website Item.
 	doc.flags.web_long_description = long_desc
-	doc.item_name = long_desc
+	doc.item_name = make_item_name(doc.name, long_desc, description, get_item_name_length())
 	doc.item_code = doc.name
 
 	# A future End of Life date schedules the end: the item stays enabled until that date has come
@@ -72,9 +74,14 @@ def validate(doc, method):
 	validate_pl_item_rule(doc)
 
 	if doc.variant_of is None:
-		doc.item_name = doc.name
+		# Manual Description (permlevel 1): an admin keeps the Description typed in the template (#362).
+		manual = cint(doc.get("manual_description")) and cstr(doc.description).strip() not in ("", doc.name)
+		doc.item_name = make_item_name(
+			doc.name, doc.description if manual else "", "", get_item_name_length()
+		)
 		doc.item_code = doc.name
-		doc.description = doc.name
+		if not manual:
+			doc.description = doc.name
 
 
 def set_hsn_from_tariff(doc):
