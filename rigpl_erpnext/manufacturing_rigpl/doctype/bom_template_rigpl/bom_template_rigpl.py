@@ -11,6 +11,7 @@ from rigpl_erpnext.manufacturing_rigpl.utils.manufacturing_utils import (
 	get_missing_attributes,
 	group_text_rules,
 	split_allowed_values,
+	validate_template_formulas,
 )
 from rigpl_erpnext.utils.item_utils import check_text_attributes, get_desc
 
@@ -40,6 +41,7 @@ class BOMTemplateRIGPL(Document):
 		self.validate_rm_map()
 		operations = get_operation_details([d.operation for d in self.operations])
 		self.validate_operations(operations)
+		validate_template_formulas(self)
 		self.generate_title()
 		if self.routing:
 			routing_dict = {}

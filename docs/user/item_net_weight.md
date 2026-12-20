@@ -54,3 +54,29 @@ Kg to Milligram exist. A unit with no row to the others (for example Picogram) n
 example Kg to Picogram 1000000000000000. The error % does not change.
 
 The variant dialog uses the same table for inch to mm.
+
+
+## Mandatory fields on the Item (#355)
+
+Every save of an Item checks these. An old Item without the data cannot be saved until someone
+fills it in. Crons and backend writes do not run the checks.
+
+**Weight** (a stock item that is not stocked in a Mass UOM)
+- A template needs the **Net Weight Formula**.
+- An Item that is not a variant needs **Weight Per Unit** and **Weight UOM**. A variant takes its
+  weight from the template.
+- **Weight UOM** is mandatory when Weight Per Unit is above 0, and it is a Mass UOM.
+- An Item of the item group **Scrap** is a stock item with the Stock UOM Kg.
+
+**UOM**
+- **Sales UOM** is mandatory when **Is Sales Item** is on. **Purchase UOM** is mandatory when
+  **Is Purchase Item** is on.
+- A Sales UOM or Purchase UOM that differs from the Stock UOM needs a conversion: a UOM Conversion
+  Factor, or a row in the UOM Conversion Detail table of the Item (of its template for a variant).
+
+**HSN**
+- **Customs Tariff Number** is mandatory when Is Sales Item is on. It has 6 or more digits and it
+  exists in the GST HSN Code master.
+- **HSN/SAC** is read-only. The save sets it to the Customs Tariff Number. The daily job
+  `check_wrong_variants` fills it on the existing Items and logs the tariffs that are not in the
+  GST HSN Code master.

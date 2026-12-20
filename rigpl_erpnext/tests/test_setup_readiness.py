@@ -95,8 +95,10 @@ class TestReadinessChecks(FrappeTestCase):
 			with open(os.path.join(folder, name, f"{name}.json")) as f:
 				description = json.load(f)["description"]
 			self.assertTrue(description, name)
-			self.assertIn("<details", description, name)
-			self.assertEqual(description.count("<details"), description.count("</details>"), name)
+			# v13 sanitises a saved description and escapes the summary tag, so keep it plain markdown
+			self.assertIn("\n## What to do\n", description, name)
+			self.assertNotIn("<details", description, name)
+			self.assertNotIn("<summary", description, name)
 
 
 class TestSetupReadinessReport(ReportTestCase):

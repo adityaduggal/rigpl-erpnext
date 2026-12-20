@@ -31,8 +31,10 @@ repos:
       - id: ruff
         name: "Run ruff linter"
 
-      - id: ruff-format
-        name: "Run ruff formatter"
+  - repo: https://github.com/adityaduggal/ai-coding
+    rev: 32c9c65fbddbb76518942aa17ac9b0178b87ffe4
+    hooks:
+      - id: indent-format
 
   - repo: https://github.com/pre-commit/mirrors-prettier
     rev: v2.7.1
@@ -73,3 +75,12 @@ repos:
     rev: v8.30.1
     hooks:
       - id: gitleaks
+
+  - repo: local
+    hooks:
+      - id: forbid-secret-files
+        name: Never commit .env, keys or backups (standards/gitignore.txt)
+        language: fail
+        entry: Remove the file from the index with git rm --cached
+        files: '(^|/)\.env(\..*)?$|\.(pem|key|bak)$'
+        exclude: '(^|/)\.env\.example$'

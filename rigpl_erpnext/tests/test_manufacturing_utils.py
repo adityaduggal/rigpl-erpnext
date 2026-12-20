@@ -1,26 +1,27 @@
-
 from typing import ClassVar
 from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import escape_html
+from rohit_common.utils.query_guard import assert_max_queries
 
-from rigpl_erpnext.manufacturing_rigpl.utils.job_card_utils import check_rm_consumption, match_existing_job_cards
+from rigpl_erpnext.manufacturing_rigpl.utils.job_card_utils import (
+    check_rm_consumption,
+    match_existing_job_cards,
+)
 from rigpl_erpnext.manufacturing_rigpl.utils.manufacturing_utils import (
     FG_RULES_CACHE_KEY,
-    calculate_scrap_qty,
     age_adjusted_rate,
+    best_rm_message_html,
+    calculate_scrap_qty,
     clear_fg_rules_cache,
     find_item_quantities,
-    best_rm_message_html,
     get_best_rm_bypass,
-    get_free_qty_map,
-    is_rm_available,
     get_candidate_templates,
     get_fg_failures,
     get_fg_restriction_rules,
-    group_text_rules,
+    get_free_qty_map,
     get_items_for_rules,
     get_produced_qty_changes,
     get_ps_so_detail,
@@ -33,7 +34,10 @@ from rigpl_erpnext.manufacturing_rigpl.utils.manufacturing_utils import (
     get_rm_row_failure,
     get_rm_rule_errors,
     get_rule_failures,
+    get_template_formula_errors,
     get_template_usage,
+    group_text_rules,
+    is_rm_available,
     match_bom_templates,
     match_bom_templates_bulk,
     merge_wip_items,
@@ -45,12 +49,16 @@ from rigpl_erpnext.manufacturing_rigpl.utils.manufacturing_utils import (
     rule_passes,
     set_wip_row_quantities,
     split_allowed_values,
+    validate_template_formulas,
 )
-from rigpl_erpnext.tests.test_check_update_bin_values import insert_bin, insert_process_sheet, insert_stock_item
+from rigpl_erpnext.tests.test_check_update_bin_values import (
+    insert_bin,
+    insert_process_sheet,
+    insert_stock_item,
+)
 from rigpl_erpnext.tests.test_variant_table import D1, L1, insert_item, insert_numeric_attribute
 from rigpl_erpnext.utils.guide_utils import get_collapsed_html, get_user_guide
 from rigpl_erpnext.utils.item_attribute_utils import get_size_sort_keys
-from rohit_common.utils.query_guard import assert_max_queries
 
 
 def att(attribute, value, numeric=0):
@@ -58,12 +66,20 @@ def att(attribute, value, numeric=0):
 
 
 def rule(attribute, allowed="", numeric=0, formula="", source=None):
-    return frappe._dict(attribute=attribute, allowed_values=allowed, is_numeric=numeric, rule=formula,
-        value_source=source)
+    return frappe._dict(
+        attribute=attribute, allowed_values=allowed, is_numeric=numeric, rule=formula, value_source=source
+    )
+
+
+def rule_row(row, idx):
+    row.idx = idx
+    return row
 
 
 def rm_map(fg_attribute, fg_value, rm_attribute, rm_values):
-    return frappe._dict(fg_attribute=fg_attribute, fg_value=fg_value, rm_attribute=rm_attribute, rm_values=rm_values)
+    return frappe._dict(
+        fg_attribute=fg_attribute, fg_value=fg_value, rm_attribute=rm_attribute, rm_values=rm_values
+    )
 
 
 ITEM = [att("Base Material", "HSS"), att("Tool Type", "Drill"), att("d1_mm", "6", numeric=1)]
@@ -107,21 +123,57 @@ class TestMatchBomTemplates(FrappeTestCase):
 
     def test_repeated_attribute_is_or_other_attribute_is_and(self):
         rules = {
-            "BT1": [rule("Base Material", "Carbide"), rule("Base Material", "HSS"), rule("Tool Type", "Reamer"),
-                    rule("Tool Type", "Drill")],
-            "BT2": [rule("Base Material", "Carbide"), rule("Base Material", "HSS"), rule("Tool Type", "Reamer")],
-            "BT3": [rule("Base Material", "HSS"), rule("d1_mm", numeric=1, formula="fg_d1_mm > 2"),
-                    rule("d1_mm", numeric=1, formula="fg_d1_mm < 5")],
+            "BT1": [
+                rule("Base Material", "Carbide"),
+                rule("Base Material", "HSS"),
+                rule("Tool Type", "Reamer"),
+                rule("Tool Type", "Drill"),
+            ],
+            "BT2": [
+                rule("Base Material", "Carbide"),
+                rule("Base Material", "HSS"),
+                rule("Tool Type", "Reamer"),
+            ],
+            "BT3": [
+                rule("Base Material", "HSS"),
+                rule("d1_mm", numeric=1, formula="fg_d1_mm > 2"),
+                rule("d1_mm", numeric=1, formula="fg_d1_mm < 5"),
+            ],
         }
         self.assertEqual(match(rules, ITEM), ["BT1"])
 
     def test_fg_failures(self):
-        template = prepare_template_fg_rules([rule("Base Material", "Carbide"), rule("Base Material", "Cobalt"),
-            rule("d1_mm", numeric=1, formula="fg_d1_mm > 10")])
-        self.assertEqual(get_fg_failures(template, ITEM),
-            ["Base Material = HSS, allowed: Carbide, Cobalt", "fg_d1_mm > 10"])
+        template = prepare_template_fg_rules(
+            [
+                rule("Base Material", "Carbide"),
+                rule("Base Material", "Cobalt"),
+                rule("d1_mm", numeric=1, formula="fg_d1_mm > 10"),
+            ]
+        )
+        self.assertEqual(
+            get_fg_failures(template, ITEM),
+            ["Base Material = HSS, allowed: Carbide, Cobalt", "fg_d1_mm > 10"],
+        )
         missing = prepare_template_fg_rules([rule("Series", "C3HS")])
         self.assertEqual(get_fg_failures(missing, ITEM), ["Series is not an attribute of the item"])
+
+    def test_template_with_a_rule_that_cannot_run_is_not_matched(self):
+        """#359: fg_d1_mm = 6 (single =) must not throw, the other template still matches."""
+        rules = {
+            "BT1": [
+                rule("Base Material", "HSS"),
+                rule_row(rule("d1_mm", numeric=1, formula="fg_d1_mm = 6"), 3),
+            ],
+            "BT2": [rule("Base Material", "HSS"), rule("d1_mm", numeric=1, formula="fg_d1_mm == 6")],
+        }
+        invalid = {}
+        prepared = prepare_fg_rules(rules)
+        self.assertEqual(match_bom_templates(prepared, ITEM, invalid=invalid), ["BT2"])
+        self.assertEqual(list(invalid), ["BT1"])
+        self.assertIn("Row# 3: fg_d1_mm = 6 (it has a single =", invalid["BT1"][0])
+        failures = get_fg_failures(prepared["templates"]["BT1"], ITEM)
+        self.assertIn("The rule cannot run", failures[0])
+        self.assertEqual(get_fg_failures(prepared["templates"]["BT2"], ITEM), [])
 
     def test_empty_text_row_means_the_item_must_not_have_the_attribute(self):
         rules = {
@@ -132,11 +184,15 @@ class TestMatchBomTemplates(FrappeTestCase):
         coolant = [*ITEM, att("Coolant Holes", "Through Coolant")]
         self.assertEqual(match(rules, coolant), ["BT2", "BT3"])
         self.assertEqual(match(rules, ITEM), ["BT1", "BT3"])
-        self.assertEqual(get_fg_failures(prepare_template_fg_rules(rules["BT1"]), coolant),
-            ["Coolant Holes = Through Coolant, the template needs the item without Coolant Holes"])
+        self.assertEqual(
+            get_fg_failures(prepare_template_fg_rules(rules["BT1"]), coolant),
+            ["Coolant Holes = Through Coolant, the template needs the item without Coolant Holes"],
+        )
 
     def test_empty_row_with_value_rows_of_the_same_attribute_is_not_a_missing_rule(self):
-        template = prepare_template_fg_rules([rule("Coolant Holes", ""), rule("Coolant Holes", "Through Coolant")])
+        template = prepare_template_fg_rules(
+            [rule("Coolant Holes", ""), rule("Coolant Holes", "Through Coolant")]
+        )
         self.assertEqual(template.missing, set())
 
     def test_no_is_a_value_in_the_fg_rules(self):
@@ -180,17 +236,28 @@ class TestRuleCheck(FrappeTestCase):
 
     def test_rule_failures_of_one_item(self):
         restrictions = [
-            rule("Base Material", "HSS\nCarbide"), rule("Tool Type", "No"),
+            rule("Base Material", "HSS\nCarbide"),
+            rule("Tool Type", "No"),
             rule("d1_mm", numeric=1, formula="rm_d1_mm >= fg_d1_mm && rm_d1_mm <= fg_d1_mm + 2"),
         ]
         known = {"fg_d1_mm": 6.0}
-        self.assertEqual(get_rule_failures(restrictions, known, "rm",
-            [att("Base Material", "HSS"), att("d1_mm", "7", 1)]), [])
-        self.assertEqual(get_rule_failures(restrictions, known, "rm",
-            [att("Base Material", "Cobalt"), att("d1_mm", "9", 1)]),
-            ["Base Material = Cobalt, allowed: Carbide, HSS", "rm_d1_mm >= fg_d1_mm && rm_d1_mm <= fg_d1_mm + 2"])
-        self.assertEqual(get_rule_failures(restrictions, known, "rm", [att("d1_mm", "7", 1)]),
-            ["Base Material = not set, allowed: Carbide, HSS"])
+        self.assertEqual(
+            get_rule_failures(restrictions, known, "rm", [att("Base Material", "HSS"), att("d1_mm", "7", 1)]),
+            [],
+        )
+        self.assertEqual(
+            get_rule_failures(
+                restrictions, known, "rm", [att("Base Material", "Cobalt"), att("d1_mm", "9", 1)]
+            ),
+            [
+                "Base Material = Cobalt, allowed: Carbide, HSS",
+                "rm_d1_mm >= fg_d1_mm && rm_d1_mm <= fg_d1_mm + 2",
+            ],
+        )
+        self.assertEqual(
+            get_rule_failures(restrictions, known, "rm", [att("d1_mm", "7", 1)]),
+            ["Base Material = not set, allowed: Carbide, HSS"],
+        )
 
 
 class TestGroupTextRules(FrappeTestCase):
@@ -199,39 +266,57 @@ class TestGroupTextRules(FrappeTestCase):
         rm_map("Carbide Quality", "C-3X", "Carbide Quality", "RC-TCHE"),
         rm_map("Carbide Quality", "C-4X", "Carbide Quality", "C-4X"),
     )
-    FG: ClassVar[dict] = {"fg": {"Carbide Quality": "C-3X", "Base Material": "Carbide"}, "rm": {"Carbide Quality": "RC-XF1"}}
+    FG: ClassVar[dict] = {
+        "fg": {"Carbide Quality": "C-3X", "Base Material": "Carbide"},
+        "rm": {"Carbide Quality": "RC-XF1"},
+    }
 
     def test_repeated_rows_are_joined_and_no_is_any(self):
-        rows = [rule("Tool Type", "Drill"), rule("Tool Type", "Tap\nReamer"), rule("Series", "No"),
-                rule("d1_mm", numeric=1, formula="rm_d1_mm > 1")]
+        rows = [
+            rule("Tool Type", "Drill"),
+            rule("Tool Type", "Tap\nReamer"),
+            rule("Series", "No"),
+            rule("d1_mm", numeric=1, formula="rm_d1_mm > 1"),
+        ]
         self.assertEqual(group_text_rules(rows), {"Tool Type": {"Drill", "Tap", "Reamer"}, "Series": None})
         self.assertEqual(group_text_rules([rule("Series", "No")], no_means_any=False), {"Series": {"No"}})
 
     def test_same_as_fg_and_same_as_rm(self):
-        self.assertEqual(group_text_rules([rule("Carbide Quality", source="Same as FG")], self.FG),
-            {"Carbide Quality": {"C-3X"}})
-        self.assertEqual(group_text_rules([rule("Carbide Quality", source="Same as RM")], self.FG),
-            {"Carbide Quality": {"RC-XF1"}})
+        self.assertEqual(
+            group_text_rules([rule("Carbide Quality", source="Same as FG")], self.FG),
+            {"Carbide Quality": {"C-3X"}},
+        )
+        self.assertEqual(
+            group_text_rules([rule("Carbide Quality", source="Same as RM")], self.FG),
+            {"Carbide Quality": {"RC-XF1"}},
+        )
         self.assertEqual(group_text_rules([rule("Grade", source="Same as FG")], self.FG), {"Grade": set()})
 
     def test_rm_map(self):
-        self.assertEqual(group_text_rules([rule("Base Material", "Carbide")], self.FG, self.MAP),
-            {"Base Material": {"Carbide"}, "Carbide Quality": {"C-3X", "RC-XF1", "RC-TCHE"}})
+        self.assertEqual(
+            group_text_rules([rule("Base Material", "Carbide")], self.FG, self.MAP),
+            {"Base Material": {"Carbide"}, "Carbide Quality": {"C-3X", "RC-XF1", "RC-TCHE"}},
+        )
         other = {"fg": {"Carbide Quality": "C-1X"}}
         self.assertEqual(group_text_rules([], other, self.MAP), {"Carbide Quality": set()})
         # A rule row and the map for the same attribute: both must pass (the save refuses this)
-        self.assertEqual(group_text_rules([rule("Carbide Quality", "C-3X")], self.FG, self.MAP),
-            {"Carbide Quality": {"C-3X"}})
+        self.assertEqual(
+            group_text_rules([rule("Carbide Quality", "C-3X")], self.FG, self.MAP),
+            {"Carbide Quality": {"C-3X"}},
+        )
 
 
 class TestOperationApplies(FrappeTestCase):
     def test_conditions(self):
-        coating = frappe._dict(condition_attribute="Special Treatment", condition_type="Not In",
-            condition_values="None")
+        coating = frappe._dict(
+            condition_attribute="Special Treatment", condition_type="Not In", condition_values="None"
+        )
         self.assertTrue(operation_applies(coating, {"Special Treatment": "TiAlN"}))
         self.assertFalse(operation_applies(coating, {"Special Treatment": "None"}))
         self.assertTrue(operation_applies(coating, {}))
-        only = frappe._dict(condition_attribute="Purpose", condition_type="In", condition_values="General\nSteel")
+        only = frappe._dict(
+            condition_attribute="Purpose", condition_type="In", condition_values="General\nSteel"
+        )
         self.assertTrue(operation_applies(only, {"Purpose": "Steel"}))
         self.assertFalse(operation_applies(only, {}))
         self.assertTrue(operation_applies(frappe._dict(operation="Marking"), {}))
@@ -301,8 +386,15 @@ class TestProcessSheetRmStock(FrappeTestCase):
 
     def qty_row(self, code, actual, reserved=0, warehouse="WH-RM"):
         return frappe._dict(
-            item_code=code, warehouse=warehouse, actual_qty=actual, reserved_for_prd=reserved,
-            stock_uom="Kg", prd_qty=reserved, on_so=0, on_po=0, planned=0,
+            item_code=code,
+            warehouse=warehouse,
+            actual_qty=actual,
+            reserved_for_prd=reserved,
+            stock_uom="Kg",
+            prd_qty=reserved,
+            on_so=0,
+            on_po=0,
+            planned=0,
         )
 
     def qty_rows(self):
@@ -315,7 +407,10 @@ class TestProcessSheetRmStock(FrappeTestCase):
             self.qty_row("RM-OTHER", 9, warehouse="WH-OTHER"),
         ]
 
-    CALC: ClassVar[dict] = {code: 8 for code in ("RM-FULL", "RM-EXACT", "RM-PART", "RM-ZERO", "RM-RESERVED", "RM-OTHER", "RM-NOBIN")}
+    CALC: ClassVar[dict] = {
+        code: 8
+        for code in ("RM-FULL", "RM-EXACT", "RM-PART", "RM-ZERO", "RM-RESERVED", "RM-OTHER", "RM-NOBIN")
+    }
 
     def rm_items(self):
         return [frappe._dict(name=code) for code in self.CALC]
@@ -333,19 +428,26 @@ class TestProcessSheetRmStock(FrappeTestCase):
     def sheet_with_rows(self, show_unavailable):
         ps = self.make_sheet(show_unavailable)
         for code, rate in (("RM-DEAR", 90), ("RM-PART", 1), ("RM-CHEAP", 10)):
-            ps.append("rm_consumed", {
-                "item_code": code, "valuation_rate": rate, "calculated_qty": 8, "source_warehouse": "WH-RM",
-            })
+            ps.append(
+                "rm_consumed",
+                {
+                    "item_code": code,
+                    "valuation_rate": rate,
+                    "calculated_qty": 8,
+                    "source_warehouse": "WH-RM",
+                },
+            )
         ps.docstatus = 0
         return ps
 
     def run_onload(self, ps):
         qty_rows = [self.qty_row("RM-DEAR", 8), self.qty_row("RM-PART", 5), self.qty_row("RM-CHEAP", 20)]
-        with patch(self.PS_MODULE + ".find_item_quantities", return_value=qty_rows), \
-                patch(self.PS_MODULE + ".get_stock_ages", return_value={}), \
-                patch(self.PS_MODULE + ".get_size_sort_keys", return_value={}), \
-                patch("rigpl_erpnext.manufacturing_rigpl.utils.manufacturing_utils.get_rm_age_discount_settings",
-                    return_value=(100, 5)):
+        with patch(self.PS_MODULE + ".find_item_quantities", return_value=qty_rows), patch(
+            self.PS_MODULE + ".get_stock_ages", return_value={}
+        ), patch(self.PS_MODULE + ".get_size_sort_keys", return_value={}), patch(
+            "rigpl_erpnext.manufacturing_rigpl.utils.manufacturing_utils.get_rm_age_discount_settings",
+            return_value=(100, 5),
+        ):
             ps.onload()
 
     def test_onload_uses_the_current_stock_and_ranks_again(self):
@@ -363,9 +465,9 @@ class TestProcessSheetRmStock(FrappeTestCase):
         ps = self.make_sheet()
         ps.append("item_manufactured", {"item_code": "WIP-OLD"})
         bt_doc = frappe._dict(operations=[frappe._dict(allow_consumption_of_rm=1)])
-        with patch.object(ps, "get_rm_items_from_template", return_value=[]), \
-                patch.object(ps, "get_calculated_qtys", return_value={}), \
-                patch(self.PS_MODULE + ".find_item_quantities", return_value=[]):
+        with patch.object(ps, "get_rm_items_from_template", return_value=[]), patch.object(
+            ps, "get_calculated_qtys", return_value={}
+        ), patch(self.PS_MODULE + ".find_item_quantities", return_value=[]):
             ps.get_rm_sizes(bt_doc)
         self.assertEqual(ps.rm_consumed or [], [])
         self.assertEqual(ps.item_manufactured, [])
@@ -373,12 +475,11 @@ class TestProcessSheetRmStock(FrappeTestCase):
     def test_no_rule_match_skips_the_rm_formulas(self):
         ps = self.make_sheet()
         ps.bom_template, ps.routing = "BT-X", "ROUTING-X"
-        with patch.object(ps, "get_item_list", return_value=[]), \
-                patch.object(ps, "get_routing"), \
-                patch(self.PS_MODULE + ".get_req_sizes_from_template", return_value=[]), \
-                patch(self.PS_MODULE + ".calculate_batch_size") as batch_size, \
-                patch(self.PS_MODULE + ".calculate_operation_cost"), \
-                patch(self.PS_MODULE + ".update_warehouse_from_bt"):
+        with patch.object(ps, "get_item_list", return_value=[]), patch.object(ps, "get_routing"), patch(
+            self.PS_MODULE + ".get_req_sizes_from_template", return_value=[]
+        ), patch(self.PS_MODULE + ".calculate_batch_size") as batch_size, patch(
+            self.PS_MODULE + ".calculate_operation_cost"
+        ), patch(self.PS_MODULE + ".update_warehouse_from_bt"):
             ps.get_routing_from_template(frappe._dict(), frappe._dict(name="BT-X"))
         batch_size.assert_not_called()
 
@@ -387,9 +488,12 @@ class TestProcessSheetRmStock(FrappeTestCase):
         ps.bom_template, ps.quantity = "BT-X", 10
         ps.append("operations", {"operation": "Cutting", "allow_consumption_of_rm": 1})
         bt_doc = frappe._dict(operations=[])
-        with patch.object(frappe, "get_doc", return_value=bt_doc), \
-                patch(self.PS_MODULE + ".update_ps_operations"):
-            self.assertRaisesRegex(frappe.ValidationError, "Raw Material Consumption is Required", ps.on_submit)
+        with patch.object(frappe, "get_doc", return_value=bt_doc), patch(
+            self.PS_MODULE + ".update_ps_operations"
+        ):
+            self.assertRaisesRegex(
+                frappe.ValidationError, "Raw Material Consumption is Required", ps.on_submit
+            )
 
     def test_so_detail_is_not_read_when_given(self):
         with patch.object(frappe.db, "get_value") as get_value:
@@ -526,19 +630,31 @@ class TestRmExcess(FrappeTestCase):
         return [frappe._dict(item_code=item, qty=qty, calculated_qty=calc) for item, qty, calc in rows]
 
     def test_only_use_above_the_calculated_qty_is_excess(self):
-        excess = get_rm_excess(self.rows(("RM-A", 12, 10), ("RM-B", 3, 5)), {"RM-A": 1000, "RM-B": 50}, RM_SETTINGS)
+        excess = get_rm_excess(
+            self.rows(("RM-A", 12, 10), ("RM-B", 3, 5)), {"RM-A": 1000, "RM-B": 50}, RM_SETTINGS
+        )
         self.assertEqual((excess.excess_qty, excess.excess_value, excess.used_value), (2, 2000, 12150))
         self.assertEqual(excess.allowed, 3000)
 
     def test_allowed_is_between_the_min_value_and_the_ceiling(self):
         for calc, allowed in ((10, 3000), (100, 5000), (1000, 25000)):
-            self.assertEqual(get_rm_excess(self.rows(("RM-A", 1, calc)), {"RM-A": 1000}, RM_SETTINGS).allowed, allowed)
+            self.assertEqual(
+                get_rm_excess(self.rows(("RM-A", 1, calc)), {"RM-A": 1000}, RM_SETTINGS).allowed, allowed
+            )
 
-    @change_settings("RIGPL Settings", {"min_rm_excess_value": 2000, "rm_excess_percent": 3,
-        "rm_max_qty_difference_percent": 15, "rm_max_difference_value": 9000})
+    @change_settings(
+        "RIGPL Settings",
+        {
+            "min_rm_excess_value": 2000,
+            "rm_excess_percent": 3,
+            "rm_max_qty_difference_percent": 15,
+            "rm_max_difference_value": 9000,
+        },
+    )
     def test_settings(self):
-        self.assertEqual(get_rm_check_settings(),
-            {"min_value": 2000, "percent": 3, "qty_percent": 15, "max_value": 9000})
+        self.assertEqual(
+            get_rm_check_settings(), {"min_value": 2000, "percent": 3, "qty_percent": 15, "max_value": 9000}
+        )
 
 
 class TestRmRowFailure(FrappeTestCase):
@@ -559,19 +675,32 @@ class TestRmRowFailure(FrappeTestCase):
         self.check([(1, 0, 0, 5, True)])
 
     def test_qty_difference(self):
-        self.check([
-            (8, 10, 100, 10, False), (12, 10, 100, 10, False), (10, 10, 100, 10, False),
-            (7.9, 10, 100, 10, True), (12.1, 10, 100, 10, True), (39, 10, 100, 10, True),
-            (2, 1, 100, 1, True), (3, 4, 100, 4, True), (1.2, 1, 100, 1, False),
-        ])
+        self.check(
+            [
+                (8, 10, 100, 10, False),
+                (12, 10, 100, 10, False),
+                (10, 10, 100, 10, False),
+                (7.9, 10, 100, 10, True),
+                (12.1, 10, 100, 10, True),
+                (39, 10, 100, 10, True),
+                (2, 1, 100, 1, True),
+                (3, 4, 100, 4, True),
+                (1.2, 1, 100, 1, False),
+            ]
+        )
 
     def test_value_difference(self):
-        self.check([
-            (7, 10, 1000, 10, True),  # 30% is above the qty limit
-            (95, 100, 1000, 10, False), (94, 100, 1000, 10, True),
-            (105, 100, 1000, 10, False), (106, 100, 1000, 10, True),
-            (975, 1000, 1000, 10, False), (974, 1000, 1000, 10, True),  # the ceiling
-        ])
+        self.check(
+            [
+                (7, 10, 1000, 10, True),  # 30% is above the qty limit
+                (95, 100, 1000, 10, False),
+                (94, 100, 1000, 10, True),
+                (105, 100, 1000, 10, False),
+                (106, 100, 1000, 10, True),
+                (975, 1000, 1000, 10, False),
+                (974, 1000, 1000, 10, True),  # the ceiling
+            ]
+        )
 
     def test_no_rate(self):
         self.check([(800, 1000, 0, 10, False), (799, 1000, 0, 10, True)])
@@ -579,13 +708,17 @@ class TestRmRowFailure(FrappeTestCase):
 
 class TestCheckRmConsumption(FrappeTestCase):
     def job_card(self, *rows, made=10):
-        rm = [frappe._dict(idx=idx, item_code="RM-A", qty=qty, calculated_qty=10, bypass_qty_check=bypass)
-            for idx, (qty, bypass) in enumerate(rows, start=1)]
+        rm = [
+            frappe._dict(idx=idx, item_code="RM-A", qty=qty, calculated_qty=10, bypass_qty_check=bypass)
+            for idx, (qty, bypass) in enumerate(rows, start=1)
+        ]
         return frappe._dict(rm_consumed=rm, total_completed_qty=made, total_rejected_qty=0)
 
     def check(self, jc_doc):
-        with patch("rigpl_erpnext.manufacturing_rigpl.utils.job_card_utils.get_item_rates",
-                return_value={"RM-A": 100}):
+        with patch(
+            "rigpl_erpnext.manufacturing_rigpl.utils.job_card_utils.get_item_rates",
+            return_value={"RM-A": 100},
+        ):
             check_rm_consumption(jc_doc)
 
     def test_no_consumption_stops_the_submit(self):
@@ -648,10 +781,17 @@ class TestUserGuide(FrappeTestCase):
         html = get_user_guide("rigpl_settings")
         fields = frappe.get_meta("RIGPL Settings").fields
         sections = [d.label for d in fields if d.fieldtype == "Section Break"]
-        missing = [label for label in sections
-            if "<details><summary><b>{0}</b>".format(escape_html(label)) not in html]
-        missing += [d.label for d in fields if d.fieldtype not in ("Section Break", "Column Break")
-            and '<details class="ml-3"><summary><b>{0}</b>'.format(escape_html(d.label)) not in html]
+        missing = [
+            label
+            for label in sections
+            if "<details><summary><b>{0}</b>".format(escape_html(label)) not in html
+        ]
+        missing += [
+            d.label
+            for d in fields
+            if d.fieldtype not in ("Section Break", "Column Break")
+            and '<details class="ml-3"><summary><b>{0}</b>'.format(escape_html(d.label)) not in html
+        ]
         self.assertEqual(missing, [])
 
 
@@ -693,12 +833,16 @@ class TestMatchBomTemplatesBulk(FrappeTestCase):
         prepared = get_fg_restriction_rules()
         usage = get_template_usage(items)
         for item in items:
-            single = match_bom_templates(prepared, frappe.get_all(
-                "Item Variant Attribute",
-                filters={"parent": item, "parenttype": "Item"},
-                fields=["attribute", "attribute_value", "numeric_values"],
-                order_by="idx",
-            ), usage.get(item))
+            single = match_bom_templates(
+                prepared,
+                frappe.get_all(
+                    "Item Variant Attribute",
+                    filters={"parent": item, "parenttype": "Item"},
+                    fields=["attribute", "attribute_value", "numeric_values"],
+                    order_by="idx",
+                ),
+                usage.get(item),
+            )
             self.assertEqual(bulk[item], single, item)
 
 
@@ -707,13 +851,22 @@ TEST_BM = "_Test RIGPL BM"
 
 class TestItemsForRules(FrappeTestCase):
     def setUp(self):
-        for name, d1, l1 in (("_Test RIGPL RM 6x50", "6", "50"), ("_Test RIGPL RM 8x50", "8", "50"),
-                             ("_Test RIGPL RM 6x20", "6", "20")):
-            insert_item(name, variant_of="_Test RIGPL RM", attributes=[
-                ("Base Material", TEST_BM), ("d1_mm", d1), ("l1_mm", l1)])
+        for name, d1, l1 in (
+            ("_Test RIGPL RM 6x50", "6", "50"),
+            ("_Test RIGPL RM 8x50", "8", "50"),
+            ("_Test RIGPL RM 6x20", "6", "20"),
+        ):
+            insert_item(
+                name,
+                variant_of="_Test RIGPL RM",
+                attributes=[("Base Material", TEST_BM), ("d1_mm", d1), ("l1_mm", l1)],
+            )
             frappe.db.set_value("Item", name, "end_of_life", "2099-12-31")
-        insert_item("_Test RIGPL RM other", variant_of="_Test RIGPL RM", attributes=[
-            ("Base Material", "_Test RIGPL other"), ("d1_mm", "6"), ("l1_mm", "50")])
+        insert_item(
+            "_Test RIGPL RM other",
+            variant_of="_Test RIGPL RM",
+            attributes=[("Base Material", "_Test RIGPL other"), ("d1_mm", "6"), ("l1_mm", "50")],
+        )
         frappe.db.set_value("Item", "_Test RIGPL RM other", "end_of_life", "2099-12-31")
 
     def tearDown(self):
@@ -730,31 +883,45 @@ class TestItemsForRules(FrappeTestCase):
         self.assertEqual(names, ["_Test RIGPL RM 6x50", "_Test RIGPL RM 8x50"])
 
     def test_rm_rows_that_fail_the_rules(self):
-        insert_item("_Test RIGPL FG 6x40", variant_of="_Test RIGPL FG", attributes=[("d2_mm", "6"), ("l2_mm", "40")])
-        bt_doc = frappe._dict(name="_Test RIGPL BT", rm_restrictions=[
-            rule("Base Material", TEST_BM),
-            rule("d1_mm", numeric=1, formula="rm_d1_mm == fg_d2_mm"),
-            rule("l1_mm", numeric=1, formula="rm_l1_mm >= fg_l2_mm"),
-        ])
+        insert_item(
+            "_Test RIGPL FG 6x40", variant_of="_Test RIGPL FG", attributes=[("d2_mm", "6"), ("l2_mm", "40")]
+        )
+        bt_doc = frappe._dict(
+            name="_Test RIGPL BT",
+            rm_restrictions=[
+                rule("Base Material", TEST_BM),
+                rule("d1_mm", numeric=1, formula="rm_d1_mm == fg_d2_mm"),
+                rule("l1_mm", numeric=1, formula="rm_l1_mm >= fg_l2_mm"),
+            ],
+        )
         rows = [frappe._dict(idx=1, item_code="_Test RIGPL RM 6x50")]
         get_rm_rule_errors(bt_doc, "_Test RIGPL FG 6x40", None, rows)  # loads the meta into the cache
         with assert_max_queries(3, test_case=self):
             self.assertEqual(get_rm_rule_errors(bt_doc, "_Test RIGPL FG 6x40", None, rows), [])
 
-        rows += [frappe._dict(idx=2, item_code="_Test RIGPL RM 8x50"), frappe._dict(idx=3, item_code="_Test RIGPL RM 6x20"),
-            frappe._dict(idx=4, item_code="_Test RIGPL RM other")]
+        rows += [
+            frappe._dict(idx=2, item_code="_Test RIGPL RM 8x50"),
+            frappe._dict(idx=3, item_code="_Test RIGPL RM 6x20"),
+            frappe._dict(idx=4, item_code="_Test RIGPL RM other"),
+        ]
         with assert_max_queries(3, test_case=self):
             errors = get_rm_rule_errors(bt_doc, "_Test RIGPL FG 6x40", None, rows)
-        self.assertEqual([(row.idx, failures) for row, failures in errors], [
-            (2, ["rm_d1_mm == fg_d2_mm"]),
-            (3, ["rm_l1_mm >= fg_l2_mm"]),
-            (4, ["Base Material = _Test RIGPL other, allowed: " + TEST_BM]),
-        ])
+        self.assertEqual(
+            [(row.idx, failures) for row, failures in errors],
+            [
+                (2, ["rm_d1_mm == fg_d2_mm"]),
+                (3, ["rm_l1_mm >= fg_l2_mm"]),
+                (4, ["Base Material = _Test RIGPL other, allowed: " + TEST_BM]),
+            ],
+        )
 
     def test_repeated_rows_same_as_and_rm_map(self):
         known = {"fg": [att("Base Material", TEST_BM)], "rm": [att("Base Material", "_Test RIGPL other")]}
-        both = [rule("Base Material", TEST_BM), rule("Base Material", "_Test RIGPL other"),
-                rule("l1_mm", numeric=1, formula="rm_l1_mm >= 50")]
+        both = [
+            rule("Base Material", TEST_BM),
+            rule("Base Material", "_Test RIGPL other"),
+            rule("l1_mm", numeric=1, formula="rm_l1_mm >= 50"),
+        ]
         names = [d.name for d in get_items_for_rules(both, known, "rm", allow_zero_rol=1)]
         self.assertEqual(names, ["_Test RIGPL RM 6x50", "_Test RIGPL RM 8x50", "_Test RIGPL RM other"])
         same = [rule("Base Material", source="Same as FG")]
@@ -773,8 +940,10 @@ class TestItemsForRules(FrappeTestCase):
         known_text = {"fg": {"Base Material": TEST_BM}}
         failures = get_rule_failures([], {}, "rm", [att("Base Material", TEST_BM)], known_text, mapping)
         self.assertEqual(failures, [f"Base Material = {TEST_BM}, allowed: _Test RIGPL other"])
-        self.assertEqual(get_rule_failures([], {}, "rm", [att("Base Material", "_Test RIGPL other")], known_text,
-            mapping), [])
+        self.assertEqual(
+            get_rule_failures([], {}, "rm", [att("Base Material", "_Test RIGPL other")], known_text, mapping),
+            [],
+        )
 
     def test_no_value_is_not_a_filter_and_rol_filter(self):
         restrictions = [rule("Base Material", TEST_BM), rule("Tool Type", "No")]
@@ -799,7 +968,9 @@ class TestMatchExistingJobCards(FrappeTestCase):
     def test_rm_operation_needs_the_same_rm(self):
         cards = [jc("JC1", consume=1), jc("JC2", consume=1), jc("JC3", consume=0)]
         jc_rm = {"JC1": ["RM-A", "RM-B"], "JC2": ["RM-A", "RM-C"]}
-        found = match_existing_job_cards([op("Cutting", consume=1)], "Cutting", cards, jc_rm, ["RM-B", "RM-A"])
+        found = match_existing_job_cards(
+            [op("Cutting", consume=1)], "Cutting", cards, jc_rm, ["RM-B", "RM-A"]
+        )
         self.assertEqual([d.name for d in found], ["JC1"])
 
     def test_other_operation_and_repeated_rows(self):
@@ -811,7 +982,9 @@ class TestMatchExistingJobCards(FrappeTestCase):
 
 
 def sheet(status="Submitted", quantity=100, produced=0, short_closed=0):
-    return frappe._dict(status=status, quantity=quantity, produced_qty=produced, short_closed_qty=short_closed)
+    return frappe._dict(
+        status=status, quantity=quantity, produced_qty=produced, short_closed_qty=short_closed
+    )
 
 
 def card(completed, short_close=0):
@@ -840,12 +1013,12 @@ class TestProducedQtyChanges(FrappeTestCase):
             card(30, short_close=1), "Submit", sheet("In Progress", produced=40), row(), 70
         )
         self.assertEqual(op_values, {"completed_qty": 70, "status": "Completed"})
-        self.assertEqual(
-            ps_values, {"produced_qty": 100, "short_closed_qty": 30, "status": "Short Closed"}
-        )
+        self.assertEqual(ps_values, {"produced_qty": 100, "short_closed_qty": 30, "status": "Short Closed"})
 
     def test_submit_later_operation_writes_only_the_operation(self):
-        op_values, ps_values = get_produced_qty_changes(card(40), "Submit", sheet("In Progress"), row(idx=2), 40)
+        op_values, ps_values = get_produced_qty_changes(
+            card(40), "Submit", sheet("In Progress"), row(idx=2), 40
+        )
         self.assertEqual(op_values, {"completed_qty": 40, "status": "In Progress"})
         self.assertEqual(ps_values, {})
 
@@ -914,8 +1087,13 @@ class TestItemQuantityQueries(FrappeTestCase):
     def setUp(self):
         insert_stock_item(QTY_ITEM)
         for name, subcon in ((QTY_WH, 0), (SUBCON_WH, 1)):
-            frappe.get_doc(doctype="Warehouse", name=name, warehouse_name=name, rig_short_code=name[-4:],
-                rig_is_subcontracting_warehouse=subcon).db_insert()
+            frappe.get_doc(
+                doctype="Warehouse",
+                name=name,
+                warehouse_name=name,
+                rig_short_code=name[-4:],
+                rig_is_subcontracting_warehouse=subcon,
+            ).db_insert()
 
     def tearDown(self):
         frappe.db.rollback()
@@ -931,17 +1109,24 @@ class TestItemQuantityQueries(FrappeTestCase):
 
     def test_wip_totals_are_not_added_per_bin(self):
         wip = frappe._dict(item_code=QTY_ITEM)
-        qty_rows = [frappe._dict(item_code=QTY_ITEM, stock_uom="Nos", actual_qty=qty, on_so=2, on_po=3,
-            prd_qty=1, planned=4) for qty in (10, 4)]
+        qty_rows = [
+            frappe._dict(
+                item_code=QTY_ITEM, stock_uom="Nos", actual_qty=qty, on_so=2, on_po=3, prd_qty=1, planned=4
+            )
+            for qty in (10, 4)
+        ]
 
         set_wip_row_quantities(wip, qty_rows)
 
         self.assertEqual((wip.qty_available, wip.current_projected_qty, wip.projected_qty), (14, 11, 18))
 
     def test_qty_for_prod_of_open_process_sheets(self):
-        insert_process_sheet("_Test RIGPL O'Brien FG", QTY_WH, 1, rm_item=QTY_ITEM, rm_warehouse=QTY_WH, rm_qty=5)
-        insert_process_sheet("_Test RIGPL O'Brien FG", QTY_WH, 1, rm_item=QTY_ITEM, rm_warehouse=SUBCON_WH,
-            rm_qty=2)
+        insert_process_sheet(
+            "_Test RIGPL O'Brien FG", QTY_WH, 1, rm_item=QTY_ITEM, rm_warehouse=QTY_WH, rm_qty=5
+        )
+        insert_process_sheet(
+            "_Test RIGPL O'Brien FG", QTY_WH, 1, rm_item=QTY_ITEM, rm_warehouse=SUBCON_WH, rm_qty=2
+        )
 
         self.assertEqual(get_qty_for_prod(QTY_ITEM, QTY_WH, "rm_consumed"), 5)
         with assert_max_queries(1, test_case=self):
@@ -953,8 +1138,18 @@ class TestRolIsAReorderLevel(FrappeTestCase):
     """The ROL is the demand of the lead time plus safety stock: the lead time is not used again"""
 
     def qty_dict(self, **kwargs):
-        qd = dict(lead_time=67, on_so=0, on_po=0, reserved_for_prd=0, finished_qty=100, dead_qty=0,
-            wip_qty=0, planned_qty=0, re_order_level=525, valuation_rate=10)
+        qd = dict(
+            lead_time=67,
+            on_so=0,
+            on_po=0,
+            reserved_for_prd=0,
+            finished_qty=100,
+            dead_qty=0,
+            wip_qty=0,
+            planned_qty=0,
+            re_order_level=525,
+            valuation_rate=10,
+        )
         qd.update(kwargs)
         return qd
 
@@ -977,8 +1172,18 @@ class TestRolIsAReorderLevel(FrappeTestCase):
 
     def test_open_documents_count(self):
         # 100 finished + 150 WIP + 100 planned + 75 PO + 50 indent + 50 RM - SO 20 - PRD 5 = 500
-        self.assertEqual(self.plan(wip_qty=150, planned_qty=100, on_po=75, on_indent=50,
-            raw_material_qty=50, on_so=20, reserved_for_prd=5), (25, 200, 225))
+        self.assertEqual(
+            self.plan(
+                wip_qty=150,
+                planned_qty=100,
+                on_po=75,
+                on_indent=50,
+                raw_material_qty=50,
+                on_so=20,
+                reserved_for_prd=5,
+            ),
+            (25, 200, 225),
+        )
 
     def test_over_stocked_has_no_qty(self):
         self.assertEqual(self.plan(finished_qty=1000), (0, 0, 0))
@@ -994,3 +1199,83 @@ class TestRolIsAReorderLevel(FrappeTestCase):
     def test_rol_without_roq_uses_the_rol(self):
         plan = get_qty_to_manufacture(None, self.qty_dict(finished_qty=500))
         self.assertEqual(plan.order_qty, 525)
+
+
+class TestTemplateFormulaErrors(FrappeTestCase):
+    """The formulas of 1 BOM Template are checked before a save and a Process Sheet save (#359)."""
+
+    def template(self, **values):
+        bt = frappe._dict(
+            name=None, formula="", fg_restrictions=[], rm_restrictions=[], wip_restrictions=[], operations=[]
+        )
+        bt.update(values)
+        return bt
+
+    def errors(self, bt):
+        with patch.object(frappe, "get_all", return_value=["d1_mm", "d2_mm"]):
+            return get_template_formula_errors(bt)
+
+    def test_valid_template_has_no_errors(self):
+        bt = self.template(
+            formula="rm_d1_mm * qty",
+            fg_restrictions=[rule_row(rule("d1_mm", numeric=1, formula="fg_d1_mm <= fg_d2_mm"), 1)],
+            operations=[
+                frappe._dict(
+                    operation="Cut",
+                    idx=1,
+                    time_based_on_formula=1,
+                    operation_time_formula="fg_d1_mm * 2",
+                    batch_size_based_on_formula=0,
+                    scrap_qty_formula="",
+                )
+            ],
+        )
+        self.assertEqual(self.errors(bt), [])
+
+    def test_each_formula_kind_is_checked(self):
+        bt = self.template(
+            formula="rm_d3_mm * qty",
+            fg_restrictions=[rule_row(rule("d1_mm", numeric=1, formula="fg_d2_mm = fg_d1_mm"), 2)],
+            rm_restrictions=[rule_row(rule("d1_mm", numeric=1, formula="rm_d1_mm == fg_d2_mm"), 1)],
+            operations=[
+                frappe._dict(
+                    operation="Cut",
+                    idx=1,
+                    time_based_on_formula=1,
+                    operation_time_formula="fg_d1_mm *",
+                    batch_size_based_on_formula=1,
+                    batch_size_formula="fg_d9_mm",
+                    scrap_qty_formula="rm_d1_mm = 1",
+                )
+            ],
+        )
+        errors = self.errors(bt)
+        self.assertEqual(len(errors), 5)
+        self.assertTrue(errors[0].startswith("Row# 2 of FG Rules: fg_d2_mm = fg_d1_mm (it has a single ="))
+        self.assertTrue(errors[1].startswith("RM Qty Formula: rm_d3_mm * qty (it uses rm_d3_mm"))
+
+    def test_fg_rule_can_only_use_fg_names(self):
+        bt = self.template(fg_restrictions=[rule_row(rule("d1_mm", numeric=1, formula="rm_d1_mm > 1"), 1)])
+        self.assertEqual(len(self.errors(bt)), 1)
+
+    def test_a_formula_that_is_off_is_not_checked(self):
+        bt = self.template(
+            operations=[
+                frappe._dict(
+                    operation="Cut",
+                    idx=1,
+                    time_based_on_formula=0,
+                    operation_time_formula="a = b",
+                    batch_size_based_on_formula=0,
+                    batch_size_formula="",
+                    scrap_qty_formula="",
+                )
+            ]
+        )
+        self.assertEqual(self.errors(bt), [])
+
+    def test_validate_throws_with_each_error(self):
+        bt = self.template(formula="qty = 1")
+        with patch.object(frappe, "get_all", return_value=[]):
+            with self.assertRaises(frappe.ValidationError):
+                validate_template_formulas(bt)

@@ -5,7 +5,7 @@ from frappe.tests.utils import FrappeTestCase
 
 from rigpl_erpnext.manufacturing_rigpl.utils import manufacturing_utils as mfg
 from rigpl_erpnext.utils import item_wt_utils as wt
-from rigpl_erpnext.utils.formula_utils import clean_formula, evaluate_formula
+from rigpl_erpnext.utils.formula_utils import clean_formula, evaluate_formula, formula_error
 
 
 def rows(**attributes):
@@ -78,3 +78,33 @@ class TestSameRulesEverywhere(FrappeTestCase):
 			mfg.calculate_formula_values("__import__('os')", {})
 		with self.assertRaises(frappe.ValidationError):
 			wt.calculate_net_weight("().__class__", rows(d1_mm=1))
+
+
+class TestFormulaError(FrappeTestCase):
+	"""A formula that cannot run gets a reason in plain words (#359)."""
+
+	def test_valid_formulas_have_no_error(self):
+		for formula in ("fg_d1_mm == fg_d2_mm", "a != b", "a >= 1 && b <= 2", "d^2 > 1", "ceiling(d) + 1"):
+			self.assertIsNone(formula_error(formula), formula)
+
+	def test_single_equal_says_to_use_double_equal(self):
+		self.assertIn("single =", formula_error("fg_d2_mm = fg_d1_mm"))
+		self.assertIn("single =", formula_error("a >= 1 && b = 2"))
+
+	def test_other_grammar_errors(self):
+		self.assertIn("not valid", formula_error("(a + 1"))
+		self.assertIn("empty", formula_error("  "))
+
+	def test_unknown_names_are_listed(self):
+		names = {"fg_d1_mm", "fg_d2_mm"}
+		self.assertIsNone(formula_error("fg_d1_mm == ceiling(fg_d2_mm)", names))
+		self.assertEqual(formula_error("fg_d3_mm == fg_d1_mm", names), "it uses fg_d3_mm which is not known")
+		self.assertIn("fg_d3_mm, fg_d4_mm which are not known", formula_error("fg_d3_mm == fg_d4_mm", names))
+
+	def test_run_error_names_the_source_and_the_reason(self):
+		with self.assertRaises(frappe.ValidationError) as ctx:
+			mfg.calculate_formula_values("a = b", {"a": 1, "b": 2}, "BOM Template BT1, RM Qty Formula")
+		message = str(ctx.exception)
+		self.assertIn("BOM Template BT1, RM Qty Formula: the formula cannot run.", message)
+		self.assertIn("single =", message)
+		self.assertIn("Values: {'a': 1, 'b': 2}", message)

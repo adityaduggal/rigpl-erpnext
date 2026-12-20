@@ -853,7 +853,7 @@
    "parenttype": null,
    "property": "mandatory_depends_on",
    "property_type": "Code",
-   "value": "eval:doc.has_variants"
+   "value": "eval:doc.has_variants || doc.is_sales_item"
   },
   {
    "_assign": null,
@@ -876,7 +876,53 @@
    "parenttype": null,
    "property": "mandatory_depends_on",
    "property_type": "Code",
-   "value": "eval:doc.has_variants"
+   "value": "eval:doc.has_variants || doc.is_purchase_item"
+  },
+  {
+   "_assign": null,
+   "_comments": null,
+   "_liked_by": null,
+   "_user_tags": null,
+   "creation": "2026-12-16 10:00:00.000000",
+   "default_value": null,
+   "doc_type": "Item",
+   "docstatus": 0,
+   "doctype_or_field": "DocField",
+   "field_name": "customs_tariff_number",
+   "idx": 0,
+   "modified": "2026-12-16 10:00:00.000000",
+   "modified_by": "Administrator",
+   "name": "Item-customs_tariff_number-mandatory_depends_on",
+   "owner": "Administrator",
+   "parent": null,
+   "parentfield": null,
+   "parenttype": null,
+   "property": "mandatory_depends_on",
+   "property_type": "Code",
+   "value": "eval:doc.is_sales_item"
+  },
+  {
+   "_assign": null,
+   "_comments": null,
+   "_liked_by": null,
+   "_user_tags": null,
+   "creation": "2026-12-16 10:00:00.000000",
+   "default_value": null,
+   "doc_type": "Item",
+   "docstatus": 0,
+   "doctype_or_field": "DocField",
+   "field_name": "gst_hsn_code",
+   "idx": 0,
+   "modified": "2026-12-16 10:00:00.000000",
+   "modified_by": "Administrator",
+   "name": "Item-gst_hsn_code-read_only",
+   "owner": "Administrator",
+   "parent": null,
+   "parentfield": null,
+   "parenttype": null,
+   "property": "read_only",
+   "property_type": "Check",
+   "value": "1"
   }
  ],
  "sync_on_migrate": 1

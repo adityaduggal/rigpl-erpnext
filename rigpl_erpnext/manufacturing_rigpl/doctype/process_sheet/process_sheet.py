@@ -1,7 +1,6 @@
 # Copyright (c) 2020, Rohit Industries Group Private Limited and contributors
 # For license information, please see license.txt
 
-from __future__ import unicode_literals
 
 import frappe
 from frappe.model.document import Document
@@ -20,8 +19,8 @@ from ...utils.manufacturing_utils import (
     calculated_value_from_formula,
     find_item_quantities,
     get_best_rm_bypass,
-    get_free_qty_map,
     get_fg_attribute_rows,
+    get_free_qty_map,
     get_qty_to_manufacture,
     get_rm_check_settings,
     get_rm_rule_errors,
@@ -33,19 +32,21 @@ from ...utils.manufacturing_utils import (
     set_wip_row_quantities,
     update_qty_for_prod_rows,
     update_warehouse_from_bt,
+    validate_template_formulas,
 )
 from ...utils.process_sheet_utils import (
-	disallow_templates,
-	get_best_rm_candidates,
-	get_bom_template_from_item,
-	get_existing_job_cards,
-	get_req_sizes_from_template,
-	get_req_wip_sizes_from_template,
-	make_jc_for_process_sheet,
-	update_item_table,
-	update_job_card_total_qty,
-	update_planned_qty,
-	update_ps_operations,
+    disallow_templates,
+    get_best_rm_candidates,
+    get_bom_template_from_item,
+    get_existing_job_cards,
+    get_req_sizes_from_template,
+    get_req_wip_sizes_from_template,
+    make_jc_for_process_sheet,
+    show_invalid_templates,
+    update_item_table,
+    update_job_card_total_qty,
+    update_planned_qty,
+    update_ps_operations,
 )
 
 
@@ -64,26 +65,24 @@ class ProcessSheet(Document):
             free = get_free_qty_map(qty_rows)
             show_unavailable = cint(self.show_unavailable_rm) == 1
             self.rm_consumed = [
-                rm for rm in self.rm_consumed
+                rm
+                for rm in self.rm_consumed
                 if is_rm_available(free.get((rm.item_code, rm.source_warehouse)), rm.calculated_qty)
                 != show_unavailable
             ]
             self.set_rm_stock_ages()
             rank_rm_rows(
-                self.rm_consumed, None,
+                self.rm_consumed,
+                None,
                 size_keys=get_size_sort_keys([rm.item_code for rm in self.rm_consumed]),
             )
 
     def set_rm_stock_ages(self, rows=None):
         """Sets the oldest and average FIFO stock age (days) of each RM row in its source warehouse."""
         rows = self.rm_consumed if rows is None else rows
-        ages = get_stock_ages(
-            (rm.item_code, rm.source_warehouse) for rm in rows if rm.source_warehouse
-        )
+        ages = get_stock_ages((rm.item_code, rm.source_warehouse) for rm in rows if rm.source_warehouse)
         for rm in rows:
-            rm.oldest_stock_age, rm.average_stock_age = ages.get(
-                (rm.item_code, rm.source_warehouse), (0, 0)
-            )
+            rm.oldest_stock_age, rm.average_stock_age = ages.get((rm.item_code, rm.source_warehouse), (0, 0))
 
     def on_submit(self):
         bt_doc = frappe.get_doc("BOM Template RIGPL", self.bom_template)
@@ -96,9 +95,7 @@ class ProcessSheet(Document):
 
         if allow_rm_consumption == 1:
             if not self.rm_consumed:
-                frappe.throw(
-                    "Raw Material Consumption is Required for this Process Sheet"
-                )
+                frappe.throw("Raw Material Consumption is Required for this Process Sheet")
             else:
                 self.validate_no_of_raw_material_items(bt_doc)
 
@@ -127,13 +124,17 @@ class ProcessSheet(Document):
         jc_names = list(
             dict.fromkeys(jc.name for row in self.operations for jc in existing.get(row.operation, []))
         )
-        own_jc = set(
-            frappe.get_all(
-                "Process Job Card RIGPL",
-                filters={"name": ("in", jc_names), "process_sheet": self.name},
-                pluck="name",
+        own_jc = (
+            set(
+                frappe.get_all(
+                    "Process Job Card RIGPL",
+                    filters={"name": ("in", jc_names), "process_sheet": self.name},
+                    pluck="name",
+                )
             )
-        ) if jc_names else set()
+            if jc_names
+            else set()
+        )
         # Update the Total Quantity for the existing Job Cards of other Process Sheets.
         # The Job Cards of this sheet are deleted below.
         for name in jc_names:
@@ -154,15 +155,20 @@ class ProcessSheet(Document):
             self.reset_disabled_template()
             # One template lookup per save: the list gives the template and
             # total_applicable_bom_templates
-            bom_templates = get_bom_template_from_item(itd, self.sales_order_item)
+            invalid = {}
+            bom_templates = get_bom_template_from_item(itd, self.sales_order_item, invalid=invalid)
             if not self.bom_template:
                 bom_tmp_name = bom_templates
             else:
                 bom_tmp_name = [self.bom_template]
             if not bom_tmp_name:
+                if invalid:
+                    show_invalid_templates(invalid, False)
                 frappe.throw("No BOM Template Found")
             else:
                 bom_tmp_doc = frappe.get_doc("BOM Template RIGPL", bom_tmp_name[0])
+                # The formulas of the selected template only, not of the other templates (#359)
+                validate_template_formulas(bom_tmp_doc, itd)
                 self.update_ps_fields(bom_tmp_doc, itd, bom_templates)
 
     def before_submit(self):
@@ -181,7 +187,9 @@ class ProcessSheet(Document):
             return
         from ...utils.bom_template_merge_utils import get_merge_hint
 
-        templates = get_bom_template_from_item(frappe.get_doc("Item", self.production_item), self.sales_order_item, no_error=1)
+        templates = get_bom_template_from_item(
+            frappe.get_doc("Item", self.production_item), self.sales_order_item, no_error=1
+        )
         hint = get_merge_hint(templates)
         if hint:
             frappe.msgprint(hint, title="These BOM Templates Can Merge", indicator="blue")
@@ -219,7 +227,11 @@ class ProcessSheet(Document):
         ):
             return
         merged_into = frappe.db.get_value("BOM Template RIGPL", self.bom_template, "merged_into")
-        replaced = f" It is replaced by {frappe.get_desk_link('BOM Template RIGPL', merged_into)}." if merged_into else ""
+        replaced = (
+            f" It is replaced by {frappe.get_desk_link('BOM Template RIGPL', merged_into)}."
+            if merged_into
+            else ""
+        )
         frappe.msgprint(
             f"{frappe.get_desk_link('BOM Template RIGPL', self.bom_template)} is disabled.{replaced} "
             f"The first active BOM Template for {self.production_item} is selected in its place.",
@@ -383,9 +395,7 @@ class ProcessSheet(Document):
         return rm_warehouse
 
     def get_rm_items_from_template(self):
-        item_list = self.get_item_list(
-            self.production_item, known_type="fg", unknown_type="rm"
-        )
+        item_list = self.get_item_list(self.production_item, known_type="fg", unknown_type="rm")
         return get_req_sizes_from_template(
             bom_temp_name=self.bom_template,
             item_type_list=item_list,
@@ -423,7 +433,8 @@ class ProcessSheet(Document):
         free = get_free_qty_map(qty_rows)
         show_unavailable = cint(self.show_unavailable_rm) == 1
         return [
-            d for d in rm_item_dict
+            d
+            for d in rm_item_dict
             if is_rm_available(free.get((d.name, warehouse)), calc_qty.get(d.name)) != show_unavailable
         ]
 
@@ -455,12 +466,14 @@ class ProcessSheet(Document):
         for rm in rows:
             if rm.item_code in calc_qty:
                 rm.calculated_qty = calc_qty[rm.item_code]
-        rates = dict(frappe.get_all(
-            "Item",
-            filters={"name": ("in", [rm.item_code for rm in rows])},
-            fields=["name", "valuation_rate"],
-            as_list=True,
-        ))
+        rates = dict(
+            frappe.get_all(
+                "Item",
+                filters={"name": ("in", [rm.item_code for rm in rows])},
+                fields=["name", "valuation_rate"],
+                as_list=True,
+            )
+        )
         # The stock age discount is a part of the rank, so the ages come first
         self.set_rm_stock_ages(rows)
         rank_rm_rows(rows, rates, size_keys=get_size_sort_keys([rm.item_code for rm in rows]))
@@ -478,9 +491,7 @@ class ProcessSheet(Document):
             )
         if self.bypass_all_qty_checks == 1:
             if auto_qty != self.quantity:
-                frappe.msgprint(
-                    f"Qty Calculated = {auto_qty} But Entered Qty= {self.quantity}"
-                )
+                frappe.msgprint(f"Qty Calculated = {auto_qty} But Entered Qty= {self.quantity}")
             return
         if auto_qty == self.quantity:
             self.update_qty_manually = 0
@@ -512,9 +523,7 @@ class ProcessSheet(Document):
         if self.quantity > self.max_auto_qty and self.bypass_all_qty_checks != 1:
             vrate = flt(it_doc.valuation_rate)
             max_amt = flt(
-                frappe.get_value(
-                    "RIGPL Settings", "RIGPL Settings", "max_value_over_max_qty_allowed"
-                )
+                frappe.get_value("RIGPL Settings", "RIGPL Settings", "max_value_over_max_qty_allowed")
             )
             excess_amt = (self.quantity - self.max_auto_qty) * vrate
             if excess_amt > max_amt and vrate > 1:
@@ -535,9 +544,7 @@ class ProcessSheet(Document):
             .where(ps.sales_order_item == so_detail)
         )
         qty_in_prd = (
-            so_sheets.select(Sum(ps.quantity))
-            .where(ps.status.notin(["Stopped", "Short Closed"]))
-            .run()
+            so_sheets.select(Sum(ps.quantity)).where(ps.status.notin(["Stopped", "Short Closed"])).run()
         )
         if qty_in_prd:
             qty_in_prd = flt(qty_in_prd[0][0])
@@ -574,18 +581,23 @@ class ProcessSheet(Document):
                 self.total_applicable_bom_templates = len(bom_tmp_name)
         else:
             bom_tmp_name = self.bom_template
-        item_list = self.get_item_list(
-            item_name=self.production_item, known_type="fg", unknown_type="rm"
-        )
+        item_list = self.get_item_list(item_name=self.production_item, known_type="fg", unknown_type="rm")
         if bt_doc is None or bt_doc.name != bom_tmp_name:
             bt_doc = frappe.get_doc("BOM Template RIGPL", bom_tmp_name)
         bop = frappe.qb.DocType("BOM Operation")
         routing_dict = (
             frappe.qb.from_(bop)
             .select(
-                bop.idx, bop.name, bop.operation, bop.workstation, bop.hour_rate,
-                bop.time_based_on_formula, bop.time_in_mins, bop.operation_time_formula,
-                bop.batch_size_based_on_formula, bop.batch_size_formula,
+                bop.idx,
+                bop.name,
+                bop.operation,
+                bop.workstation,
+                bop.hour_rate,
+                bop.time_based_on_formula,
+                bop.time_in_mins,
+                bop.operation_time_formula,
+                bop.batch_size_based_on_formula,
+                bop.batch_size_formula,
             )
             .where(bop.parenttype == "BOM Template RIGPL")
             .where(bop.parent == bt_doc.name)

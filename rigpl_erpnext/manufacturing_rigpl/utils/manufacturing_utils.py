@@ -14,7 +14,7 @@ from frappe.utils import add_years, cint, escape_html, flt, nowdate
 from pypika.terms import Tuple
 from rohit_common.utils.rohit_common_utils import replace_java_chars
 
-from ...utils.formula_utils import evaluate_formula
+from ...utils.formula_utils import FORMULA_FUNCTIONS, evaluate_formula, formula_error
 from ...utils.item_attribute_utils import attribute_filters, chunks, get_attribute_rows
 from ...utils.item_utils import get_item_attributes
 from ...utils.other_utils import round_up, split_allowed_values
@@ -462,6 +462,21 @@ def get_numeric_rules(restrictions):
 	return [replace_java_chars(row.rule or "") for row in restrictions if row.is_numeric == 1]
 
 
+def get_numeric_rule_errors(restrictions):
+	"""
+	Returns 1 text for each numeric rule that cannot run (#359): its row, the rule and the reason.
+	The matcher skips a template with such a rule, so the user can correct it.
+	"""
+	errors = []
+	for row in restrictions:
+		if row.is_numeric != 1:
+			continue
+		reason = formula_error(replace_java_chars(row.rule or ""))
+		if reason:
+			errors.append(f"Row# {row.get('idx') or '?'}: {(row.rule or '').strip()} ({reason})")
+	return errors
+
+
 def get_known_text(known):
 	"""Returns {prefix: {attribute: value}} from `known` = {prefix: attribute rows}."""
 	return {prefix: {att.attribute: att.attribute_value for att in rows} for prefix, rows in known.items()}
@@ -612,12 +627,16 @@ def get_special_item_attributes(it_name, special_item_attribute):
 	return attribute_dict
 
 
-def get_bom_template_from_item(item_doc, so_detail=None, no_error=0):
+def get_bom_template_from_item(item_doc, so_detail=None, no_error=0, invalid=None):
+	"""
+	Returns the BOM Templates that match the item. Pass `invalid` as a dict to get the templates
+	that fit the item but have a rule that cannot run, as {template: [errors]} (#359).
+	"""
 	bom_template = {}
 	if item_doc.variant_of:
 		it_att_dict = get_item_attributes(item_doc.name)
 		bom_template = get_bom_temp_from_it_att(
-			item_doc, it_att_dict, get_template_usage([item_doc.name]).get(item_doc.name)
+			item_doc, it_att_dict, get_template_usage([item_doc.name]).get(item_doc.name), invalid
 		)
 		if not bom_template:
 			if no_error == 0:
@@ -646,7 +665,7 @@ def get_bom_template_from_item(item_doc, so_detail=None, no_error=0):
 			else:
 				# Get Special Attributes from the Table and then find bom template
 				it_att_dict = get_special_item_attributes(item_doc.name, special_attributes[0].name)
-				bom_template = get_bom_temp_from_it_att(item_doc, it_att_dict)
+				bom_template = get_bom_temp_from_it_att(item_doc, it_att_dict, invalid=invalid)
 		else:
 			frappe.throw(
 				"{} item seems like a Special Item hence Sales Order is Mandatory for the same.".format(
@@ -679,8 +698,8 @@ def get_special_item_attribute_doc(item_name, so_detail, docstatus=1):
 	)
 
 
-def get_bom_temp_from_it_att(item_doc, att_dict, usage=None):
-	return match_bom_templates(get_fg_restriction_rules(), att_dict, usage)
+def get_bom_temp_from_it_att(item_doc, att_dict, usage=None, invalid=None):
+	return match_bom_templates(get_fg_restriction_rules(), att_dict, usage, invalid)
 
 
 USAGE_YEARS = 2
@@ -707,8 +726,8 @@ def get_template_usage(items):
 	return usage
 
 
-# v2: the prepared rules have "templates" (#163)
-FG_RULES_CACHE_KEY = "bom_template_fg_rules_v3"
+# v2: the prepared rules have "templates" (#163). v4: each template has its rule errors (#359)
+FG_RULES_CACHE_KEY = "bom_template_fg_rules_v4"
 # Templates are indexed on the exact values of these FG attributes
 INDEX_ATTRIBUTES = ("Base Material", "Tool Type")
 
@@ -748,6 +767,7 @@ def read_fg_restriction_rules():
 			ivr.is_numeric,
 			ivr.allowed_values,
 			ivr.rule,
+			ivr.idx,
 		)
 		.where(bt.disabled == 0)
 		.orderby(bt.name)
@@ -761,7 +781,22 @@ def read_fg_restriction_rules():
 		restrictions = rules.setdefault(template, [])
 		if row.pop("row_name") is not None:
 			restrictions.append(row)
-	return prepare_fg_rules(rules, priority)
+	prepared = prepare_fg_rules(rules, priority)
+	log_invalid_templates(prepared)
+	return prepared
+
+
+def log_invalid_templates(prepared):
+	"""
+	Writes 1 Error Log for each template with a rule that cannot run (#359). The cache rebuild
+	calls it, so a template is logged once, until someone saves a BOM Template.
+	"""
+	for template, template_rules in prepared["templates"].items():
+		if template_rules.errors:
+			frappe.log_error(
+				"\n".join(template_rules.errors),
+				f"BOM Template {template} has a rule that cannot run",
+			)
 
 
 def prepare_fg_rules(rules, priority=None):
@@ -821,6 +856,7 @@ def prepare_template_fg_rules(restrictions):
 		missing=missing,
 		text=group_text_rules(kept, no_means_any=False),
 		numeric=get_numeric_rules(restrictions),
+		errors=get_numeric_rule_errors(restrictions),
 	)
 
 
@@ -829,8 +865,11 @@ def get_fg_failures(template_rules, att_dict):
 	Returns the FG checks of 1 template (prepare_template_fg_rules) that the item attributes
 	`att_dict` fail, as text. No failures means that the template matches the item: each attribute
 	of the rules is an attribute of the item, its value is one of the allowed values, each numeric
-	rule passes, and the item has none of the `missing` attributes of the template.
+	rule passes, and the item has none of the `missing` attributes of the template. A template
+	with a rule that cannot run (`errors`) fails, and the failures name the rule (#359).
 	"""
+	if template_rules.get("errors"):
+		return [f"The rule cannot run, correct the BOM Template: {error}" for error in template_rules.errors]
 	values = {att.attribute: att.attribute_value for att in att_dict}
 	not_found = sorted(template_rules.attributes - values.keys())
 	if not_found:
@@ -896,19 +935,23 @@ def match_bom_templates_bulk(items, so_details=None):
 	return matched
 
 
-def match_bom_templates(prepared, att_dict, usage=None):
+def match_bom_templates(prepared, att_dict, usage=None, invalid=None):
 	"""
 	Returns the templates whose FG rules all match the item attributes in `att_dict`
 	(get_fg_failures). `prepared` comes from `prepare_fg_rules`. Only the templates of the item's
 	index key are checked. The order is: the higher priority first, then the template that this
-	item used most (`usage` is {template: count} from `get_template_usage`), then name.
+	item used most (`usage` is {template: count} from `get_template_usage`), then name. A
+	template with a rule that cannot run is not matched. Pass `invalid` as a dict to get these
+	candidate templates as {template: [errors]} (#359).
 	"""
 	templates = prepared["templates"]
-	bt_list = [
-		bt_name
-		for bt_name in get_candidate_templates(prepared, att_dict)
-		if not get_fg_failures(templates[bt_name], att_dict)
-	]
+	bt_list = []
+	for bt_name in get_candidate_templates(prepared, att_dict):
+		if templates[bt_name].errors:
+			if invalid is not None:
+				invalid[bt_name] = templates[bt_name].errors
+		elif not get_fg_failures(templates[bt_name], att_dict):
+			bt_list.append(bt_name)
 	priority, usage = prepared["priority"], usage or {}
 	bt_list.sort(key=lambda name: (-priority.get(name, 0), -usage.get(name, 0), name))
 	return bt_list
@@ -937,7 +980,11 @@ def calculate_operation_time(ps_doc, rt_dict, fg_it_doc, rm_it_dict):
 					formula_values = formula_values.update(
 						get_formula_values(rm_attributes, op_time_formula_edited, "rm")
 					)
-				operation_time = calculate_formula_values(op_time_formula_edited, formula_values)
+				operation_time = calculate_formula_values(
+					op_time_formula_edited,
+					formula_values,
+					f"BOM Template {ps_doc.bom_template}, Operation {d.operation}, Time Formula",
+				)
 				d.time_in_mins = int(operation_time * ps_doc.quantity / get_batch_size(ps_doc, d))
 			elif op.time_based_on_formula != 1:
 				d.time_in_mins = int(op.time_in_mins * ps_doc.quantity / get_batch_size(ps_doc, d))
@@ -976,7 +1023,11 @@ def calculate_batch_size(ps_doc, rt_dict, fg_it_doc, rm_it_dict):
 					formula_values = formula_values.update(
 						get_formula_values(rm_attributes, batch_edited_formula, "rm")
 					)
-				batch_size = calculate_formula_values(batch_edited_formula, formula_values)
+				batch_size = calculate_formula_values(
+					batch_edited_formula,
+					formula_values,
+					f"BOM Template {ps_doc.bom_template}, Operation {d.operation}, Batch Size Formula",
+				)
 				batch_size = convert_qty_per_uom(batch_size, fg_it_doc.name)
 				d.batch_size = batch_size
 
@@ -1045,7 +1096,7 @@ def calculate_formula(rm_att, fg_att, formula, fg_qty, bt_name, is_wip=0):
 	formula_values["qty"] = fg_qty
 	formula_values = formula_values.update(get_formula_values(rm_att, formula, "rm"))
 	formula_values = formula_values.update(get_formula_values(fg_att, formula, "fg"))
-	calc_qty = calculate_formula_values(formula, formula_values)
+	calc_qty = calculate_formula_values(formula, formula_values, f"BOM Template {bt_name}, RM Qty Formula")
 	return calc_qty
 
 
@@ -1058,22 +1109,103 @@ def change_att_if_needed(att_list, bom_template_doc, type_of_att):
 	return att_list
 
 
-def calculate_formula_values(formula, formula_values_dict):
-	"""Runs a user formula in the Frappe sandbox (#345). Throws with the formula and its values."""
+FORMULA_PREFIXES = ("fg", "rm", "wip")
+QUANTITY_NAMES = {"qty", "rm_qty", "wip_qty"}
+
+
+def get_template_formula_names(bt_doc, prefixes=FORMULA_PREFIXES):
+	"""
+	Returns the variable names that a formula of the BOM Template can use (#359): qty, rm_qty,
+	wip_qty and each Item Attribute (or its renamed field) with the fg_, rm_ or wip_ prefix.
+	"""
+	attributes = set(frappe.get_all("Item Attribute", pluck="name"))
+	for prefix in FORMULA_PREFIXES:
+		attributes |= {
+			row.renamed_field_name
+			for row in bt_doc.get(f"{prefix}_restrictions")
+			if row.get("renamed_field_name")
+		}
+	return QUANTITY_NAMES | {f"{prefix}_{attribute}" for prefix in prefixes for attribute in attributes}
+
+
+def get_template_formula_errors(bt_doc):
+	"""
+	Returns 1 text for each formula of the BOM Template that cannot run (#359): the numeric rules,
+	the RM qty formula and the operation time, batch size and scrap qty formulas. Each text
+	names the row, the formula and the reason. Checks the grammar and the variable names.
+	"""
+	errors = []
+
+	def check(where, formula, names):
+		reason = formula_error(replace_java_chars(formula or ""), names)
+		if reason:
+			errors.append(f"{where}: {(formula or '').strip()} ({reason})")
+
+	all_names = get_template_formula_names(bt_doc)
+	for table, label in (
+		("fg_restrictions", "FG Rules"),
+		("rm_restrictions", "RM Rules"),
+		("wip_restrictions", "WIP Rules"),
+	):
+		names = get_template_formula_names(bt_doc, ("fg",)) if table == "fg_restrictions" else all_names
+		for row in bt_doc.get(table):
+			if row.is_numeric == 1:
+				check(f"Row# {row.idx} of {label}", row.rule, names)
+	if bt_doc.formula:
+		check("RM Qty Formula", bt_doc.formula, all_names)
+	for op in bt_doc.operations:
+		where = f"Operation {op.operation} (Row# {op.idx})"
+		if op.time_based_on_formula == 1:
+			check(f"{where} Time Formula", op.operation_time_formula, all_names)
+		if op.batch_size_based_on_formula == 1:
+			check(f"{where} Batch Size Formula", op.batch_size_formula, all_names)
+		if op.scrap_qty_formula:
+			check(f"{where} Scrap Qty Formula", op.scrap_qty_formula, all_names)
+	return errors
+
+
+def validate_template_formulas(bt_doc, item_doc=None):
+	"""
+	Throws one message with each formula of the BOM Template that cannot run (#359). Pass the
+	Item of a Process Sheet to check the Net Weight Formula of its template as well.
+	"""
+	errors = get_template_formula_errors(bt_doc)
+	if item_doc and item_doc.variant_of:
+		formula = frappe.get_cached_value("Item", item_doc.variant_of, "rig_net_weight_formula")
+		reason = formula and formula_error(formula)
+		if reason:
+			link = frappe.get_desk_link("Item", item_doc.variant_of)
+			errors.append(f"Net Weight Formula of {link}: {formula.strip()} ({reason})")
+	if errors:
+		frappe.throw(
+			"These formulas cannot run. Correct them in {} before you go on:<br><br>{}".format(
+				frappe.get_desk_link("BOM Template RIGPL", bt_doc.name)
+				if bt_doc.name
+				else "the BOM Template",
+				"<br>".join(escape_html(error) for error in errors),
+			),
+			title="Formulas That Cannot Run",
+		)
+
+
+def calculate_formula_values(formula, formula_values_dict, source=None):
+	"""
+	Runs a user formula in the Frappe sandbox (#345). Throws with the formula, its values and the
+	reason in plain words. `source` says where the formula is, for example the BOM Template and
+	the operation, so that the user finds it (#359).
+	"""
 	original_keys = formula_values_dict.keys()
 	try:
 		calc_value = evaluate_formula(formula, formula_values_dict)
 	except Exception as e:
 		frappe.throw(
 			"\n\n".join(
-				map(
-					str,
-					[
-						formula,
-						{k: v for k, v in formula_values_dict.items() if k in original_keys},
-						e,
-					],
-				)
+				[
+					f"{source}: the formula cannot run." if source else "The formula cannot run.",
+					str(formula),
+					f"Reason: {formula_error(formula) or e}",
+					f"Values: { {k: v for k, v in formula_values_dict.items() if k in original_keys} }",
+				]
 			)
 		)
 	return calc_value
