@@ -59,7 +59,8 @@
    "columns": 4,
    "depends_on": "eval:doc.is_numeric",
    "fieldname": "rule",
-   "fieldtype": "Text",
+   "fieldtype": "Code",
+   "options": "JS",
    "ignore_xss_filter": 1,
    "in_list_view": 1,
    "label": "Rule"
