@@ -37,6 +37,11 @@ class TestEvaluateFormula(FrappeTestCase):
 		self.assertEqual(evaluate_formula("round(d) + int(d)", {"d": 2.6}), 5)
 		self.assertEqual(evaluate_formula("min(a, b) + max(a, b) + abs(-a)", {"a": 1, "b": 2}), 4)
 
+	def test_angle_functions(self):
+		self.assertAlmostEqual(evaluate_formula("tan(radians(45))", {}), 1)
+		self.assertAlmostEqual(evaluate_formula("sin(radians(30)) + cos(radians(60))", {}), 1)
+		self.assertAlmostEqual(evaluate_formula("sqrt(d) * pi", {"d": 4}), 2 * 3.141592653589793)
+
 	def test_rule_operators(self):
 		self.assertTrue(evaluate_formula("a != b && (a < b || false)", {"a": 1, "b": 2}))
 		self.assertFalse(evaluate_formula("!(a < b)", {"a": 1, "b": 2}))
@@ -62,6 +67,10 @@ class TestSameRulesEverywhere(FrappeTestCase):
 
 	def test_ceiling_in_weight_formula(self):
 		self.assertEqual(wt.calculate_net_weight("ceiling(d1_mm)", rows(d1_mm=2.1)), 3)
+
+	def test_tapered_section_in_weight_formula(self):
+		formula = "round((d1_mm - w1_mm * tan(radians(3))) * w1_mm * l1_mm * 8.14 / 1000)"
+		self.assertEqual(wt.calculate_net_weight(formula, rows(d1_mm=2.5, w1_mm=10, l1_mm=75)), 12)
 
 	def test_rules_keep_decimal_maths(self):
 		self.assertTrue(mfg.rule_passes("fg_d1_mm + 0.2 >= 2.4", {"fg_d1_mm": 2.2}))

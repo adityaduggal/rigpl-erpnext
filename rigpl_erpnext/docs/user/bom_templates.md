@@ -97,7 +97,7 @@ Use it when the RM value depends on the FG value, and it is not the same value. 
 ### Numeric rules
 
 - Tick **Is Numeric** and enter the rule. Write the attribute name with its prefix, for example `fg_d1_mm`, `rm_l1_mm`.
-- Use `==`, `!=`, `>`, `>=`, `<`, `<=`, `&&` (and), `||` (or), brackets, `+ - * /` and `ceiling()`.
+- Use `==`, `!=`, `>`, `>=`, `<`, `<=`, `&&` (and), `||` (or), brackets, `+ - * /` and `ceiling()`. Angle functions: `tan()`, `sin()`, `cos()`, `radians()`, `sqrt()` and `pi`.
 - Example from BT0000027 (RM diameter):
 
   ```

@@ -19,6 +19,14 @@ Example, HSS Square Tool Bit, result in grams:
 
     d1_mm * l1_mm * 8 / 1000
 
+For a tapered section use the angle functions. HSS Parting Tool Form E (DIN 4964, ISO 5421) has a
+3 degree taper on each side. Thickness d1_mm, width w1_mm, length l1_mm, result in grams:
+
+    round((d1_mm - w1_mm * tan(radians(3))) * w1_mm * l1_mm * 8.14 / 1000)
+
+The functions are int, float, round, ceiling, min, max, abs, tan, sin, cos, radians (degrees to
+radians), sqrt and the constant pi. Angles are in radians.
+
 The system refuses a formula that uses a name which is not an attribute of the template.
 A change of the formula or the Weight UOM updates all variants in the background.
 Use the button **Actions > Recalculate Weights** to run it again.
