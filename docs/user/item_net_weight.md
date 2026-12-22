@@ -52,6 +52,12 @@ Length, Area, Volume, Time, Count and so on.
   the category first: From UOM and To UOM then list only the UOMs of that category.
 - A new Item, or a changed UOM field of an Item, needs UOMs that have a category.
 - For counted units (Nos, Pair, Set) create the category Count.
+- The button **Fill UOM Categories** on a UOM Conversion Factor gives all UOMs without a category the
+  category of their conversion rows, for every category in one click. The button **Fill UOMs of this
+  Category** on a UOM Category does the same for that category only. A message shows the UOM count of
+  each category before and after, and the UOMs filled. It also lists the UOMs for you to set by hand:
+  those with rows in several categories, and those with no conversion row. For those, set the
+  category on the UOM, or add a conversion row with a category.
 
 ## Weight in another unit
 
