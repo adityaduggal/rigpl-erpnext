@@ -14,7 +14,19 @@ from typing import Mapping
 import frappe
 
 # Frappe allows int, float and round (frappe/utils/safe_exec.py WHITELISTED_SAFE_EVAL_GLOBALS)
-EXTRA_FUNCTIONS = {"ceiling": math.ceil, "CEILING": math.ceil, "min": min, "max": max, "abs": abs}
+EXTRA_FUNCTIONS = {
+	"ceiling": math.ceil,
+	"CEILING": math.ceil,
+	"min": min,
+	"max": max,
+	"abs": abs,
+	"tan": math.tan,
+	"sin": math.sin,
+	"cos": math.cos,
+	"radians": math.radians,
+	"sqrt": math.sqrt,
+	"pi": math.pi,
+}
 FORMULA_FUNCTIONS = {"int", "float", "round"} | set(EXTRA_FUNCTIONS)
 
 REPLACEMENTS = (("&&", " and "), ("||", " or "), ("&gt;", ">"), ("&lt;", "<"), ("^", "**"))
