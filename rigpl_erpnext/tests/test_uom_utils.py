@@ -125,8 +125,12 @@ class TestUomUtils(FrappeTestCase):
 		make_uom(NO_ROWS)
 		frappe.db.set_value("UOM", NO_ROWS, "rig_uom_category", None)
 		result = uom_utils.fill_missing_categories()
-		self.assertEqual(result["after"]["Mass"], result["before"]["Mass"] + 1)
-		self.assertEqual(result["after"].get("", 0), result["before"][""] - 1)
+		# The dev data may have other UOMs without category, so count what was filled
+		filled = result["filled"]
+		self.assertEqual(filled[MILLI], "Mass")
+		mass = sum(1 for category in filled.values() if category == "Mass")
+		self.assertEqual(result["after"]["Mass"], result["before"]["Mass"] + mass)
+		self.assertEqual(result["after"].get("", 0), result["before"][""] - len(filled))
 		self.assertIn(NO_ROWS, result["no_rows"])
 		self.assertNotIn(MILLI, result["no_rows"])
 
