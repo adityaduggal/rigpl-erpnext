@@ -6,6 +6,7 @@ from rigpl_erpnext.utils import uom_utils
 
 # Test UOMs: a star around the hub, like the standard Mass rows around Kg.
 HUB, GRAM, MILLI, METRE = "_Test RIGPL Hub", "_Test RIGPL Gm", "_Test RIGPL Mg", "_Test RIGPL M"
+KILO, NO_ROWS = "_Test RIGPL Km", "_Test RIGPL No Rows"
 
 
 def make_uom(name, category=None):
@@ -22,6 +23,20 @@ def make_row(from_uom, to_uom, value, category="Mass"):
 			"value": value,
 		}
 	).insert()
+
+
+def add_row_without_hooks(from_uom, to_uom, value, category):
+	"""db_insert: no hooks, so that the row does not give the UOM a category"""
+	frappe.get_doc(
+		{
+			"doctype": "UOM Conversion Factor",
+			"name": frappe.generate_hash(length=10),
+			"category": category,
+			"from_uom": from_uom,
+			"to_uom": to_uom,
+			"value": value,
+		}
+	).db_insert()
 
 
 class TestUomUtils(FrappeTestCase):
@@ -77,20 +92,50 @@ class TestUomUtils(FrappeTestCase):
 
 	def test_fill_missing_categories_from_the_rows(self):
 		frappe.db.set_value("UOM", GRAM, "rig_uom_category", None)
-		# db_insert: no hooks, so that the row does not give GRAM a category
-		frappe.get_doc(
-			{
-				"doctype": "UOM Conversion Factor",
-				"name": frappe.generate_hash(length=10),
-				"category": "Length",
-				"from_uom": GRAM,
-				"to_uom": METRE,
-				"value": 2,
-			}
-		).db_insert()
-		several = uom_utils.fill_missing_categories()
-		self.assertIn(GRAM, several)
+		add_row_without_hooks(GRAM, METRE, 2, "Length")
+		result = uom_utils.fill_missing_categories()
+		self.assertIn(GRAM, result["several"])
 		self.assertIsNone(frappe.db.get_value("UOM", GRAM, "rig_uom_category"))
 		frappe.db.set_value("UOM", MILLI, "rig_uom_category", None)
 		uom_utils.fill_missing_categories()
 		self.assertEqual(frappe.db.get_value("UOM", MILLI, "rig_uom_category"), "Mass")
+
+	def test_category_argument_keeps_its_value(self):
+		# The last row read must not replace the category that the button sent (#369)
+		make_uom(KILO, "Length")
+		make_row(METRE, KILO, 1000, "Length")
+		for uom in (MILLI, KILO):
+			frappe.db.set_value("UOM", uom, "rig_uom_category", None)
+		result = uom_utils.fill_missing_categories("Mass")
+		self.assertEqual(result["filled"].get(MILLI), "Mass")
+		self.assertNotIn(KILO, result["filled"])
+		self.assertIsNone(frappe.db.get_value("UOM", KILO, "rig_uom_category"))
+
+	def test_without_category_all_categories_are_filled(self):
+		make_uom(KILO, "Length")
+		make_row(METRE, KILO, 1000, "Length")
+		for uom in (MILLI, KILO):
+			frappe.db.set_value("UOM", uom, "rig_uom_category", None)
+		result = uom_utils.fill_missing_categories()
+		self.assertEqual(result["filled"][MILLI], "Mass")
+		self.assertEqual(result["filled"][KILO], "Length")
+
+	def test_result_counts_and_manual_lists(self):
+		frappe.db.set_value("UOM", MILLI, "rig_uom_category", None)
+		make_uom(NO_ROWS)
+		frappe.db.set_value("UOM", NO_ROWS, "rig_uom_category", None)
+		result = uom_utils.fill_missing_categories()
+		self.assertEqual(result["after"]["Mass"], result["before"]["Mass"] + 1)
+		self.assertEqual(result["after"].get("", 0), result["before"][""] - 1)
+		self.assertIn(NO_ROWS, result["no_rows"])
+		self.assertNotIn(MILLI, result["no_rows"])
+
+	def test_message_shows_counts_and_manual_lists(self):
+		frappe.db.set_value("UOM", MILLI, "rig_uom_category", None)
+		make_uom(NO_ROWS)
+		frappe.db.set_value("UOM", NO_ROWS, "rig_uom_category", None)
+		message = uom_utils.get_fill_message(uom_utils.fill_missing_categories())
+		self.assertIn("Mass", message)
+		self.assertIn(MILLI, message)
+		self.assertIn("no conversion row", message)
+		self.assertIn(NO_ROWS, message)

@@ -9,15 +9,13 @@ frappe.ui.form.on("UOM Conversion Factor", {
 		});
 	},
 	refresh: function (frm) {
-		if (frm.doc.category) {
-			frm.add_custom_button(__("Fill UOM Categories"), () =>
-				frappe.call({
-					method: "rigpl_erpnext.utils.uom_utils.fill_uom_categories",
-					args: { category: frm.doc.category },
-					freeze: true,
-				})
-			);
-		}
+		// All categories, not only the one of this row
+		frm.add_custom_button(__("Fill UOM Categories"), () =>
+			frappe.call({
+				method: "rigpl_erpnext.utils.uom_utils.fill_uom_categories",
+				freeze: true,
+			})
+		);
 		frm.set_df_property(
 			"from_uom",
 			"description",

@@ -16,7 +16,7 @@ from collections import deque
 from typing import Iterable, Optional
 
 import frappe
-from frappe.utils import cstr, flt
+from frappe.utils import cstr, escape_html, flt
 
 from .batch_write_utils import bulk_set_values
 
@@ -47,15 +47,16 @@ def get_row_category(uom: str) -> Optional[str]:
 
 @frappe.whitelist()
 def fill_uom_categories(category=None):
-	"""Button on the UOM Category and UOM Conversion Factor forms (fill_missing_categories)."""
+	"""
+	Button on the UOM Category and UOM Conversion Factor forms (fill_missing_categories). Without
+	`category` it fixes all categories. Shows the UOM count of each category before and after, and
+	the UOMs that need manual work.
+	"""
 	if not frappe.has_permission("UOM", "write"):
 		raise frappe.PermissionError
-	several = fill_missing_categories(category)
-	msg = "The UOMs got their category from the UOM Conversion Factor rows."
-	if several:
-		msg += f"<br>Rows in several categories, set by hand: {', '.join(several)}"
-	frappe.msgprint(msg, title="UOM Category")
-	return several
+	result = fill_missing_categories(category or None)
+	frappe.msgprint(get_fill_message(result), title="UOM Category", wide=True)
+	return result
 
 
 def fill_missing_categories(category=None):
@@ -63,24 +64,81 @@ def fill_missing_categories(category=None):
 	Stores `rig_uom_category` on the UOMs that have none, from the category of their UOM Conversion
 	Factor rows, when all rows agree. With `category`, only the UOMs of that category. Also by hand:
 	bench --site <site> execute rigpl_erpnext.utils.uom_utils.fill_missing_categories
-	Returns the UOMs with rows in several categories, which you set yourself.
+	Returns the UOMs filled, the UOM count per category before and after, and the UOMs that need
+	manual work: `several` (rows in several categories) and `no_rows` (no row with a category).
 	"""
+	row_categories = get_row_categories()
+	empty = frappe.get_all("UOM", filters={"rig_uom_category": ["in", ["", None]]}, pluck="name")
+	new = {uom: next(iter(row_categories[uom])) for uom in empty if len(row_categories.get(uom, ())) == 1}
+	if category:
+		new = {uom: value for uom, value in new.items() if value == category}
+	before = count_by_category()
+	bulk_set_values("UOM", "rig_uom_category", new, {uom: None for uom in new})
+	clear_category_cache()
+	return {
+		"filled": new,
+		"before": before,
+		"after": count_by_category(),
+		"several": sorted(uom for uom in empty if len(row_categories.get(uom, ())) > 1),
+		"no_rows": sorted(uom for uom in empty if uom not in row_categories),
+	}
+
+
+def get_row_categories() -> dict:
+	"""{UOM: set of the categories of its UOM Conversion Factor rows}. Rows without category are left out."""
 	ucf = frappe.qb.DocType("UOM Conversion Factor")
 	rows = []
 	for column in (ucf.from_uom, ucf.to_uom):
 		rows += frappe.qb.from_(ucf).select(column, ucf.category).distinct().where(ucf.category != "").run()
 	categories = {}
-	for uom, category in rows:
-		categories.setdefault(uom, set()).add(category)
-	empty = frappe.get_all("UOM", filters={"rig_uom_category": ["in", ["", None]]}, pluck="name")
-	new = {uom: next(iter(categories[uom])) for uom in empty if len(categories.get(uom, ())) == 1}
-	if category:
-		new = {uom: value for uom, value in new.items() if value == category}
-	bulk_set_values("UOM", "rig_uom_category", new, {uom: None for uom in new})
-	clear_category_cache()
-	several = sorted(uom for uom in empty if len(categories.get(uom, ())) > 1)
-	print(f"{len(new)} UOMs got a category. Several categories (set by hand): {several}")
-	return several
+	for uom, row_category in rows:
+		categories.setdefault(uom, set()).add(row_category)
+	return categories
+
+
+def count_by_category() -> dict:
+	"""{category: count of UOMs}. UOMs without a category are under the empty string."""
+	rows = frappe.get_all(
+		"UOM", fields=["rig_uom_category as category", "count(name) as total"], group_by="rig_uom_category"
+	)
+	return {cstr(row.category): row.total for row in rows}
+
+
+def get_fill_message(result: dict) -> str:
+	"""HTML for the result of `fill_missing_categories`: UOM count per category, then manual work."""
+	filled = {}
+	for uom, category in result["filled"].items():
+		filled.setdefault(category, []).append(uom)
+	categories = sorted(set(result["before"]) | set(result["after"]), key=lambda c: (c == "", c))
+	lines = []
+	for category in categories:
+		names = ", ".join(sorted(filled.get(category, [])))
+		lines.append(
+			"<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>".format(
+				escape_html(category or "No category"),
+				result["before"].get(category, 0),
+				result["after"].get(category, 0),
+				escape_html(shorten(names)),
+			)
+		)
+	msg = "<p>{} UOMs got a category from the UOM Conversion Factor rows.</p>".format(len(result["filled"]))
+	msg += (
+		"<table class='table table-bordered'><thead><tr><th>Category</th><th>Before</th><th>After</th>"
+		"<th>UOMs filled</th></tr></thead><tbody>{}</tbody></table>".format("".join(lines))
+	)
+	if result["several"]:
+		msg += "<p><b>Set by hand, rows in several categories:</b> {}</p>".format(
+			escape_html(shorten(", ".join(result["several"])))
+		)
+	if result["no_rows"]:
+		msg += "<p><b>Set by hand, no conversion row with a category:</b> {}</p>".format(
+			escape_html(shorten(", ".join(result["no_rows"])))
+		)
+	return msg
+
+
+def shorten(text: str, limit: int = 300) -> str:
+	return text if len(text) <= limit else text[:limit].rsplit(", ", 1)[0] + ", ..."
 
 
 def clear_category_cache():
