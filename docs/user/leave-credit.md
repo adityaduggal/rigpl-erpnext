@@ -1,3 +1,5 @@
+[Docs index](../index.md) <!-- docs-index -->
+
 # Leave Credit from Attendance
 
 Employees earn their leaves by the days they work. Each day, the system credits each leave type in the

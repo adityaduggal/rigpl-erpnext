@@ -1,7 +1,9 @@
+[Docs index](../index.md) <!-- docs-index -->
+
 # Spec: scrap voucher exclusion (#337) and Scrap Setup onboarding (#348)
 
 Date: 2026-12-18. Repo: rigpl_erpnext, branch from `version-13` as `feat/348-scrap-setup-onboarding` (or one branch per part, see Open decisions).
-Final home: `docs/specs/2026-12-18-337-onboarding-spec.md`, after the user agrees.
+Final home: `docs/designs/2026-12-18-337-onboarding-spec.md`, after the user agrees.
 
 > **For agentic workers:** use superpowers:subagent-driven-development (one fresh subagent per task) or superpowers:executing-plans. Each task: write the failing test, then the code. Steps use `- [ ]`. Read `.claude/skills/rigpl-erpnext/SKILL.md` first. Never run bench migrate or run-tests; give the user the commands at the end of this file.
 

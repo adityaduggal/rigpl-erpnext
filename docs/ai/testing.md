@@ -1,3 +1,5 @@
+[Docs index](../index.md) <!-- docs-index -->
+
 # Testing
 
 - Tests are in `rigpl_erpnext/tests/test_*.py` (plus a few next to their DocTypes).
@@ -41,4 +43,4 @@ Always use `--skip-before-tests` on dev-rigpl-v12. The ERPNext `before_tests` ho
 
 ## History
 
-- 2026-11-26 (#256): `run-tests` commands without the flag ran on dev-rigpl-v12, and Item Price was empty after the run. We restored Item Price, Leave Allocation, Leave Application and Salary Slip from a production SQL dump of 2026-11-03. To restore a table, see `docs/claude/dev-guide.md` in `rohit_common`.
+- 2026-11-26 (#256): `run-tests` commands without the flag ran on dev-rigpl-v12, and Item Price was empty after the run. We restored Item Price, Leave Allocation, Leave Application and Salary Slip from a production SQL dump of 2026-11-03. To restore a table, see `docs/ai/dev-guide.md` in `rohit_common`.

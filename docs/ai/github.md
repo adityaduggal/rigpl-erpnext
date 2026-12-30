@@ -1,3 +1,5 @@
+[Docs index](../index.md) <!-- docs-index -->
+
 # GitHub tracking (adityaduggal/rigpl-erpnext)
 
 | Area | Epic / project | Label |

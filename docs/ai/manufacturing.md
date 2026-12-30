@@ -1,3 +1,5 @@
+[Docs index](../index.md) <!-- docs-index -->
+
 # Manufacturing (manufacturing_rigpl)
 
 - DocTypes: Process Sheet (+ Process Sheet Items), Process Job Card RIGPL, BOM Template RIGPL, Create Bulk Process Sheet, Made to Order Item Attributes, Workstation Operation.

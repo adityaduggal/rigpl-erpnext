@@ -1,3 +1,5 @@
+[Docs index](../index.md) <!-- docs-index -->
+
 # Item net weight
 
 The scrap mass balance (#334) needs the net weight of each item. A template holds a formula. Each

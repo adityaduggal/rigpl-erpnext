@@ -1,3 +1,5 @@
+[Docs index](../index.md) <!-- docs-index -->
+
 # Permissions in reports and whitelisted methods
 
 Issue #206: HR script reports showed the Salary Slips, attendance and loans of employees in departments that the user could not read. Do not repeat this in any report, page or whitelisted method.

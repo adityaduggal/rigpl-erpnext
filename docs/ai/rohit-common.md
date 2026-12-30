@@ -1,6 +1,8 @@
+[Docs index](../index.md) <!-- docs-index -->
+
 # What rigpl_erpnext uses from rohit_common (v13)
 
-rohit_common is at `../rohit_common` (branch `version-13`). Its own guide is `../rohit_common/CLAUDE.md` plus `docs/claude/*.md`. Read `architecture-hooks.md` there before you add a `doc_events` entry for a DocType that rohit_common already hooks, such as Sales Invoice, Address or Contact.
+rohit_common is at `../rohit_common` (branch `version-13`). Its own guide is `../rohit_common/CLAUDE.md` plus `docs/ai/*.md`. Read `architecture-hooks.md` there before you add a `doc_events` entry for a DocType that rohit_common already hooks, such as Sales Invoice, Address or Contact.
 
 ## Imported today
 
