@@ -5,23 +5,51 @@
 const SUMMARY = "rigpl_erpnext.rigpl_erpnext.shipping.dashboard.get_account_summary";
 const CLOSE_STALE = "rigpl_erpnext.rigpl_erpnext.shipping.dashboard.close_stale_trackings";
 const REAPPLY = "rigpl_erpnext.rigpl_erpnext.shipping.dashboard.reapply_status_map";
-const SETUP_DOCS = "https://github.com/adityaduggal/rigpl-erpnext/blob/version-13/docs/setup/shipping-providers.md";
+const SETUP_DOCS =
+	"https://github.com/adityaduggal/rigpl-erpnext/blob/version-13/docs/setup/shipping-providers.md";
 const STATUS_COLORS = {
-	"Delivered": "green", "In Transit": "blue", "Out for Delivery": "blue", "Booked": "blue",
-	"Exception": "orange", "RTO": "orange", "No Information": "orange", "No Status": "grey",
-	"Cancelled": "grey", "Closed - No Update": "grey", "Not Booked": "grey",
+	Delivered: "green",
+	"In Transit": "blue",
+	"Out for Delivery": "blue",
+	Booked: "blue",
+	Exception: "orange",
+	RTO: "orange",
+	"No Information": "orange",
+	"No Status": "grey",
+	Cancelled: "grey",
+	"Closed - No Update": "grey",
+	"Not Booked": "grey",
 };
 
 // The fields each provider uses: the same lists as PROVIDER_FIELDS in shipping_provider_account.py
 const PROVIDER_FIELDS = {
-	"FedEx": ["is_sandbox", "account_number", "client_id", "client_secret", "webhook_enabled", "webhook_secret"],
-	"DTDC": ["customer_code", "api_key", "username", "password", "tracking_base_url", "serviceability_url",
-		"webhook_enabled", "webhook_secret"],
-	"Shipway": ["username", "password"],
+	FedEx: [
+		"is_sandbox",
+		"account_number",
+		"client_id",
+		"client_secret",
+		"webhook_enabled",
+		"webhook_secret",
+	],
+	DTDC: [
+		"customer_code",
+		"api_key",
+		"username",
+		"password",
+		"tracking_base_url",
+		"serviceability_url",
+		"webhook_enabled",
+		"webhook_secret",
+	],
+	Shipway: ["username", "password"],
 };
 const LOGIN_LABELS = {
-	"DTDC": { sb_login: "DTDC Tracking Login", username: "Tracking Username", password: "Tracking Password" },
-	"Shipway": { sb_login: "Shipway Login", username: "Shipway Username", password: "License Key" },
+	DTDC: {
+		sb_login: "DTDC Tracking Login",
+		username: "Tracking Username",
+		password: "Tracking Password",
+	},
+	Shipway: { sb_login: "Shipway Login", username: "Shipway Username", password: "License Key" },
 };
 
 frappe.ui.form.on("Shipping Provider Account", {
@@ -30,7 +58,10 @@ frappe.ui.form.on("Shipping Provider Account", {
 		const keep = PROVIDER_FIELDS[frm.doc.provider] || [];
 		new Set(Object.values(PROVIDER_FIELDS).flat()).forEach((fieldname) => {
 			if (!keep.includes(fieldname) && frm.doc[fieldname]) {
-				frm.set_value(fieldname, frm.fields_dict[fieldname].df.fieldtype === "Check" ? 0 : "");
+				frm.set_value(
+					fieldname,
+					frm.fields_dict[fieldname].df.fieldtype === "Check" ? 0 : ""
+				);
 			}
 		});
 		rigpl_login_labels(frm);
@@ -40,14 +71,24 @@ frappe.ui.form.on("Shipping Provider Account", {
 		frm.add_custom_button(__("Help"), () => window.open(SETUP_DOCS, "_blank", "noopener"));
 		if (frm.is_new()) return;
 		rigpl_shipping_dashboard(frm);
-		frm.add_custom_button(__("Close Stale Trackings"), () => rigpl_close_stale(frm), __("Actions"));
-		frm.add_custom_button(__("Re-apply Status Map"), () => rigpl_reapply_status_map(frm), __("Actions"));
+		frm.add_custom_button(
+			__("Close Stale Trackings"),
+			() => rigpl_close_stale(frm),
+			__("Actions")
+		);
+		frm.add_custom_button(
+			__("Re-apply Status Map"),
+			() => rigpl_reapply_status_map(frm),
+			__("Actions")
+		);
 	},
 });
 
 function rigpl_login_labels(frm) {
 	const labels = LOGIN_LABELS[frm.doc.provider] || {};
-	Object.entries(labels).forEach(([fieldname, label]) => frm.set_df_property(fieldname, "label", __(label)));
+	Object.entries(labels).forEach(([fieldname, label]) =>
+		frm.set_df_property(fieldname, "label", __(label))
+	);
 }
 
 function rigpl_shipping_dashboard(frm) {
@@ -58,7 +99,10 @@ function rigpl_shipping_dashboard(frm) {
 		};
 	}
 	// refresh runs again after each save: drop the section of the last refresh
-	$(frm.dashboard.wrapper).find(".rigpl-ship-summary").closest(".form-dashboard-section").remove();
+	$(frm.dashboard.wrapper)
+		.find(".rigpl-ship-summary")
+		.closest(".form-dashboard-section")
+		.remove();
 	const section = frm.dashboard.add_section(
 		`<div class="rigpl-ship-period row" style="margin-bottom: 8px;"></div>
 		<div class="rigpl-ship-summary"></div>`,
@@ -71,7 +115,9 @@ function rigpl_shipping_dashboard(frm) {
 		const control = frappe.ui.form.make_control({
 			parent: wrapper,
 			df: {
-				fieldtype: "Date", fieldname, label: fieldname === "from_date" ? __("From Date") : __("To Date"),
+				fieldtype: "Date",
+				fieldname,
+				label: fieldname === "from_date" ? __("From Date") : __("To Date"),
 				change() {
 					const value = control.get_value();
 					if (value && value !== frm.__summary_period[fieldname]) {
@@ -109,7 +155,11 @@ function rigpl_load_summary(frm, section) {
 			if (data.avg_transit_days !== null && data.avg_transit_days !== undefined) {
 				html += box(__("Avg Transit Days"), data.avg_transit_days, "green");
 			}
-			html += box(__("Stale Open (all time)"), data.stale_open || 0, data.stale_open ? "red" : "grey");
+			html += box(
+				__("Stale Open (all time)"),
+				data.stale_open || 0,
+				data.stale_open ? "red" : "grey"
+			);
 			target.html(`<div class="row">${html}</div>`);
 		},
 	});
@@ -118,24 +168,35 @@ function rigpl_load_summary(frm, section) {
 function rigpl_close_stale(frm) {
 	const count = frm.__stale_open || 0;
 	if (!count) {
-		frappe.msgprint(__("No open tracking of {0} is older than {1} days.", [frm.doc.name, frm.__auto_close_days]));
+		frappe.msgprint(
+			__("No open tracking of {0} is older than {1} days.", [
+				frm.doc.name,
+				frm.__auto_close_days,
+			])
+		);
 		return;
 	}
 	frappe.confirm(
-		__("{0} open trackings are older than {1} days. Poll each one once, then close the rest as Closed - No Update?",
-			[count, frm.__auto_close_days]),
-		() => frappe.call({ method: CLOSE_STALE, args: { account: frm.doc.name } }).then((r) => {
-			if (r.message) frappe.show_alert({ message: r.message, indicator: "blue" });
-		})
+		__(
+			"{0} open trackings are older than {1} days. Poll each one once, then close the rest as Closed - No Update?",
+			[count, frm.__auto_close_days]
+		),
+		() =>
+			frappe.call({ method: CLOSE_STALE, args: { account: frm.doc.name } }).then((r) => {
+				if (r.message) frappe.show_alert({ message: r.message, indicator: "blue" });
+			})
 	);
 }
 
 function rigpl_reapply_status_map(frm) {
 	frappe.confirm(
-		__("Work out the status of each tracking of {0} again from its latest stored scan and the Shipping Status Map? No carrier API is called.",
-			[frm.doc.name]),
-		() => frappe.call({ method: REAPPLY, args: { account: frm.doc.name } }).then((r) => {
-			if (r.message) frappe.show_alert({ message: r.message, indicator: "blue" });
-		})
+		__(
+			"Work out the status of each tracking of {0} again from its latest stored scan and the Shipping Status Map? No carrier API is called.",
+			[frm.doc.name]
+		),
+		() =>
+			frappe.call({ method: REAPPLY, args: { account: frm.doc.name } }).then((r) => {
+				if (r.message) frappe.show_alert({ message: r.message, indicator: "blue" });
+			})
 	);
 }
