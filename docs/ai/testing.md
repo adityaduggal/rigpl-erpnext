@@ -30,16 +30,16 @@ class TestThing(FrappeTestCase):
 		...
 ```
 
-The AI does not run tests. Give the user the command to run from `~/v12`:
+The AI does not run tests. Give the user the command to run from `~/v12`. `$SITE` is in the `.env` of this repo, so load it first: `set -a; . apps/rigpl_erpnext/.env; set +a`.
 
 ```
-bench --site dev-rigpl-v12 run-tests --skip-before-tests --skip-test-records --app rigpl_erpnext
-bench --site dev-rigpl-v12 run-tests --skip-before-tests --skip-test-records --module rigpl_erpnext.tests.test_report_utils
+bench --site $SITE run-tests --skip-before-tests --skip-test-records --app rigpl_erpnext
+bench --site $SITE run-tests --skip-before-tests --skip-test-records --module rigpl_erpnext.tests.test_report_utils
 ```
 
 Use `--module`, not `--doctype`, and always add `--skip-test-records`. Without the flag, `--doctype` and `--app` make and commit the test records of all linked DocTypes (roles, email accounts and more). The run then fails, for example with `Could not find Row #1: Role: _Test Role`, or on `test@example.com` because `mobile_no` is mandatory on this site. `.test_log` in the site folder stops Frappe from making missing records again. Do not delete it; add the flag.
 
-Always use `--skip-before-tests` on dev-rigpl-v12. The ERPNext `before_tests` hook (`erpnext/setup/utils.py`) deletes all rows in Item Price, Leave Allocation, Leave Application and Salary Slip, and commits. A test rollback does not undo it.
+Always use `--skip-before-tests` on $SITE. The ERPNext `before_tests` hook (`erpnext/setup/utils.py`) deletes all rows in Item Price, Leave Allocation, Leave Application and Salary Slip, and commits. A test rollback does not undo it.
 
 ## History
 
