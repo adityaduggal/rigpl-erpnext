@@ -1,3 +1,5 @@
+[Docs index](../index.md) <!-- docs-index -->
+
 # Website (website_rigpl)
 
 The Frappe v13 website for rigpl.com. It extends ERPNext Website Item through the `update_website_context` hook, with no separate product DocTypes. Data comes from Website Item (published, variant_of).

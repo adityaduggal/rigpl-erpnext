@@ -1,3 +1,5 @@
+[Docs index](../index.md) <!-- docs-index -->
+
 # Shipping Providers setup
 
 This page is for the admin. It covers the Shipping Provider Account, the Transporters, the Shipping section of

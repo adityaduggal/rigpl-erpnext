@@ -1,10 +1,12 @@
+[Docs index](../index.md) <!-- docs-index -->
+
 # Carrier Tracking
 
 A Carrier Tracking holds one shipment: the transporter, the AWB number, the packages, the status and the
 scans from the carrier. The system makes a Carrier Tracking when you submit a Sales Invoice with a
 tracked transporter. You can also make one by hand from the Carrier Tracking list.
 
-Admins: see [Shipping Providers setup](../setup/shipping-providers.md).
+Admins: see [Shipping Providers setup](../sysadmin/shipping-providers.md).
 
 ## Book a shipment
 

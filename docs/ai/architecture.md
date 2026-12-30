@@ -1,3 +1,5 @@
+[Docs index](../index.md) <!-- docs-index -->
+
 # Architecture
 
 All wiring is in `rigpl_erpnext/hooks.py`. Read it first when you trace behaviour.

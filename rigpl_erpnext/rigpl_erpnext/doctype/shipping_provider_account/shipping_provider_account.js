@@ -6,7 +6,7 @@ const SUMMARY = "rigpl_erpnext.rigpl_erpnext.shipping.dashboard.get_account_summ
 const CLOSE_STALE = "rigpl_erpnext.rigpl_erpnext.shipping.dashboard.close_stale_trackings";
 const REAPPLY = "rigpl_erpnext.rigpl_erpnext.shipping.dashboard.reapply_status_map";
 const SETUP_DOCS =
-	"https://github.com/adityaduggal/rigpl-erpnext/blob/version-13/docs/setup/shipping-providers.md";
+	"https://github.com/adityaduggal/rigpl-erpnext/blob/version-13/docs/sysadmin/shipping-providers.md";
 const STATUS_COLORS = {
 	Delivered: "green",
 	"In Transit": "blue",
